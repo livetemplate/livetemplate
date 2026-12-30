@@ -114,6 +114,7 @@ func summary(message map[string]any) string {
 }
 
 func TestActionNumber(t *testing.T) {
+	t.Parallel()
 	c := &numberController{release: make(chan struct{}, 1), sessions: make(chan Session, 1)}
 	open := func(t *testing.T, opts ...Option) (a, b *tab) {
 		srv, _, _ := setupTopicServerH(t, c, AsState(&numberState{}), numberPage, append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)...)

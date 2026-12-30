@@ -299,9 +299,12 @@ func TestPostedToOwnPage_AnotherTabSavesMeanwhile(t *testing.T) {
 	s := newEndFileServer(t, nil)
 	page, own := s.open(t, "/")
 	_, other := s.open(t, "/")
+	calls := 0
 	s.c.mount(func(*endState) error {
-		s.c.mount(nil)
-		other.do(t, "set", "theme", "first")
+		if calls++; calls == 2 { // the first Mount only asks for the right
+			s.c.mount(nil)
+			other.do(t, "set", "theme", "first")
+		}
 		return nil
 	})
 	wantIn(t, "the page after the form", asText(own.brought(t, "the form", page.sendForm(t, 5, "setHere", "note", "a"))), "theme-first")
@@ -329,13 +332,13 @@ func TestPostedToOwnPage_AfterAnEndElsewhere(t *testing.T) {
 // If Mount fails after a redirect to its own page, the browser gets the redirect, and the page
 // has its data as before.
 func TestPostedToOwnPage_MountFails(t *testing.T) {
-	for _, load := range []string{"first", "second"} {
+	for i, load := range []string{"first", "second"} {
 		t.Run(load, func(t *testing.T) {
 			s := newEndFileServer(t, nil)
 			page, own := s.open(t, "/")
 			calls := 0
 			s.c.mount(func(*endState) error {
-				if calls++; load == "second" && calls == 1 {
+				if calls++; calls <= i+1 { // one more, because the first Mount only asks for the right
 					return nil
 				}
 				return errors.New("not now")

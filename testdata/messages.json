@@ -1,0 +1,62 @@
+[
+  {
+    "name": "a topic that the user cannot have",
+    "message": "{\"type\":\"error\",\"code\":\"topic_forbidden\",\"topic\":\"room/1\"}"
+  },
+  {
+    "name": "a pong",
+    "message": "{\"pong\":true}"
+  },
+  {
+    "name": "a pong for an action that did not arrive",
+    "message": "{\"pong\":true,\"n\":1,\"has\":false}"
+  },
+  {
+    "name": "an update over HTTP",
+    "message": "{\"tree\":{\"0\":\"saved \"},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"save\"},\"answers\":1}"
+  },
+  {
+    "name": "the place of this update",
+    "message": "{\"answers\":1,\"meta\":{\"success\":true,\"errors\":{},\"action\":\"save\"},\"changes\":[\"0\"]}"
+  },
+  {
+    "name": "a pong for an action that arrived",
+    "message": "{\"pong\":true,\"n\":1,\"has\":true}"
+  },
+  {
+    "name": "the place of an update for which all must wait",
+    "message": "{\"answers\":2,\"meta\":{\"success\":true,\"errors\":{},\"action\":\"empty\"}}"
+  },
+  {
+    "name": "a redirect over HTTP",
+    "message": "{\"location\":\"/next\",\"done\":true}"
+  },
+  {
+    "name": "a refused upload",
+    "message": "{\"upload_name\":\"doc\",\"entries\":[{\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"valid\":false,\"error\":\"size: file size 500 bytes exceeds maximum 100 bytes\",\"auto_upload\":false,\"mode\":\"volume\"}]}"
+  },
+  {
+    "name": "the start of an upload to a storage",
+    "message": "{\"upload_name\":\"photo\",\"entries\":[{\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"valid\":true,\"error\":\"\",\"auto_upload\":false,\"mode\":\"direct\",\"external\":{\"uploader\":\"s3\",\"url\":\"https://files.example/a\",\"fields\":null,\"headers\":{\"Content-Type\":\"image/png\"}}}]}"
+  },
+  {
+    "name": "the start of an upload",
+    "message": "{\"upload_name\":\"doc\",\"entries\":[{\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"valid\":true,\"error\":\"\",\"auto_upload\":false,\"mode\":\"volume\"}]}"
+  },
+  {
+    "name": "the progress of an upload",
+    "message": "{\"type\":\"upload_progress\",\"upload_name\":\"doc\",\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"progress\":50,\"bytes_recv\":2,\"bytes_total\":4}"
+  },
+  {
+    "name": "a cancelled upload",
+    "message": "{\"type\":\"upload_cancelled\",\"entry_id\":\"e1\",\"success\":true}"
+  },
+  {
+    "name": "a later result that the template cannot show",
+    "message": "{\"type\":\"error\",\"code\":\"render\",\"message\":\"An error occurred rendering the page. Please try again.\",\"answers\":4}"
+  },
+  {
+    "name": "an action whose result the template cannot show",
+    "message": "{\"tree\":{},\"meta\":{\"success\":false,\"errors\":{\"_general\":\"An error occurred rendering the page. Please try again.\"},\"action\":\"break\"},\"answers\":5}"
+  }
+]

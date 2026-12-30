@@ -46,6 +46,10 @@ const (
 	// waitMark follows the name in a page that shows "Loading". The client then asks again if the
 	// data do not come, and the first connection of the page removes the flash cookie.
 	waitMark = "~wait"
+
+	// endMark follows the name, before the other marks and the id, in a page whose Mount ended
+	// the session, see mountEnds. The page keeps it, also on a different server.
+	endMark = "~end"
 )
 
 // pageToken says which page of which browser sent a request. Its text is "<name>" or
@@ -60,13 +64,18 @@ type pageToken struct {
 	isFull bool   // see fullMark, or the page had a connection before
 
 	isWaiting bool // see waitMark
+	hasEnded  bool // see endMark
 }
 
 func (t pageToken) String() string {
-	if t.id == "" {
-		return t.name
+	name := t.name
+	if t.hasEnded && name != "" {
+		name += endMark
 	}
-	return t.name + "." + t.id
+	if t.id == "" {
+		return name
+	}
+	return name + "." + t.id
 }
 
 // parsePageToken returns an empty token for a text that core did not make for this handler.
@@ -75,7 +84,9 @@ func parsePageToken(text, handler, prefix string) pageToken {
 		return pageToken{}
 	}
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
-	if rest := text[pageIDSize:]; rest == fullMark {
+	rest, hasEnded := strings.CutPrefix(text[pageIDSize:], endMark)
+	t.hasEnded = hasEnded
+	if rest == fullMark {
 		t.isFull = true
 	} else if rest == waitMark {
 		t.isWaiting = true

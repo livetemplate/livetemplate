@@ -233,8 +233,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	if err == nil && t.rules().mounts {
 		next, err = p.inMount(t, ctx, shown, next)
 	}
-	over := t.end.take(true)
-	p.startOver(before, over)
+	over := p.startOver(before, t.end, true)
 	if errors.Is(err, errStreamSuperseded) {
 		res.silent = true
 		return
@@ -287,7 +286,9 @@ func (p *livePage) refresh(t *turn) error {
 	default:
 		next, err = p.inMount(again, ctx, before, next)
 	}
-	p.startOver(before, again.end.take(true))
+	if p.startOver(before, again.end, true) != 0 {
+		t.end = again.end // the other tabs close after the answer
+	}
 	if err == nil {
 		p.keep(next)
 		if p.conn != nil {
@@ -397,7 +398,8 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	c.session = own
 	where := endsInAction
 	if does.mounts {
-		where = endsInMount
+		p.ended = p.ended && t.cause != causeLink // a link is a new visit
+		where = p.mountEnds()
 	}
 	t.end = c.shared.canEnd(p.h, where)
 	return c, own
@@ -584,7 +586,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
-	defer p.h.closeTabs(t, p.groupID, p.conn)
+	defer p.h.closeTabs(&t.end, p.groupID, p.conn)
 	if !t.rules().reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}

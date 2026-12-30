@@ -206,12 +206,12 @@ func (p *postedAction) Deliver(messageType int, data []byte, isReply bool) (rule
 		return p.conn.Deliver(messageType, data, isReply)
 	}
 	p.body = data
-	result := send.Result{Answers: p.turn.msg.N, Meta: p.outcome.reply}
+	result := send.Result{Answers: p.turn.msg.N}
+	if p.outcome.reply != nil {
+		result.Meta = *p.outcome.reply
+	}
 	if p.partial {
 		result.Changes = &p.places
-	}
-	if result.Meta == nil {
-		result.Meta = &ResponseMetadata{}
 	}
 	mark, err := jsonutil.API.Marshal(result)
 	if err != nil {
@@ -298,9 +298,9 @@ func (p *postedAction) answer(h *liveHandler) {
 // closeTabs comes after the answer. It closes the tabs that must load again because the session
 // ended: the other ones after ctx.EndSession, and this one if the store refused its save.
 func (p *postedAction) closeTabs(h *liveHandler, groupID string) {
-	h.closeTabs(p.turn, groupID, p.conn)
+	h.closeTabs(&p.turn.end, groupID, p.conn)
 	if p.over {
-		closeByServer(p.conn, WSCloseSessionEnded, sessionEnded)
+		closeEnded(p.conn)
 	}
 }
 
@@ -509,7 +509,7 @@ func (p *postedAction) besideContext(conn *session.Connection) *postedContext {
 func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	h, conn, t := page.h, p.conn, p.turn
 	defer t.endValues() // also if the loop never takes it
-	defer h.closeTabs(t, page.groupID, nil)
+	defer h.closeTabs(&t.end, page.groupID, nil)
 	conn.AddPosted(t.msg.N)
 	before, goesOn := page.state, false
 	defer func() {

@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var paginationItemCounter int
+var paginationItemCounter atomic.Int64 // parallel tests share it
 
 // ApplyPaginationMutation applies a mutation to the PaginatedState.
 // Returns an error if the mutation cannot be applied.
@@ -245,14 +246,14 @@ func genPaginationMutationOfType(rng *rand.Rand, state *PaginatedState, mutType 
 }
 
 func genPaginationItem(rng *rand.Rand) Item {
-	paginationItemCounter++
+	n := paginationItemCounter.Add(1)
 	return Item{
-		ID:        fmt.Sprintf("page-item-%d", paginationItemCounter),
+		ID:        fmt.Sprintf("page-item-%d", n),
 		Title:     genTitle(rng),
 		Body:      "",
 		Complete:  rng.Float32() > 0.7,
 		Priority:  PriorityValues[rng.Intn(len(PriorityValues))],
-		CreatedAt: paginationItemCounter,
+		CreatedAt: int(n),
 	}
 }
 

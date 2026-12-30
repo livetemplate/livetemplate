@@ -2,7 +2,6 @@ package inspect
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"time"
 )
@@ -12,18 +11,19 @@ const SlowMount = 100 * time.Millisecond
 
 // Action is one action method of a handler, which a browser can send.
 type Action struct {
-	Template, Controller, Name string
-	Guard                      bool // the handler has WithActionGuard
-	Runs, NotOffered           int  // NotOffered counts the runs from a page without the action
+	Handler
+	Name             string
+	Guard            bool // the handler has WithActionGuard
+	Runs, NotOffered int  // NotOffered counts the runs from a page without the action
 }
 
 // Mount is the Mount of one handler.
 type Mount struct {
-	Template, Controller string
-	Runs                 int
-	Last, Slowest        time.Duration
-	Async                bool // the last run called Async
-	Slow                 bool // a run took longer than SlowMount and called no Async
+	Handler
+	Runs          int
+	Last, Slowest time.Duration
+	Async         bool // the last run called Async
+	Slow          bool // a run took longer than SlowMount and called no Async
 }
 
 // App is what GET /app gives.
@@ -35,10 +35,14 @@ type App struct {
 // Handler names one handler of an app.
 type Handler struct{ Template, Controller string }
 
+func (h Handler) compare(other Handler) int {
+	return cmp.Or(cmp.Compare(h.Template, other.Template), cmp.Compare(h.Controller, other.Controller))
+}
+
 type app struct {
 	actions map[Handler]map[string]*Action
 	mounts  map[Handler]*Mount
-	offered map[string]map[string]bool // by browser: the actions of its page
+	offered map[string]map[string]struct{} // by browser: the actions of its page
 }
 
 // maxBrowsers bounds the pages that a Recorder knows the actions of.
@@ -53,7 +57,7 @@ func (rec *Recorder) SetActions(h Handler, names []string, guard bool) {
 	}
 	actions := map[string]*Action{}
 	for _, name := range names {
-		actions[name] = &Action{Template: h.Template, Controller: h.Controller, Name: name, Guard: guard}
+		actions[name] = &Action{Handler: h, Name: name, Guard: guard}
 	}
 	if rec.app.actions == nil {
 		rec.app.actions = map[Handler]map[string]*Action{}
@@ -62,14 +66,14 @@ func (rec *Recorder) SetActions(h Handler, names []string, guard bool) {
 }
 
 // Offers keeps which actions the page of a browser offers now.
-func (rec *Recorder) Offers(browser string, names map[string]bool) {
+func (rec *Recorder) Offers(browser string, names map[string]struct{}) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if rec.keep == 0 || browser == "" {
 		return
 	}
 	if rec.app.offered == nil || rec.app.offered[browser] == nil && len(rec.app.offered) >= maxBrowsers {
-		rec.app.offered = map[string]map[string]bool{}
+		rec.app.offered = map[string]map[string]struct{}{}
 	}
 	rec.app.offered[browser] = names
 }
@@ -83,7 +87,7 @@ func (rec *Recorder) Ran(browser string, h Handler, name string) {
 	names, knows := rec.app.offered[browser]
 	if a := rec.app.actions[h][name]; a != nil {
 		a.Runs++
-		if knows && !names[name] {
+		if _, offers := names[name]; knows && !offers {
 			a.NotOffered++
 		}
 	}
@@ -101,7 +105,7 @@ func (rec *Recorder) Mounted(h Handler, took time.Duration, async bool) {
 	}
 	m := rec.app.mounts[h]
 	if m == nil {
-		m = &Mount{Template: h.Template, Controller: h.Controller}
+		m = &Mount{Handler: h}
 		rec.app.mounts[h] = m
 	}
 	m.Runs++
@@ -119,14 +123,12 @@ func (rec *Recorder) appNow() App {
 			out.Actions = append(out.Actions, *a)
 		}
 	}
-	for m := range maps.Values(rec.app.mounts) {
+	for _, m := range rec.app.mounts {
 		out.Mounts = append(out.Mounts, *m)
 	}
 	slices.SortFunc(out.Actions, func(a, b Action) int {
-		return cmp.Or(cmp.Compare(a.Template, b.Template), cmp.Compare(a.Controller, b.Controller), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(a.compare(b.Handler), cmp.Compare(a.Name, b.Name))
 	})
-	slices.SortFunc(out.Mounts, func(a, b Mount) int {
-		return cmp.Or(cmp.Compare(a.Template, b.Template), cmp.Compare(a.Controller, b.Controller))
-	})
+	slices.SortFunc(out.Mounts, func(a, b Mount) int { return a.compare(b.Handler) })
 	return out
 }

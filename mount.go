@@ -304,6 +304,7 @@ type connState struct {
 	messagesMu   sync.RWMutex           // Mutex for thread-safe message access
 	groupID      string                 // Session/group ID for this connection
 	over         bool                   // The store refused a save, because the session ended.
+	ended        bool                   // The last Mount of this page, or its load, ended the session.
 	life         atomic.Pointer[sessionLife]
 	carried      url.Values               // the flash that the request brought in its cookie
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
@@ -326,10 +327,11 @@ type connState struct {
 }
 
 func (c *connState) nameInPage() string {
+	name := pageToken{name: c.pageName, hasEnded: c.ended}.String()
 	if c.isFull {
-		return c.pageName + fullMark
+		name += fullMark
 	}
-	return c.pageName
+	return name
 }
 
 func (c *connState) setError(field, message string) {
@@ -837,9 +839,10 @@ type pageRequest struct {
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
 	opened          time.Time
-	saves           uint64 // of this session on this server, before open read the store
-	start           any    // the state before Mount
-	isLoading       bool   // the browser gets the page without the work of Mount, see connectsLater
+	saves           uint64      // of this session on this server, before open read the store
+	start           any         // the state before Mount
+	end             *sessionEnd // of the Mount of open
+	isLoading       bool        // the browser gets the page without the work of Mount, see connectsLater
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -911,6 +914,7 @@ func (q *pageRequest) open() bool {
 		groupID:  groupID,
 		pageName: cmp.Or(known.id, pageName),
 		known:    known,
+		ended:    q.token.hasEnded || isAssetRequest, // the browser itself asks for favicon.ico after each load
 	}
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
@@ -924,14 +928,7 @@ func (q *pageRequest) open() bool {
 	if isPageLoad {
 		connectKind = ConnectKindInitialMount
 	}
-	lifecycleCtx := NewContext(ctx, "", q.query).withConnectRequest(q.connectReq)
-	lifecycleCtx.shared.inRequest = true
-	lifecycleCtx = lifecycleCtx.WithUserID(q.userID)
-	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
-	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID).of(connSt))
-	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+	lifecycleCtx := q.mountContext(connSt, connectKind)
 
 	if isPageLoad {
 		// A page load's Mount can set cookies and redirect, as an HTTP
@@ -963,7 +960,7 @@ func (q *pageRequest) open() bool {
 	}
 
 	if isNewSession || !isAssetRequest {
-		end := lifecycleCtx.shared.canEnd(h, endsInMount)
+		q.end = lifecycleCtx.shared.canEnd(h, connSt.mountEnds())
 		newState, err := connSt.reads.mount(h, typedState, lifecycleCtx, false)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
@@ -971,28 +968,11 @@ func (q *pageRequest) open() bool {
 				connSt.isFull = true
 			}
 		}
-		h.startOver(connSt, typedState, end.take(true))
+		if h.startOver(connSt, typedState, q.end, true) != 0 {
+			h.parkPendingFlash(browserKey{groupID, q.userID}, connSt.carried) // it went away with the session
+		}
 		if err != nil {
-			notFound := isPageLoad && errors.Is(err, ErrNotFound)
-			refused, isRefused := refusalOf(err)
-			switch {
-			case notFound:
-			case isRefused:
-				logFailed(slog.LevelWarn, "Mount subscribed to a topic that TopicACL refuses, so the answer is 403", err,
-					slog.String("topic", refused.Topic))
-			default:
-				h.metrics.ErrorEncountered()
-				logFailed(slog.LevelError, "Mount failed", err)
-			}
-			switch {
-			case lifecycleCtx.didRedirect(): // the redirect is the response
-			case notFound:
-				h.notFound(w, r)
-			case isRefused:
-				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-			default:
-				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
-			}
+			q.refuse(lifecycleCtx, err)
 			return false
 		}
 		connSt.state = newState
@@ -1018,6 +998,76 @@ func (q *pageRequest) open() bool {
 		}
 	}
 	return true
+}
+
+func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context {
+	ctx := NewContext(q.r.Context(), "", q.query).withConnectRequest(q.connectReq)
+	ctx.shared.inRequest, ctx.shared.beforeAction = true, q.r.Method == http.MethodPost
+	ctx.userID, ctx.groupID, ctx.connectKind = q.userID, q.groupID, kind
+	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r), connSt
+	ctx.session = newLocalSession(q.h, q.groupID).of(connSt)
+	return ctx
+}
+
+// mountRefuses asks Mount if this person still has the right to the page. The action runs on the
+// page of a WebSocket, which has its data, but an app can check the right only in Mount. So Mount
+// runs as before each action over HTTP, with a state of its own that starts from the stored
+// fields. Only its error counts: this state and all that Mount asked for go away, and
+// EndSession does nothing. It returns true if it wrote the answer.
+func (q *pageRequest) mountRefuses() bool {
+	h, ctx := q.h, q.r.Context()
+	state, _, ok, err := h.loadPage(ctx, q.groupID, h.pageName(q.r, q.token), "", readByPage)
+	if err == nil && !ok {
+		state, err = h.cloneStateTyped()
+	}
+	if err != nil {
+		http.Error(q.w, err.Error(), http.StatusInternalServerError)
+		return true
+	}
+	connSt := &connState{messages: map[string]string{}, groupID: q.groupID}
+	connSt.life.Store(h.life(q.groupID))
+	mountCtx := q.mountContext(connSt, ConnectKindAction)
+	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get()) // a check can read a form value, but not the file
+	mountCtx.shared.canEnd(h, endsAgain)
+	_, err = connSt.reads.mount(h, state, mountCtx, false)
+	if err != nil {
+		q.refuse(mountCtx, err)
+	}
+	mountCtx.shared.ended.Store(true)
+	return err != nil
+}
+
+// refuse answers a request whose Mount failed. An action gets the answer of a page load.
+func (q *pageRequest) refuse(ctx *Context, err error) {
+	h, isAnswer := q.h, ctx.IsHTTP() || ctx.shared.beforeAction // the browser itself asks for an asset
+	if to := ctx.shared.sendsTo; to != nil {
+		ctx = h.withHTTP(ctx, q.w, q.r)
+		ctx.shared.inGuard = true
+		// With a different status, the browser could send the action to this page.
+		if ctx.Redirect(*to, http.StatusSeeOther) == nil && errors.Is(err, ErrNoHTTPContext) {
+			return
+		}
+	}
+	notFound := isAnswer && errors.Is(err, ErrNotFound)
+	refused, isRefused := refusalOf(err)
+	switch {
+	case notFound:
+	case isRefused:
+		logFailed(slog.LevelWarn, "Mount subscribed to a topic that TopicACL refuses, so the answer is 403", err,
+			slog.String("topic", refused.Topic))
+	default:
+		h.metrics.ErrorEncountered()
+		logFailed(slog.LevelError, "Mount failed", err)
+	}
+	switch {
+	case ctx.didRedirect(): // the redirect is the response
+	case notFound:
+		h.notFound(q.w, q.r)
+	case isRefused:
+		http.Error(q.w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	default:
+		http.Error(q.w, "Failed to initialize application state", http.StatusInternalServerError)
+	}
 }
 
 func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, number uint64) {
@@ -1071,15 +1121,16 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
 	}
+	defer h.closeTabs(&q.end, groupID, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
-	// The page with the WebSocket has the data, so this request needs no Mount.
+	// The action runs on the page with the WebSocket, so this request only asks for the right.
 	var own *session.Connection
 	if number != 0 {
 		if own = h.connectionOf(token, userID, groupID); own != nil && !isSameLogin(own, r) {
 			own = nil
 		}
 	}
-	if own == nil && !q.open() {
+	if own == nil && !q.open() || own != nil && q.mountRefuses() {
 		return
 	}
 	ctx, queryData, connectReq := r.Context(), q.query, q.connectReq
@@ -1091,6 +1142,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
 			page := token.opened()
+			page.hasEnded = page.hasEnded || q.connSt.ended
 			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
 				page.name = q.connSt.pageName
 			}
@@ -1546,7 +1598,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
-	defer h.closeTabs(t, p.groupID, p.conn)
+	defer h.closeTabs(&t.end, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
 		h.dropHTTPPage(p.groupID)

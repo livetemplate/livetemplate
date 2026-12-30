@@ -177,6 +177,7 @@ func TestResetField(t *testing.T) {
 		{"the full page", `{"action":"__full__"}`, []string{"no number, __full__ success=true"}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			a, b, _ := open(t, &resetController{})
 			sendText(t, a.ws, test.message)
 			check(t, a, "the own tab", test.own...)
@@ -185,6 +186,7 @@ func TestResetField(t *testing.T) {
 	}
 
 	t.Run("a template error drops the names", func(t *testing.T) {
+		t.Parallel()
 		a, _, _ := open(t, &resetController{})
 		sendText(t, a.ws, `{"action":"break","n":7}`)
 		sendText(t, a.ws, `{"action":"repair","n":8}`)
@@ -192,6 +194,7 @@ func TestResetField(t *testing.T) {
 	})
 
 	t.Run("Remount", func(t *testing.T) {
+		t.Parallel()
 		a, _, h := open(t, &resetController{})
 		if err := h.Remount(sessionTopic("g")); err != nil {
 			t.Fatal(err)
@@ -200,6 +203,7 @@ func TestResetField(t *testing.T) {
 	})
 
 	t.Run("a stream of Mount", func(t *testing.T) {
+		t.Parallel()
 		c := &resetController{events: make(chan string)}
 		srv, _, _ := setupTopicServerH(t, c, AsState(&resetState{}), resetPage, WithAuthenticator(headerGroupAuth{}))
 		a := openTab(t, srv, "/", "g")
@@ -261,7 +265,7 @@ func TestResetFieldInMountWarns(t *testing.T) {
 	if _, err := callMount(&severalResets{}, resetState{}, ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := logs.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "ResetField() calls in Mount are ignored") || !strings.Contains(got, `names="[a b c]"`) {
+	if got := ownLogs(logs.String()); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "ResetField() calls in Mount are ignored") || !strings.Contains(got, `names="[a b c]"`) {
 		t.Errorf("want one warning with the names, got %q", got)
 	}
 	if left := ctx.fieldResets().take(); left != nil {

@@ -31,7 +31,7 @@ func buildTree(t testing.TB, src string, data any) *TreeNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := program.Update(context.NewData(data, nil), false)
+	out, err := program.Update(context.NewData(data, nil), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

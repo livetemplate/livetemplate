@@ -68,6 +68,7 @@ func (s *appStore) openTabs(t *testing.T, n int) (srv *httptest.Server, tabs []*
 
 // Many users can have one session group. Before, none of them waited for the others.
 func TestSave_ManyUsersOfOneGroup(t *testing.T) {
+	t.Parallel()
 	store := newAppStore()
 	srv, tabs := store.openTabs(t, 100)
 	store.pause = 20 * time.Millisecond

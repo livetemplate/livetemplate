@@ -127,6 +127,7 @@ func TestHugeMessageNeedsNoMemory(t *testing.T) {
 }
 
 func TestMaxMessageSizeOverHTTP(t *testing.T) {
+	t.Parallel()
 	url := sizeServer(t, WithMaxMessageSize(5000))
 	for size, want := range map[int]int{5000: http.StatusOK, 5001: http.StatusRequestEntityTooLarge} {
 		message, _ := saveMessage(size)

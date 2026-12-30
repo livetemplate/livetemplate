@@ -30,7 +30,7 @@ func TestSmallIsAsFull(t *testing.T) {
 			t.Fatal(err)
 		}
 		tree := func(p page) *TreeNode {
-			out, err := program.Update(context.NewData(p, nil), false)
+			out, err := program.Update(context.NewData(p, nil), nil, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestHashesOfDiffAreKept(t *testing.T) {
 	}
 	for _, src := range []string{rows, hashKeys} {
 		old, list := smallList(t, src, a, b)
-		if next := update(old, src, a, b); next.Next != list.StreamState {
+		if next := update(old, src, a, b); next.StreamState != list.StreamState {
 			t.Errorf("a list without a change does not keep its arrays: %s", src)
 		}
 		for _, l := range [][]todo{{a}, {b}, {b, a}, {a, b, c}, {a, c}, {c, a}} {

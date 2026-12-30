@@ -21,6 +21,7 @@ import (
 // template seldom gives: nodes with many slots, bytes that are not UTF-8, and the
 // same static HTML in different arrays.
 func TestEncodeRandom(t *testing.T) {
+	t.Parallel()
 	texts := []string{"", "a", "<b>&amp;</b>", "\"\\\n\r\t\x00\x1f\x7f\b\f", "\u2028x\u2029", "é\U0001F600", "bad\xff\xc3(", "\ufffd", "plain text"}
 	parts := [][]string{{"<p>", "</p>"}, {"<b>\u2028", "</b>"}, {"", ""}, {"<li data-key=\"", "\">", "</li>"}, {""}, {"\xff"}}
 	tables, wide := 0, 0

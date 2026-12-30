@@ -108,6 +108,9 @@ func (a *tpApp) person(r *http.Request) string {
 type tpController struct{ app *tpApp }
 
 func (c *tpController) Mount(s tpState, ctx *lt.Context) (tpState, error) {
+	if ctx.GetString("bye") != "" { // the sign-out page
+		return c.End(s, ctx)
+	}
 	s.Who = c.app.person(ctx.ConnectRequest())
 	if err := ctx.Subscribe(ctx.SelfTopic()); err != nil {
 		return s, err
@@ -596,7 +599,7 @@ func tpRecv[T any](t *testing.T, what string, c <-chan T) T {
 // ---- the table
 
 type tpColumn struct {
-	name, change                     string // change: over, plain, form, end, expire
+	name, change                     string // change: over, plain, form, end, mount, expire
 	slow, secondTab, visit, noFollow bool   // noFollow: the browser leaves before the page after a sign-out
 }
 
@@ -617,7 +620,13 @@ var tpColumns = []tpColumn{
 	{name: "4n", change: "end", noFollow: true},
 	{name: "6En", change: "end", slow: true, noFollow: true},
 	{name: "7En", change: "end", secondTab: true, noFollow: true},
+	{name: "8", change: "mount"},
+	{name: "86", change: "mount", slow: true},
+	{name: "87", change: "mount", secondTab: true},
 }
+
+// endsSession says if the sign-out calls ctx.EndSession.
+func (c tpColumn) endsSession() bool { return c.change == "end" || c.change == "mount" }
 
 var tpRows = []struct{ name, kind string }{
 	{"a-persist", "persist"},
@@ -980,11 +989,17 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 			t.Fatal("EndSession failed: ", p.status)
 		}
 		follow(p)
+	case "mount":
+		p := b.get("/p?bye=1")
+		if p.status >= 400 {
+			t.Fatal("the sign-out page: status ", p.status)
+		}
+		signedOut = p.body
 	case "expire":
 		u, _ := url.Parse(srv.URL)
 		b.jar.SetCookies(u, []*http.Cookie{{Name: cookie, Path: "/", MaxAge: -1, Secure: secure}})
 	}
-	if col.change == "form" || col.change == "end" {
+	if col.change == "form" || col.endsSession() {
 		u, _ := url.Parse(srv.URL)
 		for _, c := range b.jar.Cookies(u) {
 			if c.Name == cookie {
@@ -1026,7 +1041,7 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 	}
 	// EndSession closes each open tab of the session. Wait, so that the order is fixed.
 	stayed := ""
-	if col.change == "end" && stageOpen && !col.slow {
+	if col.endsSession() && stageOpen && !col.slow {
 		tab.waitClosed()
 		tpAwait(t, "the server ends the closed tab", func() bool { return app.disconnects.Load() > gone })
 	}
@@ -1044,7 +1059,7 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		} else {
 			tpRecv(t, "the slow action ends", app.slowDone)
 		}
-		if stageOpen && col.change != "end" {
+		if stageOpen && !col.endsSession() {
 			sentinel()
 		} else {
 			// The connection of the slow action ends after the method, its save and its publish.
