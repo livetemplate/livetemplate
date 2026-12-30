@@ -473,7 +473,16 @@ func (c *Connection) SetState(old, state any) {
 			ask.State, ask.IsAnswered = old, true
 		}
 	}
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
 	c.State = state
+}
+
+// CurrentState is for a request beside the event loop.
+func (c *Connection) CurrentState() any {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	return c.State
 }
 
 // RemovePosted is for an action that gets no message on this connection.

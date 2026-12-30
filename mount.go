@@ -1529,7 +1529,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if number != 0 { // the browser has a WebSocket, but not here
 		q.connSt.ownTab, q.connSt.userID = token.String(), userID
 	}
-	h.answerAction(&p, newTurn("http", 0), token, q.start) // a request has only one answer, so the browser needs no number
+	h.answerAction(&p, newTurn("http", 0), token) // a request has only one answer, so the browser needs no number
 	if stranger != nil {
 		stranger.Behind.Store(true)
 	}
@@ -1553,7 +1553,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	defer h.closeTabs(&t.end, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
@@ -1563,8 +1563,8 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start 
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
-			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads,
-		}, fieldsOf(start), fieldsOf(before))
+			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
+		}, fieldsOf(before))
 	}
 	if p.waited != nil {
 		p.waited.waits(false)
