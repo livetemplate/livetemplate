@@ -756,7 +756,7 @@ func TestCodeNamesInDocs(t *testing.T) {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && (slices.Contains(forTests, path) || path != "." && strings.HasPrefix(path, ".")):
+		case d.IsDir() && (slices.Contains(forTests, path) || path != "." && strings.HasPrefix(d.Name(), ".")):
 			return fs.SkipDir
 		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !named[path]:
 			t.Errorf("docs/design/CODE_STRUCTURE.md does not have the file %s", path)

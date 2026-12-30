@@ -63,9 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An unticked checkbox gives the zero value in `Bind`.** The client sends `false` for it. A string field now gets an empty text, and before it got the text `false`. A number or a list gave an error, and now it is 0 or empty. A pointer is nil, but a `*bool` still points to false. A field whose type has `UnmarshalText` and no `UnmarshalJSON`, such as most types for a UUID, gave an error too. Now it keeps its value, as if the form did not send it. This is also true for `false` in the data of `Session.TriggerAction` and `Publish`.
 - **An unticked checkbox is an error for `ValidateForm` in a required field.** Before, it passed, because the client sends `false` or an empty list.
 - **One act of the user sends one action.** This needs the client of this release. A click on a label or on a submit button no longer runs two actions, and only the nearest app on the page takes it.
-  - `lvt-debounce` and `lvt-form:action` have no effect. Use `lvt-mod:debounce` and the `name` of the button or of the form.
+  - `lvt-debounce` and `lvt-form:action` have no effect. Use `lvt-mod:debounce` and the `name` of the button or of the form. `New` writes a warning with the file and the line of each one.
   - `data-*` attributes and the values of buttons arrive as text. Fields with one name and a `<select multiple>` arrive as a list.
   - `Change()` gets each named field that has no `lvt-on` of its own, also a checkbox with `lvt-on:click`. It never gets a password, a file or a private field.
+  - `lvt-fx:highlight` flashes only an element that the update changed, or a new one. Before, each update flashed all of them.
+  - A client for an app inside another page needs `embedded: true` in place of `updateDocumentTitle: false`.
 - **Only spaces do not fill a required field.** `ValidateForm` and `BindAndValidate` refuse them. The state gets the text as typed.
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.

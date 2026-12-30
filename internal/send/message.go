@@ -250,8 +250,7 @@ func parseMultipartForm(r *http.Request) (ActionMessage, error) {
 //  4. Empty string (server defaults to "submit" in applyFormAction)
 //
 // Note: "action" is NOT reserved — it flows through as normal form data.
-// For explicit routing, use lvt-form:action attribute (client-side) or
-// lvt-action hidden field (server-side progressive enhancement).
+// For explicit routing, use the name of the submit button or a hidden field lvt-action.
 func parseURLEncodedForm(r *http.Request) (ActionMessage, error) {
 	var msg ActionMessage
 

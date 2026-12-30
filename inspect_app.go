@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"net/http"
 	"reflect"
@@ -40,10 +41,9 @@ func (h *liveHandler) listActions(state any) {
 }
 
 var (
-	formElemRegex   = regexp.MustCompile(`(?is)<form\b([^>]*)>`)
-	formActionRegex = regexp.MustCompile(`(?i)\slvt-form:action\s*=\s*["']([^"']*)`)
-	fieldElemRegex  = regexp.MustCompile(`(?i)<(?:textarea|select)\b`)
-	uploadRegex     = regexp.MustCompile(`(?i)\slvt-upload\s*=\s*["']([^"']+)`)
+	formElemRegex  = regexp.MustCompile(`(?is)<form\b([^>]*)>`)
+	fieldElemRegex = regexp.MustCompile(`(?i)<(?:textarea|select)\b`)
+	uploadRegex    = regexp.MustCompile(`(?i)\slvt-upload\s*=\s*["']([^"']+)`)
 )
 
 // offeredActions gives the actions that the client can send from this page without a script
@@ -69,16 +69,7 @@ func offeredActions(page string, actionAttrs *regexp.Regexp) map[string]bool {
 		add("upload_" + m[1] + "_complete")
 	}
 	for _, m := range formElemRegex.FindAllStringSubmatch(page, -1) {
-		attrs := parseHTMLAttributes(m[1])
-		named := attrs["name"]
-		add(named)
-		if explicit := formActionRegex.FindStringSubmatch(m[1]); explicit != nil {
-			named = explicit[1]
-			add(named)
-		}
-		if named == "" {
-			add("submit")
-		}
+		add(cmp.Or(parseHTMLAttributes(m[1])["name"], "submit"))
 	}
 	hasField := fieldElemRegex.MatchString(page)
 	for _, m := range inputElemRegex.FindAllStringSubmatch(page, -1) {

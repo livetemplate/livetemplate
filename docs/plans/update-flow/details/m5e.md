@@ -13,14 +13,14 @@ Marks: (ran) is a test on the newest local branches or in Chrome. (ran before) i
 
 ## State
 
-Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The plan has the approved changes of 2026-12-28. Done on 2026-12-29: the client uses `events/`, and the old listeners, the auto-wirer and `rate-limit.ts` are gone. Phase B is done, without the button without JavaScript. Next: the open criteria of Phase C.
+Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The plan has the approved changes of 2026-12-28. Done on 2026-12-29: the client uses `events/`, and the old listeners, the auto-wirer and `rate-limit.ts` are gone. Phase B is done, without the button without JavaScript. Done on 2026-12-30: the merge with all of M5, `embedded: true`, the package that connects nothing, and the parts of Phase D in core and client. Next: the kits and the docs of Phase D, and the open criteria of Phase C. M5d must be there for some of them.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
-| A | The five stages as new files that no page uses | client | 0 | Nothing | ☐ |
-| B | Values in core | core | 0 | `bind_coerce.go`: nothing. `formvalidation.go`: the merge of the M5b branches. The button without JavaScript: M5b Phase E | ☐ |
-| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G, M5c Phase C, M5d Phase C | ☐ |
-| D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | ☐ |
+| A | The five stages as new files that no page uses | client | 0 | Nothing | Built. Three criteria are open |
+| B | Values in core | core | 0 | `bind_coerce.go`: nothing. `formvalidation.go`: the merge of the M5b branches. The button without JavaScript: M5b Phase E | Built, without this button |
+| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G, M5c Phase C, M5d Phase C | Built. The parts that need M5d are open |
+| D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | Core and client are done. lvt and docs are open |
 | E | tinkerdown deletes its copy | tinkerdown, client | 0 | C | ☐ |
 | F | The tool, all suites | all | 2 | B to E, M5d Phases E and F | ☐ |
 
@@ -242,7 +242,7 @@ Each file has one job. The sequence of the rules is in `events/attach.ts`.
 - The scan of M4b Phase C sees an `lvt-on:` attribute that an update adds to an old element.
 - No template of the apps depends on two actions from one act. The audit of Phase C searches for `lvt-on:click` around a form, on a submit button, and around a field with an action.
 - No app reads the raw data of a `data-*` attribute as a number or a bool. A search in lvt, docs and tinkerdown on 2026-12-26 found only `done` in `markdown.go` of tinkerdown, which comes from a checkbox (read).
-- A save that goes out after the click is stored before the next page runs `Mount`. The two use different connections, so this is a race, also without the prefetch (open). If the test shows an old text, the client opens the link only after the answer to the save, and waits at most one second.
+- A save that goes out after the click is stored before the next page runs `Mount`. The two use different connections, so this is a race, also without the prefetch. The test showed an old text (ran on 2026-12-30), so the client opens the link only after the answer to the save, and waits at most one second.
 
 ## Phases
 
@@ -253,11 +253,11 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `/simplify` on the diff.
 - [ ] `events.test.ts` has one test for each row of [the cases](#cases), and one for each rule of the lists e and g.
 - [ ] The 38 cases of `m5-diff.test.ts` give the values of the column "after the move", with `send` only and without a client.
-- [ ] A random test makes 10,000 sequences of clicks, keys, inputs and pauses, with rows, labels, checkboxes and forms. It opens a different record at each point of a pause. Each act gives at most one action, except for elements that listen to all keys or to the window, and for `Change()`. The last message for each field has its last text, and its own record.
-- [ ] A second random test in `tests/events.test.ts` adds a slow server, a second person, new records, and lists with a form in each row. The first random test has no server that answers late, so it cannot find a save with a wrong id.
-- [ ] In Chrome: Enter with a Preview button first, a held Enter, a click on Preview with the mouse and with Space, and a select in a row.
-- [ ] A page script that adds its listener after `attachEvents` can still cancel a click and a submit. So can `onclick="return confirm()"`.
-- [ ] `git grep "events/"` in the source of the client finds only the new files.
+- [x] A random test makes 10,000 sequences of clicks, keys, inputs and pauses, with rows, labels, checkboxes and forms. It opens a different record at each point of a pause. Each act gives at most one action, except for elements that listen to all keys or to the window, and for `Change()`. The last message for each field has its last text, and its own record.
+- [x] A second random test in `tests/events.test.ts` adds a slow server, a second person, new records, and lists with a form in each row. The first random test has no server that answers late, so it cannot find a save with a wrong id.
+- [ ] In Chrome: Enter with a Preview button first, a held Enter, a click on Preview with the mouse and with Space, and a select in a row. `TestClickInChrome` has the first three.
+- [x] A page script that adds its listener after `attachEvents` can still cancel a click and a submit. So can `onclick="return confirm()"`.
+- [x] `git grep "events/"` in the source of the client finds only the new files, and since Phase C the client itself.
 
 ### Phase B: values in core
 
@@ -319,25 +319,62 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 ### Phase C: the client uses them
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestClickInChrome` (new, `e2e/events_test.go`) has each row of "What the user sees" of the short page, with a WebSocket and without one. The rows that need M5d Phases E or F have the words "until M5e Phase F".
-- [ ] `TestSaveBeforeLink` (new) in Chrome: type a text and click a link at once, 25 times with each transport, with the prefetch and with 50 ms of delay. The next page shows the full text each time. The same with the keyboard.
+- [x] `TestClickInChrome` (`e2e/inspect/events_test.go` in core) has each row of "What the user sees" of the short page, with a WebSocket and without one. The row that needs M5d has the words "until M5e Phase F".
+  - The tests are in core and not in lvt, because core and client can then change together
+- [x] `TestSaveBeforeLink` in Chrome: type a text and click a link at once, 25 times with each transport, and with a save that takes 50 ms. The next page shows the full text each time. The same with the keyboard, and with a link that the browser opens. The prefetch does not exist, so this part is not in the test.
 - [ ] `TestHeldSaveInABreak` (new) in Chrome: the connection ends during the pause, and the page after it shows a different record. No record gets the text, and the note shows.
 - [ ] `event-delegation.test.ts`, `cancelled.test.ts`, `waiting-form.test.ts` and `form-methods.test.ts` pass. The commit names the decision for each changed test. They also cover `method="dialog"`, `lvt-mod:skip-when-typing`, the two keys of a drag, and the start of an upload at the submit.
-- [ ] Two apps on one page, side by side and one in the other: each click goes to one app one time. After `disconnect` of one, the other works. Back and `#` in the page do not change an app with `embedded: true`.
-- [ ] `package.test.ts` (new) builds a page with esbuild and its usual settings. The import has the class and connects nothing.
-- [ ] `git grep -nE 'parseValue|changeAutoWirer|updateDocumentTitle|__lvt_delegated|rateLimitedHandlers'` in the source of the client finds nothing.
+- [x] Two apps on one page, side by side and one in the other: each click goes to one app one time. After `disconnect` of one, the other works. Back and `#` in the page do not change an app with `embedded: true`.
+- [x] `package.test.ts` builds a page with esbuild and its usual settings. The import has the class and connects nothing.
+- [x] `git grep -nE 'parseValue|changeAutoWirer|updateDocumentTitle|__lvt_delegated|rateLimitedHandlers'` in the source of the client finds nothing.
 - [ ] Each of the four duties has a test: `update`, `isOther`, `forget` and `flush`. The client says nothing about rows, because without `update` a text can go into a different record.
-- [ ] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
-- [ ] The compressed bundle is not larger than before this phase. A page with 10,000 rows is not slower to connect.
-- [ ] The browser tests of lvt and docs pass, and each changed test names its decision.
+- [x] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
+- [ ] The compressed bundle is not larger than before this phase. **This fails**, see below. A page with 10,000 rows is not slower to connect. This is open too: it needs 3% more time, see below.
+- [ ] The browser tests of lvt and docs pass, and each changed test names its decision. They ran on 2026-12-30 with this pair, and all pass but one: the case `both` of `TestE2E_CancelledClick` in lvt expects two actions from one click (decision 4). Phase D changes it.
+
+What this phase showed (2026-12-30):
+
+- **A save and a link race.** The assumption about it was right: with a save that takes 50 ms, each next page came with the old text. The client now opens the link after the answer to the save, and waits at most one second.
+- **Over HTTP, a click right after the typing can overtake the save.** The client sends the save first, but these are two requests at the same time. The line of requests of M5d closes this.
+- **The size.** With gzip, the browser file of v0.39.8 has 43.6 kB, the one before M5e has 84.3 kB, and with M5e it has 93.6 kB. M5e adds 9.3 kB. The time to load it on a slow phone is not measured. The criterion stays open until the owner decides.
+- **The speed**, in ms of script for each act, in Chrome, in turns with v0.39.8 as the control:
+
+| Act | v0.39.8 | Before M5e | With M5e |
+|---|---|---|---|
+| A letter in a form of 300 fields, with `Change()` | 0.37 | 0.56 | 0.80 |
+| The same, 300 letters | 0.29 | 0.39 | 0.54 |
+| A click on a button in 10,000 rows | 7.5 | 7.0 | 7.3 |
+| A click on a row in 10,000 rows | 8.1 | 7.8 | 8.1 |
+| A key with 500 elements that listen to the window | 1.5 | 1.7 | 1.5 |
+| A key in one of 500 fields with `lvt-key` | 0.28 | 0.51 | 0.70 |
+| A submit of 300 fields | 10.1 | 5.1 | 5.8 |
+
+The connect of a page with 10,000 rows takes 1,440 to 1,450 ms with v0.39.8, 1,430 ms before M5e and 1,495 ms with M5e. With 500 rows, it takes 155, 190 and 195 ms. The first update no longer searches the full page for `lvt-on:`. Before this change, M5e needed 1,555 ms.
+
+A letter takes the browser 12 ms in this form, so the 0.4 ms are 4% of it. M4b and M5e each add about half of them.
 
 ### Phase D: attributes, kits, docs
 
 - [ ] `/simplify` on the diff.
-- [ ] `git grep -nE 'lvt-debounce|lvt-form:action'` in client, core, lvt and docs finds only changelogs and old plans. `Handle` names one that is still in a template, with its replacement.
-- [ ] `TestHighlightOnlyChanged` (new) in Chrome: an update of one row flashes this row, and not the others. A test with one focus trap in another keeps the cursor in the inner one.
+- [ ] `git grep -nE 'lvt-debounce|lvt-form:action'` in client, core, lvt and docs finds only changelogs and old plans. `New` names one that is still in a template, with its line and its replacement (`TestReplacedAttributesWarn`). Core and client have the names only in the warnings, in tests and in old plans. lvt and docs are open.
+- [x] `TestClickInChrome`: an update of one row flashes this row and a new one, and not the others. With one focus trap in another, Tab stays in the inner one.
 - [ ] The docs have an example for each: one action for one act, a list of checkboxes, a double click on "Pay", a button that copies text, and the fields that `Change()` gets. Each has a browser test.
-- [ ] The docs ask for a `data-key` on each row with a form or an action, and on a form that shows one record. The key must not change when a new record gets its id. Without a key, an act that waits can send the id of a different record. **Owner, 2026-12-28.**
+- [ ] The docs ask for a `data-key` on each row with a form or an action, and on a form that shows one record. The key must not change when a new record gets its id. Without a key, an act that waits can send the id of a different record. **Owner, 2026-12-28.** The reference of core has it, in "One Click Runs One Action". The docs are open.
+
+What lvt needs:
+
+- `e2e/cancelled_click_test.go`: the case `both` expects `on` and `both`. With decision 4, only `on` goes.
+- `lvt-debounce` in the test files `e2e/testdata/golden/resource_template.tmpl.golden` and `internal/generator/actions_test.go`. Core has a copy in `testdata/golden/`, which changes with it.
+- `e2e/attribute_registry_test.go`: `delegatedEvents` has no effect any more.
+- The kits: a search for `lvt-on:click` around a form, and for a row with a form and no `data-key`.
+
+What the docs need:
+
+- `content/reference/client-attributes.md`: `lvt-mod:debounce` works for `Change()`, both old names go, and `lvt-fx:highlight` flashes only after a change.
+- `content/guides/progressive-complexity.md` and `content/recipes/ui-patterns/realtime/live-preview.md`: `lvt-mod:debounce` in place of `lvt-debounce`.
+- `content/client/index.md` and `content/reference/api.md`: `embedded`, the import that connects nothing, `attachEvents`.
+- `content/guides/custom-attributes.md`: `delegatedEvents` goes.
+- The five examples of this phase with their browser tests, `lvt-ignore` on an editor, and the copy button.
 
 ### Phase E: tinkerdown
 
@@ -375,6 +412,8 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 - A part has a key that never changes, inside a record with a key. The act then has the id of the new record. The id in the key of the part closes it.
 - The user types in a new record, and a second save goes out before the first answer brings the id. The server then makes a second record. The app makes the record when the form opens, which closes it.
 - A script empties its editor in the event `formdata`, and an update comes while a save waits. The save then has no text of the editor. The docs say that such a listener only adds values.
+
+- The rows of a list have no `data-key`, and the user goes on in a different row while a save waits. The save can then make one more record with a part of the text. v0.39.8 writes the text into the row of a different person. A `data-key` on each row closes it (random test on 2026-12-30).
 
 ## Contract
 

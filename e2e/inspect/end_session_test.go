@@ -83,7 +83,7 @@ fetch("/embedded").then(r => r.text()).then(html => {
   const app = new DOMParser().parseFromString(html, "text/html").querySelector("[data-lvt-id]");
   app.querySelectorAll("script").forEach(s => s.remove());
   document.getElementById("here").append(document.adoptNode(app));
-  window.widget = new LiveTemplateClient.LiveTemplateClient({liveUrl: "/embedded", updateDocumentTitle: false});
+  window.widget = new LiveTemplateClient.LiveTemplateClient({liveUrl: "/embedded", embedded: true});
   return widget.connect();
 });</script>`
 )

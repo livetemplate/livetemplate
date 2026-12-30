@@ -483,9 +483,9 @@ func (c *Controller) Change(state State, ctx *livetemplate.Context) (State, erro
 }
 ```
 
-**What happens:** The server detects the `Change()` method and sends `capabilities: ["change"]` in the initial render. The client auto-wires debounced input events (300ms default) on form fields with dynamic values. The preview updates live as the user types. If no `Change()` method exists, the form is submit-only.
+**What happens:** Each field with a `name` sends its value to `Change()`, 300 ms after the user stops typing. So the preview changes while the user types. A password, a file and a private field do not go out. Without a method `Change()`, the fields go out only with their form.
 
-Override the default debounce per input with `lvt-mod:debounce`:
+`lvt-mod:debounce` sets another pause for one field:
 
 ```html
 <input name="Name" value="{{.Name}}" lvt-mod:debounce="500">
@@ -722,7 +722,7 @@ See [Client Attributes Reference — Directives](../references/client-attributes
 
 A search interface combining debounced input, loading states, keyboard shortcuts, and scroll preservation.
 
-> **`Change()` vs `lvt-input`:** Use `Change()` ([Section 10](#10-live-updates)) when you want generic live-update on all form inputs — no `lvt-*` needed. Use `lvt-input` when you need per-element control: a specific action name, custom debounce, or only some inputs triggering server calls.
+> **`Change()` or `lvt-on:input`:** Use `Change()` ([Section 10](#10-live-updates)) when all fields of a page save themselves. No `lvt-*` is needed. Use `lvt-on:input` when you need per-element control: a specific action name, custom debounce, or only some inputs triggering server calls.
 
 ```html
 <h1>Search</h1>

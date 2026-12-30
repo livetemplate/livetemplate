@@ -98,21 +98,21 @@ The value of a form field reaches the handler as text, as the user typed it. Che
 
 For a number, use `GetInt`, `GetFloat` or `Bind`. They remove the spaces around it, and read `1e3` as 1000.
 
-The value of a button and of a `data-*` attribute is a number or a bool when its text looks like one. `GetString` gives the text of such a number back.
+The value of a button and of a `data-*` attribute is text too.
 
 ### Action Resolution Order
 
 The client resolves the action name in this order (first match wins):
 
-1. `lvt-form:action="X"` on the form → action is `X` (explicit routing, highest precedence)
-2. `lvt-submit="X"` on the form → action is `X` (**legacy** — see note below)
+1. The submit button's own `lvt-on:click="X"` → action is `X`, and the form does not go out
+2. `lvt-on:submit="X"` on the form → action is `X`
 3. Clicked button's `name` attribute → action is the button name
 4. `form name="X"` → action is `X`
 5. None of the above → defaults to `"submit"` → routes to `Submit()`
 
-> **Legacy attribute:** `lvt-submit` is kept for backward compatibility but should be avoided in new code. Prefer button `name` (e.g., `<button name="save">`) or form `name` (e.g., `<form name="search">`) — these work natively without JavaScript. See [Progressive Complexity Reference — Action Resolution Order](progressive-complexity-reference.md#action-resolution-order-tier-1) for the Tier 1 (standard HTML) routing rules.
+Prefer the `name` of a button or of the form, because both work as standard HTML. See [Action Resolution Order for Tier 1](progressive-complexity-reference.md#action-resolution-order-tier-1).
 
-> **Note:** The form field name `action` is **not** reserved. A form field `<input name="action" value="approve">` flows through to `ActionData` as normal data. Use `lvt-form:action` on the `<form>` element for routing.
+> **Note:** The form field name `action` is **not** reserved. A form field `<input name="action" value="approve">` flows through to `ActionData` as normal data. Use the `name` of the submit button or of the `<form>` for routing.
 
 ### Opt-Out
 
@@ -146,19 +146,36 @@ Links that should NOT be auto-intercepted (external pages, legacy routes):
 
 ## Event Bindings
 
-LiveTemplate uses `lvt-*` attributes to bind DOM events to server-side actions. These are for interactions that standard HTML forms cannot express.
+LiveTemplate uses `lvt-*` attributes to bind DOM events to server-side actions. These are for interactions that standard HTML forms cannot express. `lvt-on:` works with each event name, for example `dblclick`, `focus` or an event of your own script.
+
+### One Click Runs One Action
+
+```html
+<li data-key="{{.ID}}" lvt-on:click="open" data-id="{{.ID}}">
+    {{.Name}}
+    <form><button name="delete" value="{{.ID}}">Delete</button></form>
+</li>
+```
+
+The element nearest to the click wins. A click on Delete runs only `Delete()`, and a click on the name runs `Open()`.
+
+- A submit button with its own `lvt-on:click` runs this action, and the form does not go out. Enter in a field still sends the form.
+- A click on a label runs the action of its checkbox one time.
+- A link with `lvt-on:click` runs the action and opens its page.
+
+Give each row that has a form or an action a `data-key`, and also a form that shows one record. An action can wait, for example for the pause of `lvt-mod:debounce`. Without the key, an update can show another record in the same element in the meantime. The action then has the id of that record. The key must not change when a new record gets its id.
 
 ### Basic Events
 
 ```html
 <!-- Click events -->
 <button lvt-on:click="submit">Submit</button>
-<button lvt-on:click="delete" lvt-data-id="{{.ID}}">Delete</button>
+<button lvt-on:click="delete" data-id="{{.ID}}">Delete</button>
 
 <!-- Form submission -->
-<form lvt-form:action="save">
+<form>
     <input type="text" name="title" required>
-    <button type="submit">Save</button>
+    <button name="save">Save</button>
 </form>
 
 <!-- Input events -->
@@ -205,12 +222,12 @@ LiveTemplate uses `lvt-*` attributes to bind DOM events to server-side actions. 
 
 ## Data Passing
 
-Pass data to Tier 2 event handlers using `lvt-data-*` attributes. For Tier 1 forms, use standard HTML instead: hidden inputs (`<input type="hidden" name="id" value="{{.ID}}">`), button `value`, or `data-*` attributes on buttons. See [Standard HTML — Data Passing](#data-passing-1) above.
+Pass data to Tier 2 event handlers using `data-*` attributes. In a form, a hidden input or the `value` of the button does the same. See [Standard HTML — Data Passing](#data-passing-1) above.
 
 ### Simple Data
 
 ```html
-<button lvt-on:click="delete" lvt-data-id="{{.ID}}">
+<button lvt-on:click="delete" data-id="{{.ID}}">
     Delete
 </button>
 ```
@@ -219,9 +236,9 @@ Pass data to Tier 2 event handlers using `lvt-data-*` attributes. For Tier 1 for
 
 ```html
 <button lvt-on:click="update"
-    lvt-data-id="{{.ID}}"
-    lvt-data-status="{{.Status}}"
-    lvt-data-priority="{{.Priority}}">
+    data-id="{{.ID}}"
+    data-status="{{.Status}}"
+    data-priority="{{.Priority}}">
     Update Item
 </button>
 ```
@@ -229,14 +246,14 @@ Pass data to Tier 2 event handlers using `lvt-data-*` attributes. For Tier 1 for
 ### Accessing Data in Go
 
 ```go
-// Action "delete" with lvt-data-id
+// Action "delete" with data-id
 func (c *Controller) Delete(state State, ctx *livetemplate.Context) (State, error) {
     id := ctx.GetString("id")
     // Delete item with id
     return state, nil
 }
 
-// Action "update" with multiple lvt-data-* attributes
+// Action "update" with multiple data-* attributes
 func (c *Controller) Update(state State, ctx *livetemplate.Context) (State, error) {
     id := ctx.GetString("id")
     status := ctx.GetString("status")
@@ -660,7 +677,7 @@ Control scroll behavior after DOM updates.
 
 ### Highlight Directives
 
-Temporarily highlight elements after updates.
+An element flashes if an update changed something in it, or if the element is new.
 
 ```html
 <!-- Highlight updated item -->
@@ -1106,10 +1123,9 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `lvt-data-<key>` | Pass data to action | `lvt-data-id="{{.ID}}"` |
-| `lvt-value-<key>` | Pass value to action | `lvt-value-count="{{.Count}}"` |
+| `data-<key>` | Pass data to action | `data-id="{{.ID}}"` |
 
-**Note:** Both `lvt-data-*` and `lvt-value-*` attributes are accessible via `ctx.GetString()`, `ctx.GetInt()`, etc.
+**Note:** The method reads `data-*` attributes via `ctx.GetString()`, `ctx.GetInt()`, etc.
 
 ### Reactive Attributes (`lvt-el:`)
 
@@ -1138,7 +1154,6 @@ A reset on `success`, `done` or `error` keeps the text that the user typed after
 
 | Attribute | Description | Example |
 |-----------|-------------|---------|
-| `lvt-form:action` | Explicit action routing on form | `<form lvt-form:action="checkout">` |
 | `lvt-form:preserve` | Keep form values after submit | `<form lvt-form:preserve>` |
 | `lvt-form:disable-with` | Button text during submit | `lvt-form:disable-with="Saving..."` |
 | `lvt-form:no-intercept` | Opt-out of form interception | `<form lvt-form:no-intercept>` |

@@ -50,7 +50,7 @@ func (c *TodoController) Add(state TodoState, ctx *livetemplate.Context) (TodoSt
 
 LiveTemplate provides two conventional method names that are auto-routed without any explicit attributes:
 
-**`Submit()`** — Called when a form submits with no explicit action routing (`lvt-form:action`, `button name`, or `form name`):
+**`Submit()`** — Called when a form submits with no explicit action routing (`button name` or `form name`):
 
 ```go
 // Template: <form method="POST"><button type="submit">Save</button></form>
@@ -68,10 +68,10 @@ func (c *Controller) Submit(state State, ctx *livetemplate.Context) (State, erro
 }
 ```
 
-**`Change()`** — Called when a form input with a dynamic value changes. The server detects this method and sends `capabilities: ["change"]` in the initial render; the client auto-wires debounced input events (300ms default). No `lvt-*` attributes needed. Optional:
+**`Change()`** — Called when the user changes a field with a `name`. A text goes out after a pause of 300 ms, and `lvt-mod:debounce` on the field sets another pause. A field with its own `lvt-on:input` or `lvt-on:change`, a password, a file and a private field do not call it. Optional:
 
 ```go
-// Auto-routes when an input with value="{{.Field}}" changes
+// Runs when the user changes a field with a name
 func (c *Controller) Change(state State, ctx *livetemplate.Context) (State, error) {
     if ctx.Has("Name") { state.Name = ctx.GetString("Name") }
     return state, nil
@@ -87,7 +87,6 @@ Actions can be routed using standard HTML attributes instead of `lvt-*`:
 | `<form>` (no attributes) | `Submit()` |
 | `<button name="save">` | `Save()` |
 | `<form name="search">` | `Search()` (JS client only; `form.name` is not sent in a non-JS POST) |
-| `lvt-form:action="create"` | `Create()` (explicit Tier 2 routing) |
 | `lvt-on:click="delete"` | `Delete()` (for non-form interactions) |
 
 If no method has the name, the user gets the error "This action does not exist.", and the form keeps its text. The server log has the name. `Submit` and the method for the end of an upload are optional: without them, the client gets no error.

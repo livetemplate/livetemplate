@@ -172,7 +172,7 @@ It does these things:
 - A different server hears of the sign-out only while the session has a WebSocket there. Without one, slow work on that server can still publish, call `TriggerAction` or set a flash cookie.
 - A page without a WebSocket shows the old text until its next click or load.
 - A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
-- An app inside a different page, with `updateDocumentTitle: false` in the client, connects again and does not load that page.
+- An app inside a different page, with `embedded: true` in the client, connects again and does not load that page.
 
 **Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths.
 

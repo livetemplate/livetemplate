@@ -53,6 +53,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"fmt"
 	"html/template"
@@ -1190,6 +1191,7 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 			"Use data-key, or else id, on the first tag of the row, with the value in double quotes",
 			slog.String("list", list.Place.String()), slog.String("not_a_key", list.Attribute))
 	}
+	warnReplaced(slices.Concat(components, page))
 	if t.config.Inspect != nil {
 		t.recordCompile(slices.Concat(components, page), program.Rules)
 	}
@@ -1198,6 +1200,26 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 	t.attributeCensus = extractAttributeNames(program.Text)
 	t.wiredActions, t.actionAttrs = extractWiredActionNames(program.Text, actionAttrs), actionAttrs
 	return nil
+}
+
+var (
+	replacedRegex = regexp.MustCompile(`(?i)[\s"'](lvt-debounce|lvt-form:action)\s*=`)
+	replacements  = map[string]string{
+		"lvt-debounce":    "lvt-mod:debounce",
+		"lvt-form:action": "the name of the submit button or of the form",
+	}
+)
+
+// warnReplaced names the attributes that the client does not read any more.
+func warnReplaced(sources []parse.Source) {
+	for _, s := range sources {
+		for _, at := range replacedRegex.FindAllStringSubmatchIndex(s.Text, -1) {
+			name := strings.ToLower(s.Text[at[2]:at[3]])
+			place := parse.Place{File: cmp.Or(s.Shown, s.Name), Line: 1 + strings.Count(s.Text[:at[2]], "\n")}
+			slog.Warn("This attribute has no effect any more",
+				slog.String("attribute", name), slog.String("place", place.String()), slog.String("use", replacements[name]))
+		}
+	}
 }
 
 // Execute writes the full page, as html/template does. It keeps nothing, so it
