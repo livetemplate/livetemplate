@@ -72,6 +72,7 @@ func openPages(t *testing.T, n int, sleeps bool, opts ...Option) (*liveHandler, 
 	store := NewMemorySessionStore()
 	t.Cleanup(store.Close)
 	c := &closingSockets{sleeps: sleeps}
+	opts = append([]Option{WithPubSubBroadcaster(&fakeBroadcaster{})}, opts...)
 	h := Must(New("groups", append(opts, WithSessionStore(store), WithParseText(`<p>{{.N}}</p>`), WithUpgrader(c))...)).Handle(&slowApp{}, AsState(&slowState{})).(*liveHandler)
 	for range n {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -158,6 +159,24 @@ func TestShutdownInGroups(t *testing.T) {
 					}
 				}
 			}, WithShutdownTimeout(c.option))
+		})
+	}
+
+	// With one server, the new process starts after the end of this one.
+	for _, sleeps := range []bool{false, true} {
+		t.Run(fmt.Sprintf("without a broadcaster, the browsers sleep=%v", sleeps), func(t *testing.T) {
+			withPages(t, 1000, sleeps, func(t *testing.T, h *liveHandler, pages *closingSockets) {
+				start, want := time.Now(), time.Duration(0)
+				if sleeps {
+					want = closeAnswerWait
+				}
+				if err := shutdownIn(t, h, 30*s); err != nil || time.Since(start) != want {
+					t.Errorf("Shutdown gave %v after %v, want %v", err, time.Since(start), want)
+				}
+				if after := pages.after(start); len(after) != 1000 || after[999] != 0 {
+					t.Errorf("%d pages were told, the last one after %v, want 1000 at once", len(after), after[len(after)-1])
+				}
+			}, WithPubSubBroadcaster(nil))
 		})
 	}
 
@@ -310,6 +329,9 @@ func TestShutdownInGroupsTwice(t *testing.T) {
 // are in one session, so they are told in the order in which they came.
 func waitingPage(t *testing.T, s *endServer) (*browserPage, *tab) {
 	t.Helper()
+	if s.h.config.PubSubBroadcaster == nil {
+		s.h.config.PubSubBroadcaster = &fakeBroadcaster{}
+	}
 	for range minForGroups {
 		openTab(t, s.Server, "/", "g1")
 	}
