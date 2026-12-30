@@ -56,7 +56,7 @@
     "Title": "Which action does the element name?",
     "Mode": "first",
     "Rules": [
-     {"ID": "e1", "When": "A click that Enter in a field made", "Then": "give no action. The submit follows", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
+     {"ID": "e1", "When": "A click that Enter in a field made. Not if no name says what the submit does and the button has its own `lvt-on:click`", "Then": "give no action. The submit follows", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
      {"ID": "e2", "When": "The element has lvt-on: for this event, its key fits, and its form does not send the same action with this act", "Then": "use its value. For a key without lvt-key, also ask on, and this is not the action of the act", "Code": {"File": "events/find.ts", "Func": "find"}},
      {"ID": "e3", "When": "A click on a button with a name, outside a form", "Then": "use the name of the button", "Code": {"File": "events/find.ts", "Func": "findForClick"}},
      {"ID": "e4", "When": "A submit", "Then": "use the name of the button, of the form, or \"submit\"", "Code": {"File": "events/find.ts", "Func": "submitAction"}},

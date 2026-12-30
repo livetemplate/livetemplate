@@ -318,8 +318,9 @@ func TestEndSession_MountOfARefresh(t *testing.T) {
 	other.wantClosed(t, "the other tab")
 	own.wantOpen(t, "the page of the refresh")
 	s.c.blocked.Store(false)
+	before := s.c.mounts.Load()
 	Changed(t.Context(), s.c.set)
-	own.update(t)
+	eventually(t, "no Mount without a sign-out ran", func() bool { return s.c.mounts.Load() > before })
 
 	// The same in the turn of an action, whose own change shows that the user must go.
 	other = loadPageOf(t, s.Server, "/other", "g1").connect(t, "/other")

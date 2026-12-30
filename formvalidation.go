@@ -267,9 +267,13 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 
 	for _, rule := range s.Rules {
 		val, exists := data[rule.Field]
+		list, isList := val.([]interface{})
+		if isList {
+			val, exists = lastOf(list) // an app that wants one value gets this one
+		}
 		// The client sends false or an empty list for a checkbox that is not ticked.
 		// A form without JavaScript leaves the field out.
-		if list, isList := val.([]interface{}); val == false || isList && len(list) == 0 {
+		if val == false {
 			exists = false
 		}
 		strVal := ""
@@ -284,50 +288,17 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 			continue
 		}
 
-		if !exists || strVal == "" {
+		if !exists {
 			continue
 		}
-
-		if rule.InputType == "email" {
-			// HTML input[type=email] only accepts bare addr-spec (user@host), not display names.
-			addr, err := mail.ParseAddress(strVal)
-			if err != nil || addr.Address != strVal {
-				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be a valid email address", fieldName)})
-			}
+		if !isList {
+			list = []interface{}{val}
 		}
-
-		if rule.InputType == "url" {
-			u, err := url.Parse(strVal)
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be a valid URL", fieldName)})
+		for _, val := range list {
+			if invalid := rule.check(val); len(invalid) > 0 {
+				errs = append(errs, invalid...)
+				break // one wrong value is enough
 			}
-		}
-
-		// Use rune count for minlength/maxlength (HTML counts Unicode code points, not bytes)
-		if rule.HasMinLength && utf8.RuneCountInString(strVal) < rule.MinLength {
-			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at least %d characters", fieldName, rule.MinLength)})
-		}
-
-		if rule.HasMaxLength && utf8.RuneCountInString(strVal) > rule.MaxLength {
-			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at most %d characters", fieldName, rule.MaxLength)})
-		}
-
-		// GetInt and Bind take only spaces for an empty number field.
-		if (rule.HasMin || rule.HasMax) && strings.TrimSpace(strVal) != "" {
-			numVal, ok := parseDecimal(strVal, 64)
-			if _, isText := val.(string); isText && !ok {
-				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be a number", fieldName)})
-			}
-			if ok && rule.HasMin && numVal < rule.Min {
-				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at least %g", fieldName, rule.Min)})
-			}
-			if ok && rule.HasMax && numVal > rule.Max {
-				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be at most %g", fieldName, rule.Max)})
-			}
-		}
-
-		if rule.PatternRe != nil && !rule.PatternRe.MatchString(strVal) {
-			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s is invalid", fieldName)})
 		}
 	}
 
@@ -335,4 +306,58 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 		return errs
 	}
 	return nil
+}
+
+// check returns the errors of one value that is not missing. An empty text has none.
+func (rule *FormRule) check(val interface{}) (errs MultiError) {
+	strVal := fmt.Sprintf("%v", val)
+	if strVal == "" {
+		return nil
+	}
+	invalid := func(message string, args ...interface{}) {
+		errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: formatFieldName(rule.Field) + " " + fmt.Sprintf(message, args...)})
+	}
+
+	if rule.InputType == "email" {
+		// HTML input[type=email] only accepts bare addr-spec (user@host), not display names.
+		addr, err := mail.ParseAddress(strVal)
+		if err != nil || addr.Address != strVal {
+			invalid("must be a valid email address")
+		}
+	}
+
+	if rule.InputType == "url" {
+		u, err := url.Parse(strVal)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			invalid("must be a valid URL")
+		}
+	}
+
+	// Use rune count for minlength/maxlength (HTML counts Unicode code points, not bytes)
+	if rule.HasMinLength && utf8.RuneCountInString(strVal) < rule.MinLength {
+		invalid("must be at least %d characters", rule.MinLength)
+	}
+
+	if rule.HasMaxLength && utf8.RuneCountInString(strVal) > rule.MaxLength {
+		invalid("must be at most %d characters", rule.MaxLength)
+	}
+
+	// GetInt and Bind take only spaces for an empty number field.
+	if (rule.HasMin || rule.HasMax) && strings.TrimSpace(strVal) != "" {
+		numVal, ok := parseDecimal(strVal, 64)
+		if _, isText := val.(string); isText && !ok {
+			invalid("must be a number")
+		}
+		if ok && rule.HasMin && numVal < rule.Min {
+			invalid("must be at least %g", rule.Min)
+		}
+		if ok && rule.HasMax && numVal > rule.Max {
+			invalid("must be at most %g", rule.Max)
+		}
+	}
+
+	if rule.PatternRe != nil && !rule.PatternRe.MatchString(strVal) {
+		invalid("is invalid")
+	}
+	return errs
 }

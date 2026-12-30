@@ -781,7 +781,7 @@ An **act** is one thing that the user does, for example a click or a key. The ev
 
 | | When | Then |
 |---|---|---|
-| e1 | A click that Enter in a field made | no action. The submit follows |
+| e1 | A click that Enter in a field made. Not if no name says what the submit does and the button has its own `lvt-on:click` | no action. The submit follows |
 | e2 | The element has `lvt-on:` for this event, and its key fits. Not if its form sends the same action with this act | its value. For a key without `lvt-key`, the client also asks on |
 | e3 | A click on a button with a name, outside a form | the name of the button |
 | e4 | A submit | the name of the button, of the form, or `submit` |
@@ -809,7 +809,7 @@ An `lvt-key` value is a key name such as `Enter`, or modifiers and a key joined 
 
 **An act that waits** reads the values when it goes. If an update took the text of the user or the record of the act away, it sends the values from before. A click, a submit and an element with `lvt-key` first send the saves that wait. So does the end of the connection.
 
-**`Change()`** works only when `meta.capabilities` in a server message lists `change`. It gets each named field that has no `lvt-on` of its own for `input` or `change`. It never gets a password, a file, a private field or a field of a form that the browser sends. A text waits for a pause of 300 ms, or for `lvt-mod:debounce`. A choice goes at once. A date or a number that is typed only in part is not saved. A save that got no answer goes one more time.
+**`Change()`** works only when `meta.capabilities` in a server message lists `change`. It gets each named field that has no `lvt-on` of its own for `input` or `change`. It never gets a password, a file, a private field, a field inside `lvt-ignore` or a field of a form that the browser sends. A text waits for a pause of 300 ms, or for `lvt-mod:debounce`. A choice goes at once. A date or a number that is typed only in part is not saved. A save that got no answer goes one more time.
 
 **Marks.** A form that waits gets `aria-busy="true"`, and its first `<fieldset>` is disabled. A button with `lvt-form:disable-with` is disabled and shows that text. The client dispatches `lvt:pending` before the message goes out, and locks after it. The answer opens the form, and so does each other end of the action.
 

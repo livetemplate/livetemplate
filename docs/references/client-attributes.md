@@ -159,7 +159,7 @@ LiveTemplate uses `lvt-*` attributes to bind DOM events to server-side actions. 
 
 The element nearest to the click wins. A click on Delete runs only `Delete()`, and a click on the name runs `Open()`.
 
-- A submit button with its own `lvt-on:click` runs this action, and the form does not go out. Enter in a field still sends the form.
+- A submit button with its own `lvt-on:click` runs this action, and the form does not go out. Enter in a field still sends the form, if the form or the button has a name for its action. If not, Enter runs the action of the button.
 - A click on a label runs the action of its checkbox one time.
 - A link with `lvt-on:click` runs the action and opens its page.
 
@@ -959,6 +959,8 @@ A row that is saved while the user types often gets its id with the first save. 
 For cases where automatic preservation doesn't cover your needs, two attributes provide explicit control:
 
 - **`lvt-ignore`** — An update skips the element and everything in it. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
+
+  `Change()` gets no field from this element, because it belongs to your script. A field in it still goes with its form.
 
 - **`lvt-ignore-attrs`** — Skips attribute diffing but still diffs children. Use this when a script of the page sets attributes that an update must not remove, and the content still comes from the server.
 

@@ -98,7 +98,10 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
    - A submit button belongs to its form, so the row around it gets nothing
      - alternative: both, as today and in LiveView (read) | because: a click on Delete also opens the row
    - A submit button with its own `lvt-on:click` sends this action, and the form stays. If the submit has the same action, only the submit goes, because it has the fields
-   - Enter in a field clicks the first submit button (ran). This click never counts as `lvt-on:click`, so Enter still saves if the first button is Preview. The client knows this click: it comes from the browser during an Enter, has `detail` 0, and the focus is not on the button (ran in Chrome)
+   - Enter in a field clicks the first submit button (ran). This click does not count as `lvt-on:click` if the form or the button names an action. So Enter still saves if the first button is Preview. The client knows this click: it comes from the browser during an Enter, has `detail` 0, and the focus is not on the button (ran in Chrome)
+     - If nothing names an action, Enter runs the `lvt-on:click` of this button, as the released client does. Decided by the lead on 2026-12-30
+       - alternative: the submit goes as `submit` | because: a form such as `<form><input><button lvt-on:click="add">` then showed "This action does not exist"
+       - The cost: an app that also has a method `Submit` gets only the action of the button. The released client sent both
    - A select that sends its `change` takes the click from the row. Chrome sends the click of the row first (ran), so the client must look ahead
      - alternative: the row waits for the `change` of a checkbox, a radio button and a select | because: a select's `change` can come much later. A checkbox's `change` comes in the same moment
      - alternative: also a text field, a link or a popover button | because: a click on them is no change. The row reacts today, and an app can need this
@@ -124,7 +127,7 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
    - `lvt-form:disable-with` also works on a button outside a form
    - A button outside a form gets its focus back after the lock
      - alternative: none considered | because: a keyboard user cannot press it a second time otherwise
-   - A button outside a form shows its icon again after `lvt-form:disable-with`. It does not if the server wrote something else
+   - A button outside a form shows its icon again after `lvt-form:disable-with`. It does not if the server wrote something else. The text of the server also stays in a form
      - alternative: none considered | because: after the lock, only the text came back
 8. `lvt-on:submit` gets the rules of each other submit: `lvt-form:no-intercept`, the button and its value.
 9. The browser sends a form to a different server. It also sends a form without any action name whose `method` is `get` or whose `action` has a different path. `lvt-on:submit` counts as an action name in both cases.
@@ -155,6 +158,8 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
     - alternative: only the password field itself is private | because: a page can show the password as text
     - A card with a click action and a checkbox in it runs both its action and `Change()`, as today. An app that does not want this writes `lvt-on:change` on the checkbox. **Owner, 2026-12-28.**
       - alternative: only `Change()` runs | because: the app did not name an action for the checkbox
+    - A field inside `lvt-ignore` never sends it, because the app gave this part to its script. An `lvt-ignore` around the whole app does not count. Decided by the lead on 2026-12-30
+      - alternative: a select there still sends it, as today | because: the server cannot answer into this part, and an editor puts its own fields there
     - `Change()` also gets a custom element with a name. A switch sends its value or `true`, and `false` if it is off
       - alternative: none considered | because: a switch of a component library sent the same value for on and off
 
@@ -164,6 +169,9 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
     - because: the type depends on the digits today. The id `61977923` arrives as a number and `6197a923` as text (ran). `Bind` and `GetString` repair this, but code that reads the raw data does not
     - Fields with one name, and a select with more than one choice, send a list. **Owner, 2026-12-28.** Only fields inside the app, or inside the element that names the action, count for this list. Their edits then count as sent (known gap of M4b)
       - alternative: fields with one name count anywhere on the page | because: the page around the app can have a checkbox with the same name
+    - A Go type for one value takes the last value of a list, and an empty list counts as missing. **Owner, 2026-12-30.** This is for `Bind` and for `GetString`, `GetInt`, `GetFloat` and `GetBool`. `Get` gives the list. A type with its own `UnmarshalJSON` gets the list first, and the last value if it refuses the list
+      - alternative: `Bind` gives an error | because: a slider with a number field beside it works in the released client
+      - `ValidateForm` checks each value of the list. A required field needs a text in the last one
 16. If two sources have the same name, the clicked button wins over the field, and the field wins over the `data-*` of its form.
     - because: a button with `data-id` in a row says more than a hidden field. It is so today (ran)
 17. Core reads what HTML sends without JavaScript:
@@ -447,7 +455,7 @@ Rules `e`, which element and which action. The client asks each element from the
 
 | | When | Then |
 |---|---|---|
-| e1 | A click that Enter in a field made | no action. The submit follows |
+| e1 | A click that Enter in a field made. Not if no name says what the submit does and the button has its own `lvt-on:click` | no action. The submit follows |
 | e2 | The element has `lvt-on:` for this event, and its key fits. Not if its form sends the same action with this act | its value. For a key without `lvt-key`, the client also asks on, and this is not the action of the act |
 | e3 | A click on a button with a name, outside a form | the name of the button |
 | e4 | A submit | the name of the button, of the form, or `submit` |
@@ -476,7 +484,7 @@ The values. "Without" is a form that the browser sends without JavaScript:
 | Text, number, date | the text | the text | string, number |
 | One checkbox | `true` or `false` | `on` or nothing | bool |
 | One checkbox with a value | its value, also without the tick | its value or nothing | string, number, list, bool |
-| More checkboxes with one name, select with `multiple`, fields with one name | a list | one text or a list | list |
+| More checkboxes with one name, select with `multiple`, fields with one name | a list | one text or a list | list. A type for one value gets the last one |
 | The clicked button | `value`, its `data-*`, and `submitter` | its name and value | string, number, after decision 17 |
 
 ## Risks to act on
