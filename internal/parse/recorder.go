@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	stdhtml "html"
 	"io"
 	"reflect"
 	"runtime/debug"
@@ -230,12 +231,16 @@ func (r *recorder) outside(tag, page string) {
 	if tag == "title" && r.noTree {
 		return // the first page does not need it
 	}
-	from, _, attributes, text := findTag(page, tag)
 	if tag == "title" {
+		text, ok := plainTitle(page)
+		if !ok {
+			_, _, _, text = findTag(page, tag)
+		}
 		title := strings.Join(strings.Fields(text), " ")
 		r.title = &title
 		return
 	}
+	from, _, attributes, _ := findTag(page, tag)
 	if from < 0 {
 		return
 	}
@@ -249,6 +254,18 @@ func (r *recorder) outside(tag, page string) {
 		r.tags = map[string]map[string]string{}
 	}
 	r.tags[tag] = all
+}
+
+// plainTitle gives the text of a <title> without attributes and markup, which is the usual
+// one. It does what findTag does, without the buffer of 4 KB that the tokenizer makes for
+// each page and update. ok is false for each other form.
+func plainTitle(page string) (text string, ok bool) {
+	s, start := strings.CutPrefix(page, "<title>")
+	s, end := strings.CutSuffix(s, "</title>")
+	if !start || !end || strings.ContainsAny(s, "<\x00") {
+		return "", false
+	}
+	return stdhtml.UnescapeString(s), true
 }
 
 // writeWrapper writes the name of the page into the start tag of the wrapper, and the

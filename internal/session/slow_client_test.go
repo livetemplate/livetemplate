@@ -4,25 +4,29 @@ import (
 	"encoding/binary"
 	"errors"
 	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
+// noWriter returns a connection whose messages nobody writes.
+func noWriter(limit int) *Connection {
+	return &Connection{sendLimit: limit, done: make(chan struct{}), left: make(chan struct{}), pump: func() {}, workers: newWorkers()}
+}
+
 // TestNoSendAfterARefusal: the browser missed the refused message, so it must
 // not get a later one. Send closes the queue before it returns the error.
 func TestNoSendAfterARefusal(t *testing.T) {
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // a new goroutine runs only after this test
-	conn := &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), left: make(chan struct{}), pumpExited: make(chan struct{})}
-	defer close(conn.pumpExited)
+	conn := noWriter(1)
 	if err := conn.Send(wsTextMessage, []byte("1")); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.Send(wsTextMessage, []byte("2")); err != ErrClientTooSlow {
 		t.Fatalf("a full queue returns %v", err)
 	}
-	<-conn.sendChan // the pump takes a message, and the queue has room
+	conn.next() // the writer takes a message, and the queue has room
 	if err := conn.Send(wsTextMessage, []byte("3")); err != ErrConnectionClosed {
 		t.Errorf("Send after a refusal returns %v, want %v", err, ErrConnectionClosed)
 	}
@@ -173,15 +177,16 @@ func TestFailedWriteLeavesNoQueue(t *testing.T) {
 	registry := NewConnectionRegistry()
 	registry.SetMetrics(gauge)
 	conn := &Connection{Conn: &brokenSocket{}, GroupID: "g"}
-	conn.mu.Lock() // the pump waits, so the queue fills
 	registry.Register(conn, 10)
+	start, ended := make(chan struct{}), make(chan struct{})
+	conn.pump = func() { <-start; conn.writePump(); close(ended) } // so the queue fills
 	for range 5 {
 		if err := conn.Send(wsTextMessage, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	conn.mu.Unlock()
-	<-conn.pumpExited // the write that failed ends the connection
+	close(start)
+	<-ended // the write that failed ends the connection
 	registry.Unregister(conn)
 	if n := gauge.size.Load(); n != 0 {
 		t.Errorf("the metric has %d messages of a closed connection", n)
@@ -197,13 +202,57 @@ func TestFailedPongEndsNothing(t *testing.T) {
 	defer registry.Unregister(conn)
 	for range 3 {
 		conn.Pong()
-		for len(conn.pong) > 0 && !conn.isDone() {
-			runtime.Gosched()
-		}
+		conn.wait()
 	}
-	time.Sleep(20 * time.Millisecond) // for the last one
 	if conn.isDone() {
 		t.Error("a pong ended the connection")
+	}
+}
+
+// wait returns when nothing writes.
+func (c *Connection) wait() {
+	for writing := true; writing; runtime.Gosched() {
+		c.sendMu.Lock()
+		writing = c.writing
+		c.sendMu.Unlock()
+	}
+}
+
+// endingSocket ends the goroutine of its writer.
+type endingSocket struct {
+	brokenSocket
+	closed chan struct{}
+}
+
+func (e *endingSocket) WriteMessage(int, []byte) error { runtime.Goexit(); return nil }
+func (e *endingSocket) Close() error                   { close(e.closed); return nil }
+
+// TestWriterEndsItsGoroutine: the connection closes at once, so its browser connects again.
+// The other connections still get their messages.
+func TestWriterEndsItsGoroutine(t *testing.T) {
+	registry := NewConnectionRegistry()
+	ends := &endingSocket{closed: make(chan struct{})}
+	conn := &Connection{Conn: ends, GroupID: "g"}
+	registry.Register(conn, 10)
+	defer registry.Unregister(conn)
+	socket := &slowSocket{}
+	other := &Connection{Conn: socket, GroupID: "g"}
+	registry.Register(other, 10)
+	defer registry.Unregister(other)
+	_ = conn.Send(wsTextMessage, nil)
+	select {
+	case <-ends.closed:
+	case <-time.After(3 * time.Second): // Close waits 5 seconds for a writer that writes
+		t.Fatal("the connection stays open without a writer")
+	}
+	for range 5 {
+		if err := other.Send(wsTextMessage, []byte{0, 0, 0, 1}); err != nil {
+			t.Fatal(err)
+		}
+		other.wait()
+	}
+	if len(socket.got) != 5 {
+		t.Errorf("%d messages arrived, want 5", len(socket.got))
 	}
 }
 
@@ -271,14 +320,104 @@ func TestReplyWaitsForRoom(t *testing.T) {
 		t.Errorf("the browser got %d answers, want 200", len(socket.got))
 	}
 
-	conn = &Connection{sendChan: make(chan *wsMessage, 1), done: make(chan struct{}), left: make(chan struct{}), pumpExited: make(chan struct{})}
-	defer close(conn.pumpExited)
+	conn = noWriter(1)
 	for i, want := range []struct {
 		rule string
 		err  error
 	}{{"t3", nil}, {"t4", ErrClientTooSlow}, {"t2", ErrConnectionClosed}} {
-		if rule, err := conn.queue(wsTextMessage, nil, 10*time.Millisecond); rule != want.rule || err != want.err {
+		if rule, err := conn.queue(wsTextMessage, nil, 10*time.Millisecond, false); rule != want.rule || err != want.err {
 			t.Errorf("answer %d to a stuck browser returns %s, %v, want %s, %v", i, rule, err, want.rule, want.err)
 		}
+	}
+}
+
+// TestNoIdleWriter: a connection has a writer only while there is something to write.
+func TestNoIdleWriter(t *testing.T) {
+	registry := NewConnectionRegistry()
+	socket := &slowSocket{}
+	conn := &Connection{Conn: socket, GroupID: "g"}
+	before := runtime.NumGoroutine()
+	registry.Register(conn, 10)
+	for n := range uint32(100) {
+		if err := conn.Reply(wsTextMessage, binary.BigEndian.AppendUint32(nil, n)); err != nil {
+			t.Fatal(err)
+		}
+		if n%10 == 0 {
+			conn.wait()
+		}
+	}
+	conn.wait()
+	for start := time.Now(); runtime.NumGoroutine() > before && time.Since(start) < 5*time.Second; {
+		runtime.Gosched()
+	}
+	if n := runtime.NumGoroutine(); n > before {
+		t.Errorf("%d goroutines more than before", n-before)
+	}
+	if len(socket.got) != 100 {
+		t.Errorf("the browser got %d messages of 100", len(socket.got))
+	}
+	registry.Unregister(conn)
+}
+
+// TestSendFromManySides: no message waits without a writer, also if it comes at the
+// moment when the writer ends. Each sender keeps its order.
+func TestSendFromManySides(t *testing.T) {
+	registry := NewConnectionRegistry()
+	socket := &slowSocket{}
+	conn := &Connection{Conn: socket, GroupID: "g"}
+	registry.Register(conn, 10_000)
+	const senders, each = 8, 1000
+	var all sync.WaitGroup
+	for s := range uint32(senders) {
+		all.Go(func() {
+			for n := range uint32(each) {
+				if err := conn.Send(wsTextMessage, binary.BigEndian.AppendUint32(nil, s<<16|n)); err != nil {
+					t.Error(err)
+					return
+				}
+				conn.Pong()
+				if n%7 == 0 {
+					runtime.Gosched()
+				}
+			}
+		})
+	}
+	all.Wait()
+	conn.wait()
+	last, messages := map[uint32]int{}, 0
+	for _, v := range socket.got {
+		if v>>16 == uint32(PongMessage[0])<<8|uint32(PongMessage[1]) {
+			continue
+		}
+		messages++
+		if next, ok := last[v>>16]; ok && int(v&0xffff) != next+1 {
+			t.Fatalf("sender %d: %d came after %d", v>>16, v&0xffff, next)
+		}
+		last[v>>16] = int(v & 0xffff)
+	}
+	if messages != senders*each {
+		t.Errorf("the browser got %d messages of %d", messages, senders*each)
+	}
+	registry.Unregister(conn)
+}
+
+// BenchmarkDrain: a queue with n messages goes out. The time for each message does not
+// depend on n.
+func BenchmarkDrain(b *testing.B) {
+	for _, n := range []int{50, 1000, 10_000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				conn := noWriter(n)
+				for range n {
+					if err := conn.Send(wsTextMessage, nil); err != nil {
+						b.Fatal(err)
+					}
+				}
+				for ok := true; ok; {
+					_, _, ok = conn.next()
+				}
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(n), "ns/msg")
+		})
 	}
 }

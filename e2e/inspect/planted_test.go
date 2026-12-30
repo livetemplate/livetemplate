@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -148,8 +149,8 @@ func (wordCtrl) Next(s wordState, _ *lt.Context) (wordState, error) {
 	return s, nil
 }
 
-// TestFaultInTheBrowser: the browser writes another text than the message has. The
-// page is wrong, each check of the server passes, and the record names no fault.
+// TestFaultInTheBrowser: the browser writes another text than Render gave. The page
+// is wrong, and only the check of Patch fails.
 func TestFaultInTheBrowser(t *testing.T) {
 	saved, err := exampleapp.Saved()
 	if err != nil {
@@ -173,20 +174,111 @@ func TestFaultInTheBrowser(t *testing.T) {
 	if v := verdict(r); v != inspect.VerdictWrong {
 		t.Fatalf("the verdict is %q, want wrong", v)
 	}
-	if r.Fault.Source != "" || r.Fault.None || r.Fault.Value != nil {
-		t.Errorf("the fault is %+v. The browser has no checks yet, so it is not known", r.Fault)
+	onlyFails(t, r, "patch")
+	live := startLive(t)
+	id := live.restart(info, nil).Add(r)
+	contains(t, openPage(t, ctx, s, fmt.Sprintf("%s#u%d-patch", live.base, id), "#sheet h2", 1280, 800), "The fault starts at Change the page.")
+}
+
+// onlyFails checks that the fault is at this stage, and that each check before it passed.
+func onlyFails(t *testing.T, r inspect.Record, stage string) {
+	t.Helper()
+	if f := r.Fault.Value; f == nil || f.Stage != stage {
+		t.Errorf("the fault is %+v, want the stage %s", r.Fault.Value, stage)
 	}
-	for _, id := range []string{"diff", "encode"} {
-		if c := r.Stages[id].Check.Value; c == nil || !c.OK {
+	for _, id := range []string{"diff", "encode", "merge", "render", "patch"} {
+		c := r.Stages[id].Check.Value
+		if c == nil || c.OK == (id == stage) {
 			t.Errorf("the check of %s is %+v", id, c)
 		}
+		if id == stage {
+			break
+		}
 	}
-	if !strings.Contains(log.String(), "so the fault is in the browser") {
-		t.Errorf("the log does not say where the fault is:\n%s", log.String())
+}
+
+// plantedClient builds the client with a bug in one of its files.
+func plantedClient(t *testing.T, c change) []byte {
+	t.Helper()
+	dir := os.Getenv("LIVETEMPLATE_CLIENT_DIR")
+	if dir == "" {
+		t.Skip("needs the client of this change in LIVETEMPLATE_CLIENT_DIR")
+	}
+	tmp := t.TempDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case name == "node_modules":
+			err = os.Symlink(filepath.Join(dir, name), filepath.Join(tmp, name))
+		case name == "dist" || name == "tests" || strings.HasPrefix(name, "."):
+		case e.IsDir():
+			err = os.CopyFS(filepath.Join(tmp, name), os.DirFS(filepath.Join(dir, name)))
+		default:
+			var b []byte
+			if b, err = os.ReadFile(filepath.Join(dir, name)); err == nil {
+				err = os.WriteFile(filepath.Join(tmp, name), b, 0o644)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, err := os.ReadFile(filepath.Join(tmp, c.file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(code), c.from); n != 1 {
+		t.Fatalf("%s has %q %d times, so this test plants no bug", c.file, c.from, n)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, c.file), []byte(strings.Replace(string(code), c.from, c.to, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(tmp, "node_modules/.bin/esbuild"), "livetemplate-client.ts", "--bundle", "--format=iife", "--global-name=LiveTemplateClient", "--outfile=bundle.js")
+	cmd.Dir = tmp
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("esbuild: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(filepath.Join(tmp, "bundle.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestRenderFaultInTheBrowser: Render writes another text than the browser copy has. Only
+// the check of Render fails: the page is what Render gave.
+func TestRenderFaultInTheBrowser(t *testing.T) {
+	saved, err := exampleapp.Saved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := plantedClient(t, change{"state/render.ts", `if (typeof node === "string") return node;`, `if (typeof node === "string") return node === "second" ? "secnod" : node;`})
+	info, log := inspect.Info{Catalogue: saved["example"].Catalogue}, &syncBuffer{}
+	rec := inspect.NewRecorder(info, nil)
+	rec.Log(log, false)
+	const page = `<!DOCTYPE html><html><head><title>W</title></head><body>{{if eq .Word "first"}}<p>{{.Word}}</p>{{else}}<div><b>{{.Word}}</b></div>{{end}}<button name="next">Next</button><script src="/client.js"></script></body></html>`
+	ctx, s := startTab(t, log.String)
+	if err := chromedp.Run(ctx, chromedp.Navigate(serveApp(t, bundle, page, wordCtrl{}, &wordState{Word: "first"}, lt.WithInspect(rec))), chromedp.WaitVisible("button")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ctx, "the client", `!!window.liveTemplateClient&&liveTemplateClient.isReady()&&liveTemplateClient.messageCount>0`)
+	if err := chromedp.Run(ctx, chromedp.Click("button")); err != nil {
+		t.Fatal(err)
+	}
+	r := recordsOf(t, rec, 2)[1]
+	if v := verdict(r); v != inspect.VerdictWrong {
+		t.Fatalf("the verdict is %q, want wrong", v)
+	}
+	onlyFails(t, r, "render")
+	if c := r.Stages["patch"].Check.Value; c == nil || !c.OK {
+		t.Errorf("the check of patch is %+v, and the page is what Render gave", c)
 	}
 	live := startLive(t)
 	id := live.restart(info, nil).Add(r)
-	contains(t, openPage(t, ctx, s, fmt.Sprintf("%s#u%d", live.base, id), "#why h2", 1280, 800), "The fault is in the browser.", "The checks of the server passed.")
+	contains(t, openPage(t, ctx, s, fmt.Sprintf("%s#u%d-render", live.base, id), "#sheet h2", 1280, 800), "The fault starts at Render.")
 }
 
 // TestMergeFaultInTheBrowser: a slot of the browser copy is wrong. The check of Merge

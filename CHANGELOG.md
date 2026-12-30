@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. With `CookieAuthenticator`, each signed-in user has a session of their own, so the next person does not see these fields. There, the call also removes the fields for the other devices of the user, which stay signed in.
+  - **A slow action that ends after it sends nothing to the session.** `TriggerAction` returns an error. Without a user ID, a `Publish` to `SelfTopic` is dropped. `Async` and `Stream` stop with their tab. A flash from before goes away.
   - **What it does:** it removes the stored fields of all paths. After the answer, the other open tabs of the session load again and start fresh. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
   - **If your action calls `store.Delete`, put `ctx.EndSession()` in its place.** `Delete` still works as before, but an open tab stores its fields again at its next action.
   - **Update the client too.** An older client connects again after up to 20 seconds, or at the next click. Then a field with the cursor can keep its text.
@@ -107,9 +108,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A state can have a method `BeforeMount(ctx *livetemplate.Context) error`.** It runs before each `Mount`, on the same state, and its error is an error of `Mount`. A library puts it on a type that your state embeds.
+- A POST to a path that ends like a file, such as `/docs/a.json`, now runs `Mount` before the action, as on each other path. So a check in `Mount` also protects it.
+- A test of two people at one browser, in `internal/twopeople`. It has a table of what each way to change the person leaves behind.
 - **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
   - An app without these calls works as before.
   - With `WithPubSubBroadcaster`, a change also reaches the other servers. The message has no value of a row, only its hash.
+  - `Changed` does not wait for the other servers. While Redis is away, the server tries again, and `Shutdown` sends what waits.
+  - If `Mount` or its work fails after a change, core tries again. It does the same if the first work of a page fails.
   - A tab that the user does not see refreshes at most each 30 s. For this, the client says in each ping that the page is hidden. It needs the client of this release.
   - The action name `__changed__` and the topic `lvt:changed` are reserved.
 - **`Async` works in `Mount` and in `OnConnect`.** The browser shows the page at once, and the slow data comes as an update. Before, core ignored the call and wrote a warning. `Mount` runs for the page load and for the connection, but the work runs one time. A robot, `curl` and a browser without JavaScript get the page with the result. It works after a link, a `Remount` and a tab sync too, and the last `Mount` decides. The work has the values of the request. A result shows only if the state is still the one from which the work started. Else core drops it, and runs `Mount` one more time with the work inside. `docs/references/api-reference.md` has a new part, "Async in Mount".
@@ -214,6 +220,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An open page needs about 9 KB less memory: 39 KB and not 49 KB, measured with 1,000 pages. After the upgrade, core frees the two buffers of 4 KB that `net/http` keeps. It copies the first request only when the app calls `ctx.ConnectRequest`, or when the connection ends. A middleware whose own `Hijack` gives buffers from a pool gets small buffers back, and must not use them again. A `TopicACL` check now gets its own copy of the request, so what it writes there is gone at the next check.
+- An open page needs about 22 KB, and not 49 KB, measured with 1,000 pages, with and without two streams. Shared workers run `Mount`, the actions, the pushes and the streams, and write the messages. So a page without a message has no goroutine for them. A method that waits holds up only its own page. If the queue of a page is full, an update that is no reply now waits 10 ms for room, and then the connection closes as before.
+- An update of a page whose `<title>` holds a template action makes about 4 KB less garbage. A push to 1,000 pages made 28 KB for each page, and makes 24 KB.
+
+- **`ErrNotFound` and a refused topic from `Mount` load an open page again.** Before, a link showed an error, and a `Remount` or a tab sync kept the old page without a word. Now the browser loads the address again and shows the 404 or the 403. This is so after a link, a `Remount`, a tab sync, a `Changed`, and for the work of these.
+  - The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
+  - If your `Mount` returns one of these for a different reason, return an error of your own.
 - **A person without the right to a topic gets the status 403 with the text "Forbidden".** This is so if `Mount` returns the error of `ctx.Subscribe` over HTTP. Before, it was the status 500 with "Failed to initialize application state". The log has a warning with the topic, and the metrics count no error. On a WebSocket, the page stays open as before. If the ACL function returns an error, the status stays 500, because a fault of the database is no refusal.
   - If your `Mount` has `if !ctx.IsInitialMount()` around `Subscribe`, remove this guard. The page load then skips the check, so its HTML can show data to a person without the right. The older docs named this guard.
   - If the page must also open without the topic, compare the error with `ErrTopicForbidden` in `Mount`, as before. `docs/references/controller-pattern.md` has the code.

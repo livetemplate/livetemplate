@@ -348,7 +348,7 @@
      {"ID": "t2", "When": "The connection is closed", "Then": "report an error", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
      {"ID": "t3", "When": "There is space in the queue", "Then": "put the message in the queue", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
      {"ID": "t4", "When": "The queue is full, and the message is a reply", "Then": "wait 5 seconds for space, and then close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}},
-     {"ID": "t5", "When": "None of these", "Then": "close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
+     {"ID": "t5", "When": "None of these", "Then": "wait 10 ms for space, and then close the connection", "Code": {"File": "internal/session/registry.go", "Func": "Connection.queue"}}
     ]
    }
   ]

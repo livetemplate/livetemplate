@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/internal/send"
+	"github.com/livetemplate/livetemplate/internal/testutil"
 	"github.com/livetemplate/livetemplate/pubsub"
 	"github.com/redis/go-redis/v9"
 )
@@ -235,7 +237,12 @@ func serveTasks(t *testing.T, app any, st State, page string) (string, LiveHandl
 	t.Helper()
 	_, address, h := setupTopicServerH(t, app, st, page,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithMessageRateLimit(0, 0),
-		WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) { return topic != "secret", nil }))
+		WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) {
+			if topic == "broken" {
+				return false, errors.New("no database")
+			}
+			return topic != "secret", nil
+		}))
 	return address, h
 }
 
@@ -941,50 +948,221 @@ func TestReadsAfterAFailedWorkOfALink(t *testing.T) {
 	p.waitFor("work of 1 rows")
 }
 
-// A refresh that says the page is gone loads the page again. After another error, the page
-// stays.
+// Each Mount of a live page that says that the user must not see the page loads it again. An
+// other error, also of the check of a topic, leaves the page.
 func TestReadsGone(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		err  func(ctx *Context) error
 		gone bool
 	}{
-		"not found": {func(*Context) error { return fmt.Errorf("task 7: %w", ErrNotFound) }, true},
-		"refused":   {func(ctx *Context) error { return ctx.Subscribe("secret") }, true},
-		"other":     {func(*Context) error { return errors.New("database down") }, false},
+		"not found":    {func(*Context) error { return fmt.Errorf("task 7: %w", ErrNotFound) }, true},
+		"refused":      {func(ctx *Context) error { return ctx.Subscribe("secret") }, true},
+		"other":        {func(*Context) error { return errors.New("database down") }, false},
+		"check failed": {func(ctx *Context) error { return ctx.Subscribe("broken") }, false},
 	} {
-		for _, way := range []string{"change", "own write"} {
+		for _, way := range []string{"change", "own write", "link", "Remount", "work of a link"} {
+			if way == "work of a link" && (name == "refused" || name == "check failed") {
+				continue // the work has no ctx.Subscribe
+			}
 			t.Run(name+", "+way, func(t *testing.T) {
+				t.Parallel()
 				var gone atomic.Bool
-				app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
-					if gone.Load() {
+				app := &scriptApp{db: &tasksDB{set: t.Name()}}
+				app.mount = func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
+					if err := ctx.Subscribe("all"); err != nil || !gone.Load() {
+						return s, err
+					}
+					if way != "work of a link" {
 						return s, c.err(ctx)
 					}
+					err := c.err(ctx)
+					Async(ctx, func(context.Context) (int, error) { return 0, err },
+						func(s tasksState, _ int, err error) (tasksState, error) { return s, err })
 					return s, nil
-				})
-				p := openTestPage(t, address)
+				}
+				address, h := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+				p := openTestPage(t, address+"?list=home")
 				gone.Store(true)
-				if way == "change" {
+				switch way {
+				case "change":
 					write(app, "one")
-				} else {
+				case "own write":
 					p.send("write", map[string]any{"text": "one"})
+				case "Remount":
+					if err := h.Remount("all"); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					p.send(actionNavigate, map[string]any{"list": "other"})
 				}
-				select {
-				case <-p.ended:
-					if !c.gone {
-						t.Fatal("core closed the page")
-					}
-					p.mu.Lock()
-					defer p.mu.Unlock()
-					if p.closed == nil || p.closed.Code != WSCloseSessionEnded {
-						t.Errorf("the close is %v, want code %d", p.closed, WSCloseSessionEnded)
-					}
-				case <-time.After(time.Second):
-					if c.gone {
-						t.Fatal("the page did not load again")
-					}
-				}
+				p.wantGone(c.gone)
 			})
 		}
+	}
+}
+
+// wantGone waits for the close that makes the browser load the page again.
+func (p *testPage) wantGone(gone bool) {
+	p.t.Helper()
+	select {
+	case <-p.ended:
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if !gone {
+			p.t.Fatalf("core closed the page: %v", p.closed)
+		}
+		if p.closed == nil || p.closed.Code != WSCloseSessionEnded {
+			p.t.Errorf("the close is %v, want code %d", p.closed, WSCloseSessionEnded)
+		}
+	case <-time.After(time.Second):
+		if gone {
+			p.t.Fatal("the page did not load again")
+		}
+	}
+}
+
+// The Mount of a new connection and its work never load the page again: the new page could
+// get the same error, without end.
+func TestReadsGoneAtConnect(t *testing.T) {
+	t.Parallel()
+	var mounts atomic.Int32
+	app := &workApp{func(s tasksState, ctx *Context) (tasksState, error) {
+		mounts.Add(1)
+		switch ctx.GetString("case") {
+		case "not found":
+			return s, ErrNotFound
+		case "work":
+			Async(ctx, func(context.Context) (int, error) { return 0, ErrNotFound },
+				func(s tasksState, _ int, err error) (tasksState, error) { return s, err })
+		}
+		return s, ctx.Subscribe(ctx.GetString("topic"))
+	}}
+	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+	ws, _, err := websocket.DefaultDialer.Dial(address+"?case=not+found&topic=all", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.Close() }()
+	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, err = ws.ReadMessage(); err == nil || websocket.IsCloseError(err, WSCloseSessionEnded) {
+		t.Errorf("the socket ends with %v, want a close without code %d", err, WSCloseSessionEnded)
+	}
+	openTestPage(t, address+"?topic=secret").wantGone(false)
+	before := mounts.Load()
+	openTestPage(t, address+"?case=work&topic=all").wantGone(false)
+	if got := mounts.Load() - before; got != 1 {
+		t.Errorf("Mount ran %d times, want 1", got)
+	}
+}
+
+// workApp reads only where mount does.
+type workApp struct {
+	mount func(s tasksState, ctx *Context) (tasksState, error)
+}
+
+func (a *workApp) Mount(s tasksState, ctx *Context) (tasksState, error) { return a.mount(s, ctx) }
+
+// A page whose work failed gets its data later, also if nothing changes.
+func TestReadsAfterAFailedFirstWork(t *testing.T) {
+	t.Parallel()
+	for _, reads := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reads %t", reads), func(t *testing.T) {
+			var mounts, works atomic.Int32
+			db := &tasksDB{set: t.Name(), rows: []taskRow{{"home", "milk"}}}
+			app := &workApp{func(s tasksState, ctx *Context) (tasksState, error) {
+				mounts.Add(1)
+				Async(ctx, func(ctx context.Context) ([]string, error) {
+					var rows []string
+					if reads {
+						rows = db.list(ctx, "home")
+					}
+					if works.Add(1) == 1 {
+						return nil, errors.New("the query failed")
+					}
+					return rows, nil
+				}, func(s tasksState, rows []string, err error) (tasksState, error) {
+					if err == nil {
+						s.Rows = rows
+					}
+					return s, err
+				})
+				return s, nil
+			}}
+			address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+			p := openTestPage(t, address)
+			if reads {
+				p.waitFor("milk")
+				return
+			}
+			time.Sleep(quiet) // without Reads, the next Mount loads again
+			if n := mounts.Load(); n != 1 {
+				t.Errorf("Mount ran %d times, want 1", n)
+			}
+		})
+	}
+}
+
+// Work that fails before it reads does not end the wait for what the page read before.
+func TestReadsAfterAFailedWorkBeforeReads(t *testing.T) {
+	t.Parallel()
+	for _, way := range []string{"link", "Remount", "one of two"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			var broken atomic.Bool
+			var failed atomic.Int32
+			db := &tasksDB{set: t.Name()}
+			load := func(ctx *Context, list string, canFail bool) {
+				Async(ctx, func(ctx context.Context) ([]string, error) {
+					if canFail && broken.Load() {
+						failed.Add(1)
+						return nil, errors.New("no database")
+					}
+					if !canFail {
+						time.Sleep(20 * time.Millisecond) // it ends after the one that fails
+					}
+					return db.list(ctx, list), nil
+				}, func(s tasksState, rows []string, err error) (tasksState, error) {
+					if err == nil && canFail {
+						s.Rows = rows
+					}
+					return s, err
+				})
+			}
+			app := &workApp{func(s tasksState, ctx *Context) (tasksState, error) {
+				if err := ctx.Subscribe("all"); err != nil {
+					return s, err
+				}
+				load(ctx, "home", true)
+				if way == "one of two" {
+					load(ctx, "other", false)
+				}
+				return s, nil
+			}}
+			address, h := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+			p := openTestPage(t, address)
+			waitUntil(t, func() string {
+				if db.waits() != 1 {
+					return "the page does not wait"
+				}
+				return ""
+			})
+			time.Sleep(quiet)
+			broken.Store(true)
+			if way == "link" {
+				p.send(actionNavigate, map[string]any{"q": "1"})
+			} else if err := h.Remount("all"); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(1200 * time.Millisecond)
+			// The pauses grow: 100, 200 and 400 ms. A work that works does not start them again.
+			if n := failed.Load(); n < 2 || n > 4 {
+				t.Errorf("the work failed %d times in 1.2 s", n)
+			}
+			broken.Store(false)
+			db.add(context.Background(), "home", "new")
+			p.waitFor("new")
+		})
 	}
 }
 
@@ -1096,6 +1274,14 @@ func (a *redisApp) Mount(s tasksState, ctx *Context) (tasksState, error) {
 	return s, err
 }
 
+func (a *redisApp) Add(s tasksState, ctx *Context) (tasksState, error) {
+	if err := a.client.RPush(ctx, privateList, ctx.GetString("text")).Err(); err != nil {
+		return s, err
+	}
+	Changed(ctx, redisSet, map[string]string{"list": privateList})
+	return s, nil
+}
+
 func (a *redisApp) add(t *testing.T, name string) {
 	t.Helper()
 	if err := a.client.RPush(context.Background(), privateList, name).Err(); err != nil {
@@ -1115,9 +1301,72 @@ func serveRedisApp(t *testing.T, redisAddress string) (app *redisApp, address st
 	return app, address
 }
 
-// The page on a second server gets the change, and the message has no value of a row. Two
+// cable is between a server and Redis, so that a test can cut it.
+type cable struct {
+	address, to string
+	mu          sync.Mutex
+	listener    net.Listener
+	conns       []net.Conn
+}
+
+func newCable(t *testing.T, to string) *cable {
+	t.Helper()
+	c := &cable{address: "127.0.0.1:0", to: to}
+	c.mend(t)
+	t.Cleanup(c.cut)
+	return c
+}
+
+func (c *cable) mend(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("tcp", c.address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.address = listener.Addr().String()
+	c.mu.Lock()
+	c.listener = listener
+	c.mu.Unlock()
+	go func() {
+		for {
+			from, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			to, err := net.Dial("tcp", c.to)
+			if err != nil {
+				_ = from.Close()
+				continue
+			}
+			c.mu.Lock()
+			if c.listener != listener { // it was cut meanwhile
+				_, _ = from.Close(), to.Close()
+			}
+			c.conns = append(c.conns, from, to)
+			c.mu.Unlock()
+			go func() { _, _ = io.Copy(from, to); _ = from.Close() }()
+			go func() { _, _ = io.Copy(to, from); _ = to.Close() }()
+		}
+	}()
+}
+
+func (c *cable) cut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.listener != nil {
+		_ = c.listener.Close()
+	}
+	for _, conn := range c.conns {
+		_ = conn.Close()
+	}
+	c.listener, c.conns = nil, nil
+}
+
+// The pages on two servers get the changes of each other, and the message has no value of a
+// row. Changed does not wait while Redis is away, and no page stays old after it. Two
 // servers in one process would share the index, so the second one is its own process.
 func TestReadsTwoServers(t *testing.T) {
+	t.Parallel()
 	const second = "LVT_TEST_SECOND_SERVER"
 	if redisAddress := os.Getenv(second); redisAddress != "" {
 		_, address := serveRedisApp(t, redisAddress)
@@ -1125,11 +1374,12 @@ func TestReadsTwoServers(t *testing.T) {
 		_, _ = io.Copy(io.Discard, os.Stdin) // until the test ends
 		return
 	}
-	mr := miniredis.RunT(t)
-	app, _ := serveRedisApp(t, mr.Addr())
+	store := testutil.GetTestRedisClient(t).(*redis.Client)
+	link := newCable(t, store.Options().Addr)
+	app, own := serveRedisApp(t, link.address)
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestReadsTwoServers$", "-test.v")
-	cmd.Env = append(os.Environ(), second+"="+mr.Addr())
+	cmd.Env = append(os.Environ(), second+"="+link.address)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1156,11 +1406,9 @@ func TestReadsTwoServers(t *testing.T) {
 		}
 	}
 	go func() { _, _ = io.Copy(io.Discard, out) }()
-	p := openTestPage(t, address)
+	p, q := openTestPage(t, address), openTestPage(t, own)
 
-	spy := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { _ = spy.Close() })
-	messages := spy.PSubscribe(context.Background(), "*")
+	messages := store.PSubscribe(context.Background(), "livetemplate:*")
 	t.Cleanup(func() { _ = messages.Close() })
 	if _, err := messages.Receive(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1177,6 +1425,25 @@ func TestReadsTwoServers(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no message")
 	}
+	q.waitFor("milk")
+
+	p.send("add", map[string]any{"text": "eggs"})
+	p.waitFor("eggs")
+	q.waitFor("eggs")
+
+	link.cut()
+	if err := store.RPush(context.Background(), privateList, "bread").Err(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	Changed(context.Background(), redisSet)
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Errorf("Changed waited %v while Redis was away", took)
+	}
+	time.Sleep(quiet)
+	link.mend(t)
+	p.waitFor("bread")
+	q.waitFor("bread")
 }
 
 // A message that gets lost while Redis connects again leaves no page old.

@@ -233,8 +233,12 @@ func (h *liveHandler) isOpenTab(groupID, page string, r *http.Request, others ma
 // loginHashes has a hash of each cookie, see loginOf. A tab belongs to the login of a request if
 // the request has all its cookies. A new cookie, for example of a consent, changes nothing.
 func loginHashes(groupID string, r *http.Request) []string {
+	return hashLogin(groupID, loginOf(r))
+}
+
+func hashLogin(groupID, login string) []string {
 	hashes := []string{}
-	for cookie := range strings.SplitSeq(loginOf(r), ";") {
+	for cookie := range strings.SplitSeq(login, ";") {
 		sum := sha256.Sum256([]byte(groupID + "\n" + cookie))
 		hashes = append(hashes, hex.EncodeToString(sum[:4]))
 	}
@@ -245,7 +249,7 @@ func loginHashes(groupID string, r *http.Request) []string {
 func (h *liveHandler) localTabs(groupID, page string) (open []shownTab) {
 	h.eachTab(groupID, page, func(_ *liveHandler, c *session.Connection, broken bool) {
 		if len(open) < maxTabsOfPage {
-			open = append(open, shownTab{c.PageID, loginHashes(groupID, c.Request), broken})
+			open = append(open, shownTab{c.PageID, hashLogin(groupID, loginOfCookies(c.Cookies)), broken})
 		}
 	})
 	return open
@@ -258,12 +262,12 @@ func (h *liveHandler) eachTab(groupID, page string, f func(of *liveHandler, c *s
 			continue
 		}
 		for _, c := range other.registry.GetByGroup(groupID) {
-			if c.PageName == page && c.Request != nil && !c.HasLeft() && !c.Replaced.Load() {
+			if c.PageName == page && !c.HasLeft() && !c.Replaced.Load() {
 				f(other, c, false)
 			}
 		}
 		other.brokenTabs.Range(func(broken, _ any) bool {
-			if c := broken.(*session.Connection); c.GroupID == groupID && c.PageName == page && c.Request != nil {
+			if c := broken.(*session.Connection); c.GroupID == groupID && c.PageName == page {
 				f(other, c, true)
 			}
 			return true

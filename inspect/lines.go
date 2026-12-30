@@ -17,7 +17,7 @@ type Line struct {
 
 // Milestones returns the milestones that have lines, in their order.
 func Milestones() []Milestone {
-	return []Milestone{{ID: "M0b", Done: true}, {ID: "M2", Done: true}, {ID: "M3a", Done: true}, {ID: "M3b", Done: true}, {ID: "M4a"}, {ID: "M4b"}, {ID: "M5"}}
+	return []Milestone{{ID: "M0b", Done: true}, {ID: "M2", Done: true}, {ID: "M3a", Done: true}, {ID: "M3b", Done: true}, {ID: "M4a"}, {ID: "M4b", Done: true}, {ID: "M5"}}
 }
 
 // Lines returns the 52 lines of the contract, in the order of an update.
@@ -34,8 +34,8 @@ func Lines() []Line {
 		green(value("down", "M0b")), green(rules("down", "t", "M5")),
 		green(value("decode", "M4a")), green(rules("decode", "o", "M4a")),
 		green(value("merge", "M4a")), green(rules("merge", "u", "M4a")), green(rules("merge", "v", "M4a")), green(check("merge", "M4a")),
-		value("render", "M4b"), rules("render", "w", "M4b"), check("render", "M4b"),
-		green(value("patch", "M2")), green(rules("patch", "y", "M2")), green(rules("patch", "z", "M2")), rules("patch", "h", "M4b"), check("patch", "M4b"),
+		green(value("render", "M4b")), green(rules("render", "w", "M4b")), green(check("render", "M4b")),
+		green(value("patch", "M2")), green(rules("patch", "y", "M2")), green(rules("patch", "z", "M2")), green(rules("patch", "h", "M4b")), green(check("patch", "M4b")),
 		{Name: "slot names", Path: "Slots", Milestone: "M3a", Green: true},
 		{Name: "page before", Path: "Before", Milestone: "M2", Green: true},
 		{Name: "page after", Path: "After", Milestone: "M2", Green: true},

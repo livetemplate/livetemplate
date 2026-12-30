@@ -237,7 +237,9 @@ If the dispatch queue of a busy page is full, the page still gets the last remou
 
 With `WithPubSubBroadcaster`, a [`Changed`](controller-pattern.md#run-mount-again-when-data-changes) on one server also reaches the pages of the other servers. The message has the set, the field names and a hash of each value. It goes over the topic `lvt:changed`. A hash of a short value is easy to guess, so keep Redis private.
 
-When Redis confirms this channel again after a new connection, each page that waits for changes runs `Mount`. A server that cannot publish logs an error. A program without a LiveTemplate handler cannot send a change.
+`Changed` does not wait for Redis, because a goroutine sends the changes in their order. If a server cannot publish, it logs an error and tries again, at most 30 s apart. Then each waiting page of the other servers runs `Mount`. This is also so if more than 1,000 changes wait. `Shutdown` waits for the changes that are on their way.
+
+When Redis confirms this channel again after a new connection, each page that waits for changes runs `Mount`. A program without a LiveTemplate handler cannot send a change.
 
 ### `handler.Close(topic, reason)`
 

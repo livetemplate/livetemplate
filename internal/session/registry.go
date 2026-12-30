@@ -6,7 +6,6 @@ import (
 	"context"
 	"log/slog"
 	"math"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -47,9 +46,10 @@ type Connection struct {
 	Page    interface{} // What the browser shows (*livetemplate.Page)
 	State   interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
 	Uploads interface{} // Per-connection upload registry (*upload.Registry)
-	// Request is a read-only copy of the WebSocket upgrade request, with no
-	// body, for Context.ConnectRequest.
-	Request *http.Request
+	// Path is the URL path of the page, and Cookies are the Cookie headers of the upgrade
+	// request. The server keeps no other part of this request for the life of the page.
+	Path    string
+	Cookies []string
 	// PageName is equal for all tabs with the same page, and PageID is random for each
 	// page. PageID is "" for a browser that gave no name. Nobody changes them after
 	// Register.
@@ -77,22 +77,33 @@ type Connection struct {
 	// posted has the numbers of the last actions that came over HTTP for this page.
 	postedMu sync.Mutex
 	posted   []uint64
-	mu       sync.Mutex // Protects writes to Conn
+	// The messages for the browser. The writer is a worker and runs only while there are
+	// some, so an idle connection needs no goroutine for it.
+	sendMu    sync.Mutex  // guards the fields down to done
+	waiting   []wsMessage // from head on
+	head      int
+	sendLimit int           // how many messages can wait
+	pong      bool          // the writer sends a pong next
+	owed      bool          // writing is true, but the worker of Turn did not start yet
+	writing   bool          // the writer runs
+	room      chan struct{} // closed when a message leaves waiting; nil if nobody waits for it
+	written   chan struct{} // closed when the writer ends; nil if nobody waits for it
+	done      chan struct{} // closed when waiting takes no more messages
 
-	// Async sending infrastructure
-	sendChan   chan *wsMessage // Buffered channel for queued messages
-	pong       chan struct{}   // Holds one mark: the pump writes a pong next
-	done       chan struct{}   // Signal for graceful shutdown
-	pumpExited chan struct{}   // Signals writePump has exited cleanly
-	doneOnce   sync.Once       // Closes done
-	left       chan struct{}   // see Left
-	leftOnce   sync.Once       // Closes left
-	closeOnce  sync.Once       // Prevents double-close race conditions
-	metrics    MetricsRecorder // Optional: metrics recorder for observability
+	left      chan struct{}   // see Left
+	leftOnce  sync.Once       // Closes left
+	pump      func()          // writePump. A stored func needs no allocation for each message
+	workers   *Workers        // of the registry
+	closeOnce sync.Once       // Prevents double-close race conditions
+	metrics   MetricsRecorder // Optional: metrics recorder for observability
 
 	// Dispatch channel for broadcast actions from other connections.
-	// Actions enqueued here are processed by the connection's select-based event loop.
+	// Turn processes the actions enqueued here.
 	DispatchChan chan *DispatchRequest
+	// Turn runs the messages of the page until there are no more, and ends when EndTurn
+	// returns true. After FirstTurn, a worker calls it when something came. nil without a page.
+	Turn    func()
+	turning atomic.Int32 // turnIdle, turnRuns or turnAgain
 
 	// held are the requests that wait for room in DispatchChan, see hold. holding is true
 	// while the goroutine of queueHeld runs.
@@ -185,12 +196,50 @@ func (c *Connection) EnqueueDispatchUntil(end <-chan struct{}, req *DispatchRequ
 	}
 	select {
 	case c.DispatchChan <- req:
+		c.Wake()
 		return true
 	case <-c.done:
 		return false
 	case <-end:
 		return false
 	}
+}
+
+const (
+	turnIdle  = iota // no worker has the page
+	turnRuns         // a worker has it, or FirstTurn did not run yet
+	turnAgain        // the same, and something came after its last look
+)
+
+// FirstTurn starts the page. What came before it waits.
+func (c *Connection) FirstTurn() { c.workers.Go(c.Turn) }
+
+// Wake makes sure that Turn looks for messages after this call.
+func (c *Connection) Wake() {
+	for c.Turn != nil {
+		switch c.turning.Load() {
+		case turnIdle:
+			if c.turning.CompareAndSwap(turnIdle, turnRuns) {
+				c.workers.Go(c.Turn)
+				return
+			}
+		case turnRuns:
+			if c.turning.CompareAndSwap(turnRuns, turnAgain) {
+				return
+			}
+		default:
+			return
+		}
+	}
+}
+
+// EndTurn is for Turn, when it found no message. If it returns false, one can be there now.
+func (c *Connection) EndTurn() bool {
+	if c.turning.CompareAndSwap(turnRuns, turnIdle) {
+		return true
+	}
+	c.turning.Store(turnRuns)
+	return false
 }
 
 func (c *Connection) dispatchSent() {
@@ -294,6 +343,7 @@ func (c *Connection) TryEnqueueDispatch(req *DispatchRequest) bool {
 	}
 	select {
 	case c.DispatchChan <- req:
+		c.Wake()
 		c.dispatchSent()
 		return true
 	case <-c.done:
@@ -318,9 +368,9 @@ func (c *Connection) isDone() bool {
 // Returns error if connection closed or buffer full (client too slow).
 //
 // Note: Send returns immediately without waiting for actual delivery.
-// Actual message transmission happens in the background writePump goroutine.
+// A worker does the transmission, see writePump.
 func (c *Connection) Send(messageType int, data []byte) error {
-	_, err := c.queue(messageType, data, 0)
+	_, err := c.queue(messageType, data, 0, false)
 	return err
 }
 
@@ -328,8 +378,13 @@ func (c *Connection) Send(messageType int, data []byte) error {
 // It never closes the connection. It leaves one half of the queue free, so that these
 // messages do not stop the ones that the browser needs.
 func (c *Connection) SendIfRoom(messageType int, data []byte) bool {
-	if c.sendChan != nil && (c.isDone() || 2*len(c.sendChan) >= cap(c.sendChan)) {
-		return false
+	if c.done != nil {
+		c.sendMu.Lock()
+		room := !c.isDone() && 2*(len(c.waiting)-c.head) < c.sendLimit
+		c.sendMu.Unlock()
+		if !room {
+			return false
+		}
 	}
 	return c.Send(messageType, data) == nil
 }
@@ -337,12 +392,16 @@ func (c *Connection) SendIfRoom(messageType int, data []byte) bool {
 // replyWait is how long Reply waits for a socket that takes no message.
 const replyWait = 5 * time.Second
 
+// pushWait is how long an update without an action waits for a socket that takes no message.
+// A browser that reads at once needs less, also if a stream sends without a pause.
+const pushWait = 10 * time.Millisecond
+
 // Reply queues the answer to a message of this browser. If the queue is full, it
 // waits for room, so many messages at once get all their answers. Only the event
 // loop of the connection can call it, because a stuck browser must stop no other
 // goroutine. A socket that takes no message for replyWait is closed as in Send.
 func (c *Connection) Reply(messageType int, data []byte) error {
-	_, err := c.queue(messageType, data, replyWait)
+	_, err := c.queue(messageType, data, replyWait, false)
 	return err
 }
 
@@ -351,9 +410,20 @@ func (c *Connection) Reply(messageType int, data []byte) error {
 func (c *Connection) Deliver(messageType int, data []byte, isReply bool) (rule string, err error) {
 	c.Place++
 	if isReply {
-		return c.queue(messageType, data, replyWait)
+		return c.queue(messageType, data, replyWait, false)
 	}
-	return c.queue(messageType, data, 0)
+	return c.queue(messageType, data, 0, false)
+}
+
+// DeliverAfterTurn is Deliver for the update of a turn. The worker of the turn writes it
+// after the turn, or a second one after WriteNow. If the queue is full, an update that is no
+// reply waits too, but only for pushWait. It holds up only its own page.
+func (c *Connection) DeliverAfterTurn(messageType int, data []byte, isReply bool) (rule string, err error) {
+	c.Place++
+	if isReply {
+		return c.queue(messageType, data, replyWait, c.Turn != nil)
+	}
+	return c.queue(messageType, data, 0, c.Turn != nil)
 }
 
 // PongMessage is the reply to a ping of the browser. The key `pong` at the top level
@@ -417,7 +487,7 @@ func (c *Connection) HasPosted(n uint64) bool {
 	return slices.Contains(c.posted, n)
 }
 
-var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
+var pongFrame = wsMessage{messageType: 1, data: PongMessage} // 1 is a text message
 
 // Pong tells the browser that the connection works. It never waits and never
 // closes the connection, so the goroutine that reads can call it. If the write
@@ -425,63 +495,61 @@ var pongFrame = &wsMessage{messageType: 1, data: PongMessage} // 1 is a text mes
 // action that runs can still end. A pong takes no place in the send queue. Pongs
 // that are not written yet become one.
 func (c *Connection) Pong() {
-	select {
-	case c.pong <- struct{}{}:
-	default:
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if c.done == nil || c.isDone() {
+		return
 	}
+	c.pong = true
+	c.write()
 }
 
 // queue is list t: how does the message go to the browser? It returns the id of the rule
 // that applies.
-func (c *Connection) queue(messageType int, data []byte, wait time.Duration) (rule string, err error) {
-	// If channels not initialized, fall back to sync send (for tests)
-	if c.sendChan == nil {
-		// Allow nil Conn for testing (mock connections)
+func (c *Connection) queue(messageType int, data []byte, wait time.Duration, inTurn bool) (rule string, err error) {
+	c.sendMu.Lock()
+	// If not registered, fall back to sync send (for tests)
+	if c.done == nil {
+		defer c.sendMu.Unlock()
 		if c.Conn == nil {
 			return "t3", nil
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
 		return "t3", c.Conn.WriteMessage(messageType, data)
 	}
 
-	// Check if connection is already closed (priority check)
-	select {
-	case <-c.done:
+	if c.isDone() {
+		c.sendMu.Unlock()
 		return "t2", ErrConnectionClosed
-	default:
 	}
-
-	// Try to queue message for async delivery
-	msg := &wsMessage{messageType, data}
-	rule, queued := "t3", false
-	select {
-	case c.sendChan <- msg:
-		queued = true
-	default:
+	rule = "t3"
+	if c.full() {
+		if c.owed {
+			c.write()
+		}
 		rule = "t5"
 		if wait > 0 {
 			rule = "t4"
-			timer := time.NewTimer(wait)
-			defer timer.Stop()
-			select {
-			case c.sendChan <- msg:
-				queued = true
-			case <-c.done:
+		} else if inTurn {
+			wait = pushWait
+		}
+		if wait > 0 {
+			c.waitForRoom(wait)
+			if c.isDone() {
+				c.sendMu.Unlock()
 				return rule, ErrConnectionClosed
-			case <-timer.C:
 			}
 		}
 	}
-	if !queued {
-		// Buffer full - client is too slow, close connection
+	if c.full() {
+		// The browser misses this message, so the queue takes no later one. The rest of
+		// Close waits for the writer.
+		c.Leave()
+		close(c.done)
+		c.sendMu.Unlock()
 		if c.metrics != nil {
 			c.metrics.WSBufferFull()
 			c.metrics.WSSlowClientClose()
 		}
-		// The browser misses this message, so the queue takes no later one. The
-		// rest of Close waits for the pump.
-		c.stop()
 		go func() {
 			if err := c.Close(); err != nil {
 				slog.Warn("failed to close slow client connection",
@@ -492,15 +560,84 @@ func (c *Connection) queue(messageType int, data []byte, wait time.Duration) (ru
 		}()
 		return rule, ErrClientTooSlow
 	}
+	if c.head > len(c.waiting)/2 { // under a constant load, waiting is never empty
+		c.waiting, c.head = slices.Delete(c.waiting, 0, c.head), 0
+	}
+	c.waiting = append(c.waiting, wsMessage{messageType, data})
 	if c.metrics != nil {
 		c.metrics.WSAddBufferSize(1)
 	}
-	select {
-	case <-c.pumpExited: // it ended after the check above, and writes no more
-		c.drainSendChannel(false)
-	default:
+	if inTurn {
+		c.writeAfterTurn()
+	} else {
+		c.write()
 	}
+	c.sendMu.Unlock()
 	return rule, nil
+}
+
+func (c *Connection) full() bool { return len(c.waiting)-c.head >= c.sendLimit }
+
+// waitForRoom gives up sendMu while it waits for room in the queue, for the end of the
+// connection or for the end of the time.
+func (c *Connection) waitForRoom(wait time.Duration) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for c.full() && !c.isDone() {
+		if c.room == nil {
+			c.room = make(chan struct{})
+		}
+		room, late := c.room, false
+		c.sendMu.Unlock()
+		select {
+		case <-room:
+		case <-c.done:
+		case <-timer.C:
+			late = true
+		}
+		c.sendMu.Lock()
+		if late {
+			return
+		}
+	}
+}
+
+// write starts the writer if it does not run. The caller has sendMu.
+func (c *Connection) write() {
+	if !c.writing || c.owed {
+		c.writing, c.owed = true, false
+		c.workers.Go(c.pump)
+	}
+}
+
+// writeAfterTurn leaves the writing to the worker that runs Turn, which is faster than a
+// second worker. The caller has sendMu.
+func (c *Connection) writeAfterTurn() {
+	if !c.writing {
+		c.writing, c.owed = true, true
+	}
+}
+
+// WriteNow starts the writer that writeAfterTurn did not start. Turn calls it before it
+// runs more code of the app, so that no message waits for this code.
+func (c *Connection) WriteNow() {
+	c.sendMu.Lock()
+	if c.owed {
+		c.write()
+	}
+	c.sendMu.Unlock()
+}
+
+// WriteOwed writes what writeAfterTurn left. The worker of Turn calls it after the turn,
+// so a browser that takes no bytes does not hold up the page.
+func (c *Connection) WriteOwed() {
+	c.sendMu.Lock()
+	owed := c.owed
+	c.owed = false
+	c.sendMu.Unlock()
+	if owed {
+		c.pump()
+	}
 }
 
 var (
@@ -524,14 +661,12 @@ func (e *ConnectionError) Error() string {
 // Uses sync.Once to prevent double-close race conditions.
 //
 // Close sequence:
-// 1. Signal writePump to stop (via done channel)
-// 2. Wait for writePump to exit (with 5-second timeout)
+// 1. Take no more messages (the done channel)
+// 2. Wait until the writer wrote the waiting ones (with 5-second timeout)
 // 3. Close the WebSocket connection
 func (c *Connection) Close() error {
 	// For uninitialized async infrastructure (no Register() called)
 	if c.done == nil {
-		c.mu.Lock()
-		defer c.mu.Unlock()
 		if c.Conn != nil {
 			return c.Conn.Close()
 		}
@@ -539,21 +674,15 @@ func (c *Connection) Close() error {
 	}
 
 	c.closeOnce.Do(func() {
-		// 1. Signal writePump to stop (if not already signaled)
-		c.stop()
-
-		// 2. Wait for writePump to exit (with timeout)
 		select {
-		case <-c.pumpExited:
-			// writePump exited cleanly
+		case <-c.stop():
 		case <-time.After(5 * time.Second):
 			slog.Warn("writePump drain timeout, forcing close",
 				slog.String("group_id", c.GroupID),
 				slog.String("user_id", c.UserID))
 		}
 
-		// 3. Close the WebSocket connection. Without c.mu: a pump that still writes
-		// holds it, and only this close ends its write.
+		// A writer that still writes ends only with this close.
 		if c.Conn != nil {
 			if err := c.Conn.Close(); err != nil {
 				slog.Debug("WebSocket close returned error (may be expected if already closed)",
@@ -563,12 +692,6 @@ func (c *Connection) Close() error {
 		}
 	})
 	return nil
-}
-
-// stop makes the queue refuse all later messages.
-func (c *Connection) stop() {
-	c.Leave()
-	c.doneOnce.Do(func() { close(c.done) })
 }
 
 // Leave says that the browser is gone. The event loop can still run what it has, and its
@@ -588,78 +711,133 @@ func (c *Connection) HasLeft() bool {
 	}
 }
 
-// writePump runs as a background goroutine per connection.
-// Dequeues messages from sendChan and writes to WebSocket.
-// Ensures goroutines never leak via defer cleanup.
+var nothingToWrite = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
+
+// stop makes the queue refuse all later messages. The channel that it returns closes when
+// the browser has the waiting ones.
+func (c *Connection) stop() <-chan struct{} {
+	c.Leave()
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if !c.isDone() {
+		close(c.done)
+	}
+	if c.owed {
+		c.write()
+	}
+	if !c.writing {
+		return nothingToWrite
+	}
+	if c.written == nil {
+		c.written = make(chan struct{})
+	}
+	return c.written
+}
+
+// writePump writes the waiting messages. It is the only writer of the connection, because
+// a WebSocket permits one, and it ends when there is nothing to write.
 func (c *Connection) writePump() {
+	over, gone := false, false
 	defer func() {
-		c.drainSendChannel(false)
-		close(c.pumpExited) // Signal that writePump has exited
-		// A Send that did not see pumpExited put its message before this.
-		c.drainSendChannel(false)
-		if err := c.Close(); err != nil {
-			slog.Debug("connection close in writePump returned error",
-				slog.Any("error", err),
-				slog.String("group_id", c.GroupID))
+		if !over { // WriteMessage of a different library ended the goroutine
+			c.stop()
+			c.dropWaiting()
+			c.sendMu.Lock()
+			c.endWriting()
+			c.sendMu.Unlock()
+			gone = true
+		}
+		if gone {
+			_ = c.Close()
 		}
 	}()
-
 	for {
-		select {
-		case msg := <-c.sendChan:
-			err := c.write(msg)
-			if c.metrics != nil {
-				c.metrics.WSAddBufferSize(-1)
-			}
-			if err != nil {
-				if c.metrics != nil {
-					c.metrics.WSWriteError()
-				}
-				c.stop()
-				slog.Warn("WebSocket write failed, closing connection",
-					slog.Any("error", err),
-					slog.Int("message_type", msg.messageType),
-					slog.String("group_id", c.GroupID),
-					slog.String("user_id", c.UserID))
-				return
-			}
-		case <-c.pong:
-			_ = c.write(pongFrame)
-		case <-c.done:
-			// Drain remaining messages before closing
-			c.drainSendChannel(true)
+		msg, isPong, ok := c.next()
+		if !ok {
+			over = true
 			return
 		}
+		var err error
+		if c.Conn != nil { // nil in tests
+			err = c.Conn.WriteMessage(msg.messageType, msg.data)
+		}
+		if isPong {
+			continue
+		}
+		if c.metrics != nil {
+			c.metrics.WSAddBufferSize(-1)
+		}
+		if err == nil || c.isDone() {
+			continue
+		}
+		if c.metrics != nil {
+			c.metrics.WSWriteError()
+		}
+		slog.Warn("WebSocket write failed, closing connection",
+			slog.Any("error", err),
+			slog.Int("message_type", msg.messageType),
+			slog.String("group_id", c.GroupID),
+			slog.String("user_id", c.UserID))
+		c.stop()
+		c.dropWaiting()
+		gone = true
 	}
 }
 
-// write is only for the pump, because a WebSocket permits one writer.
-func (c *Connection) write(msg *wsMessage) error {
-	if c.Conn == nil { // in tests
-		return nil
+// endWriting is for the end of the writer. The caller has sendMu.
+func (c *Connection) endWriting() {
+	c.writing = false
+	if c.written != nil {
+		close(c.written)
+		c.written = nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.Conn.WriteMessage(msg.messageType, msg.data)
 }
 
-// drainSendChannel takes the messages that are left out of the queue, and
-// writes them if write is true. It does not wait for new ones.
-func (c *Connection) drainSendChannel(write bool) {
-	for {
-		select {
-		case msg := <-c.sendChan:
-			if write {
-				_ = c.write(msg)
-			}
-			// Decrement buffer size metric for drained message
-			if c.metrics != nil {
-				c.metrics.WSAddBufferSize(-1)
-			}
-		default:
-			return
+// next takes the next message out of the queue. If there is none, the writer has to end.
+func (c *Connection) next() (msg wsMessage, isPong, ok bool) {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if c.pong {
+		c.pong = false
+		if !c.isDone() {
+			return pongFrame, true, true
 		}
 	}
+	if c.head == len(c.waiting) {
+		if cap(c.waiting) > keptQueue {
+			c.waiting = nil
+		}
+		c.endWriting()
+		return msg, false, false
+	}
+	msg = c.waiting[c.head]
+	c.waiting[c.head] = wsMessage{}
+	if c.head++; c.head == len(c.waiting) {
+		c.waiting, c.head = c.waiting[:0], 0
+	}
+	c.hasRoom()
+	return msg, false, true
+}
+
+// keptQueue is for how many messages an empty queue keeps its memory.
+const keptQueue = 4
+
+func (c *Connection) hasRoom() {
+	if c.room != nil {
+		close(c.room)
+		c.room = nil
+	}
+}
+
+// dropWaiting forgets the waiting messages of a browser that is gone.
+func (c *Connection) dropWaiting() {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if left := len(c.waiting) - c.head; c.metrics != nil && left > 0 {
+		c.metrics.WSAddBufferSize(-int64(left))
+	}
+	c.waiting, c.head = nil, 0
+	c.hasRoom()
 }
 
 // MetricsRecorder is an interface for recording WebSocket metrics.
@@ -697,6 +875,7 @@ type ConnectionRegistry struct {
 	mu                 sync.RWMutex             // Protects all four maps
 	metrics            MetricsRecorder          // Optional: metrics recorder for observability
 	dispatchBufferSize int                      // Dispatch channel buffer size (0 = use default)
+	workers            *Workers                 // They write, and only while there are messages
 }
 
 const defaultDispatchBufferSize = 16
@@ -708,6 +887,7 @@ func NewConnectionRegistry() *ConnectionRegistry {
 		byUser:         make(map[string][]*Connection),
 		byTopic:        make(map[string][]*Connection),
 		byTopicPattern: make(map[string][]*Connection),
+		workers:        newWorkers(),
 	}
 }
 
@@ -726,10 +906,10 @@ func (r *ConnectionRegistry) SetMetrics(m MetricsRecorder) {
 	r.metrics = m
 }
 
-// Register adds a connection to the registry and starts its write pump.
+// Register adds a connection to the registry.
 //
 // The connection is indexed by both groupID and userID for efficient lookups.
-// Initializes async sending infrastructure and starts background writePump goroutine.
+// Initializes async sending infrastructure.
 //
 // bufferSize: Number of messages to buffer per connection (typically 10-200).
 //
@@ -739,20 +919,19 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 	defer r.mu.Unlock()
 
 	// Initialize async sending infrastructure
-	conn.sendChan = make(chan *wsMessage, bufferSize)
+	conn.sendLimit = max(bufferSize, 1)
 	conn.done = make(chan struct{})
 	conn.left = make(chan struct{})
-	conn.pong = make(chan struct{}, 1)
-	conn.pumpExited = make(chan struct{})
+	conn.pump = conn.writePump
+	conn.turning.Store(turnRuns) // until the end of FirstTurn
+	conn.workers = r.workers
+	r.workers.join()
 	conn.metrics = r.metrics // Set metrics from registry
 	dispatchBuf := r.dispatchBufferSize
 	if dispatchBuf <= 0 {
 		dispatchBuf = defaultDispatchBufferSize
 	}
 	conn.DispatchChan = make(chan *DispatchRequest, dispatchBuf)
-
-	// Start write pump goroutine
-	go conn.writePump()
 
 	// Add to byGroup index
 	r.byGroup[conn.GroupID] = append(r.byGroup[conn.GroupID], conn)
@@ -767,7 +946,7 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 	r.byUser[conn.UserID] = append(r.byUser[conn.UserID], conn)
 }
 
-// Unregister removes a connection from the registry and stops its write pump.
+// Unregister removes a connection from the registry and closes it.
 //
 // Removes the connection from both indexes (byGroup and byUser).
 // Closes the connection (idempotent due to sync.Once).
@@ -793,7 +972,7 @@ func (r *ConnectionRegistry) remove(conn *Connection) {
 	defer r.mu.Unlock()
 
 	// Remove from indexes FIRST so no new dispatches target this connection.
-	// Then close the connection (triggers writePump shutdown via done channel).
+	// Then stop its queue.
 	// DispatchChan is NOT closed — senders use the done channel to detect shutdown.
 	// This avoids send-on-closed-channel panics in concurrent EnqueueDispatch calls.
 
@@ -801,6 +980,9 @@ func (r *ConnectionRegistry) remove(conn *Connection) {
 	groupConns := r.byGroup[conn.GroupID]
 	r.byGroup[conn.GroupID] = removeConnection(groupConns, conn)
 	registered := len(r.byGroup[conn.GroupID]) < len(groupConns)
+	if registered {
+		r.workers.leave()
+	}
 	if registered && r.metrics != nil {
 		r.metrics.ConnectionRemoved()
 	}

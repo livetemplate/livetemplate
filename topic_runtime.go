@@ -90,13 +90,17 @@ func (s *liveTopicSubscriber) checkTopicACL(topic, userID string) error {
 		if s.r == nil {
 			return &TopicForbiddenError{Topic: topic, Cause: ErrNoRequestContext}
 		}
-		call := called
+		r, call := s.r, called
 		if s.conn == nil {
 			call = calledInRequest
+		} else {
+			// The check can write to its request, as r.FormValue does. A goroutine of the
+			// app can call ConnectRequest at the same time, which copies s.r.
+			r = r.Clone(r.Context())
 		}
 		var allowed bool
 		err := call("TopicACL", func() (err error) {
-			allowed, err = cfg.TopicACL(topic, userID, s.r)
+			allowed, err = cfg.TopicACL(topic, userID, r)
 			return err
 		})
 		if allowed {

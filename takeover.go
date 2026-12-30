@@ -155,7 +155,7 @@ func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
 
 // leaveForm keeps what a form changed for a newer WebSocket of the page.
 func (h *liveHandler) leaveForm(token pageToken, form *leftForm, start, before reflect.Value) {
-	if form.connSt.over { // the session ended while the form ran, so its data is of the last person
+	if form.connSt.over || isOver(&form.connSt.life) { // the session ended while the form ran, so its data is of the last person
 		return
 	}
 	form.changedBy(h, start, before)
@@ -259,10 +259,18 @@ func (s *socket) takeEnded() {
 	}
 	t := &turn{cause: causePush, ctx: context.Background(), msg: message{Action: actionLeft}, noMethod: true}
 	if _, all := s.fitting(form, false); !all {
+		if s.connection.ClosedByApp.Load() {
+			return
+		}
 		t.cause, t.msg, t.noMethod = causeRemount, message{Action: actionRemount, Data: s.connSt.mountData}, false
+		t.ctx = s.r.Context() // see fromServer
 	}
 	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
-	res := s.live.run(t)
+	defer s.h.closeTabs(t, s.groupID, s.connection)
+	res := s.live.settle(t)
+	if s.connection.ClosedByApp.Load() {
+		return
+	}
 	s.takeLeft()
 	res.silent = false
 	s.live.show(t, &res)
@@ -317,7 +325,11 @@ func withFields(state any, fields map[int]reflect.Value) any {
 // does not know. So two requests with different cookies can be of two persons. The cookies of
 // the known counters of visitors change without a new person.
 func loginOf(r *http.Request) string {
-	header := strings.Join(r.Header["Cookie"], "; ")
+	return loginOfCookies(r.Header["Cookie"])
+}
+
+func loginOfCookies(headers []string) string {
+	header := strings.Join(headers, "; ")
 	if header == "" {
 		return ""
 	}
@@ -348,7 +360,7 @@ var counterCookies = regexp.MustCompile(`^(?:` + strings.Join([]string{
 }, "|") + `)$`)
 
 func isSameLogin(conn *session.Connection, r *http.Request) bool {
-	return slices.Equal(conn.Request.Header["Cookie"], r.Header["Cookie"]) || loginOf(conn.Request) == loginOf(r)
+	return slices.Equal(conn.Cookies, r.Header["Cookie"]) || loginOfCookies(conn.Cookies) == loginOf(r)
 }
 
 // takeMessages replaces the errors of the page with those of a form on an older WebSocket,

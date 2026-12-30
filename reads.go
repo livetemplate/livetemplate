@@ -38,6 +38,7 @@ func Reads(ctx context.Context, set string, where ...string) {
 //
 // A row without a filtered field concerns each page that filters by that field.
 // Call Changed after the commit. A change that a Mount cannot read yet gets lost.
+// Changed does not wait for the other servers.
 // With ctx of the page, an action gets an answer that has its own change.
 func Changed(ctx context.Context, set string, rows ...map[string]string) {
 	c := rowChange{Set: set, Depth: 1}
@@ -70,7 +71,7 @@ func Changed(ctx context.Context, set string, rows ...map[string]string) {
 // also sends it without a change, after it can have lost some. pubsub has the same name.
 const changedTopic = "lvt:changed"
 
-// publishChange sends c to the other servers, one time through each broadcaster. It has no
+// publishChange gives c to the other servers, one time through each broadcaster. It has no
 // value of a row, only its hash.
 func publishChange(c rowChange) {
 	var sent []pubsub.TopicActionBroadcaster
@@ -80,14 +81,96 @@ func publishChange(c rowChange) {
 			continue
 		}
 		sent = append(sent, tab)
-		text, err := json.Marshal(c)
-		if err == nil {
-			err = called(pubSubCall, func() error {
-				return tab.PublishToTopic(changedTopic, actionChanged, map[string]interface{}{"change": string(text)})
-			})
+		h.outbox.add(c, tab, h.shutdownChan)
+	}
+}
+
+// maxUnsent is how many changes wait for a broadcaster. With more, the other servers wake
+// all their pages.
+const maxUnsent = 1000
+
+// outbox sends the changes of a handler to the other servers. Changed must not wait for a
+// broadcaster whose Redis is down, so a goroutine sends them, in their order.
+type outbox struct {
+	mu    sync.Mutex
+	queue []rowChange
+	lost  bool          // some did not go out, so the others must wake all their pages
+	busy  chan struct{} // closed when the goroutine ends, or nil without one
+}
+
+// add puts c behind the changes that wait. stop is closed when the handler shuts down.
+func (o *outbox) add(c rowChange, tab pubsub.TopicActionBroadcaster, stop <-chan struct{}) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.lost { // else the message to wake all pages has c too
+		if o.queue = append(o.queue, c); len(o.queue) > maxUnsent {
+			o.queue, o.lost = nil, true
 		}
-		logFailed(slog.LevelError, "Failed to tell the other servers of a change, so their pages stay old", err,
-			slog.String("set", c.Set))
+	}
+	if o.busy == nil {
+		o.busy = make(chan struct{})
+		go o.send(tab, stop, o.busy)
+	}
+}
+
+// send sends until nothing waits. After a shutdown, it tries each one time only.
+func (o *outbox) send(tab pubsub.TopicActionBroadcaster, stop <-chan struct{}, busy chan struct{}) {
+	defer func() {
+		o.mu.Lock()
+		if o.busy == busy {
+			o.busy = nil
+		}
+		o.mu.Unlock()
+		close(busy)
+	}()
+	var pause time.Duration // after a try that failed
+	for {
+		data := map[string]interface{}{} // without a change, the others wake all their pages
+		o.mu.Lock()
+		switch {
+		case o.lost:
+			o.lost = false
+		case len(o.queue) > 0:
+			text, _ := json.Marshal(o.queue[0]) // it has only strings and numbers
+			data["change"] = string(text)
+			o.queue = o.queue[1:]
+		default:
+			o.busy = nil // with the lock, so that add starts a new one
+			o.mu.Unlock()
+			return
+		}
+		o.mu.Unlock()
+		err := called(pubSubCall, func() error { return tab.PublishToTopic(changedTopic, actionChanged, data) })
+		if err == nil {
+			pause = 0
+			continue
+		}
+		if pause == 0 {
+			logFailed(slog.LevelError, "Failed to tell the other servers of changes, so their pages stay old until this works", err)
+		}
+		o.mu.Lock()
+		o.queue, o.lost = nil, true
+		o.mu.Unlock()
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		pause = min(max(2*pause, minPause), maxRetryPause)
+		select {
+		case <-time.After(pause):
+		case <-stop: // one last try
+		}
+	}
+}
+
+// wait returns when nothing is on its way.
+func (o *outbox) wait() {
+	o.mu.Lock()
+	busy := o.busy
+	o.mu.Unlock()
+	if busy != nil {
+		<-busy
 	}
 }
 
@@ -117,9 +200,11 @@ const (
 // hiddenPause is the pause between two refreshes of a page that the user does not see.
 var hiddenPause = 30 * time.Second // a test changes it
 
-// isGone reports whether the error of a Mount says that the user must not see the page.
+// isGone reports whether the error of a Mount says that the user must not see the page. A
+// check of a topic that failed says nothing of the user.
 func isGone(err error) bool {
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrTopicForbidden)
+	_, refused := refusalOf(err)
+	return refused || errors.Is(err, ErrNotFound)
 }
 
 // rowChange is one call of Changed. The other servers get it in this form.
@@ -178,6 +263,19 @@ func valuesIn(row map[string]string, fields string) (values string, known bool) 
 	return values, true
 }
 
+// concerned gives, for the pages that filter by fields, the values of those that c
+// concerns. all is true if it concerns each of them. buf is for the values.
+func (c rowChange) concerned(fields string, buf []string) (values []string, all bool) {
+	for _, row := range c.Rows {
+		v, known := valuesIn(row, fields)
+		if !known {
+			return nil, true
+		}
+		buf = append(buf, v)
+	}
+	return buf, len(c.Rows) == 0
+}
+
 // pageReads is what one page reads. Over HTTP it has no connection, and the index does not
 // have it.
 type pageReads struct {
@@ -189,6 +287,7 @@ type pageReads struct {
 
 	// Only the loop of the page uses these.
 	mark  int32         // that the last Mount took, or 0
+	part  bool          // the last Mount, or its work, failed, so it did not read all
 	ended time.Time     // of the last Mount
 	took  time.Duration // by the last Mount
 	fails int           // refreshes in a row that failed
@@ -214,17 +313,13 @@ func (r *pageReads) read(k readKey) {
 func (r *pageReads) reading(c rowChange) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var buf [2]string
 	for k := range r.keys {
 		if k.set != c.Set {
 			continue
 		}
-		if len(c.Rows) == 0 {
+		if values, all := c.concerned(k.fields, buf[:0]); all || slices.Contains(values, k.values) {
 			return true
-		}
-		for _, row := range c.Rows {
-			if values, known := valuesIn(row, k.fields); !known || values == k.values {
-				return true
-			}
 		}
 	}
 	return false
@@ -232,7 +327,7 @@ func (r *pageReads) reading(c rowChange) bool {
 
 // mount runs Mount of the page. Mount reads after each change that the page has now, so
 // this takes its mark. again says that the mark is why Mount runs. What the page read
-// before stays until a Mount works, so no change between the two gets lost.
+// before stays until a Mount and all of its work are done, so no change gets lost.
 func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (any, error) {
 	m := &ctx.shared.page
 	m.of = r
@@ -250,15 +345,28 @@ func (r *pageReads) mount(h *liveHandler, state any, ctx *Context, again bool) (
 	next, err := h.mount(state, ctx)
 	r.ended = time.Now()
 	r.took = r.ended.Sub(start)
+	r.part = err != nil
 	if err == nil {
-		r.forget()
-		if len(ctx.pendingAsync) == 0 { // else the work can still fail
-			r.fails = 0
+		if len(ctx.pendingAsync) == 0 { // else see settle
+			r.done()
 		}
 	} else if r.mark != 0 {
 		r.failed(r.mark)
 	}
 	return next, err
+}
+
+// done is for a Mount that worked, with all of its work.
+func (r *pageReads) done() {
+	r.forget()
+	r.fails = 0
+}
+
+// waits reports whether the page waits for changes.
+func (r *pageReads) waits() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.keys) > 0
 }
 
 // failed keeps the mark of a refresh that did not work, so that core tries again, with a
@@ -427,14 +535,10 @@ func (x *readIndex) wake(c rowChange) {
 			r.signal(c.Depth)
 		}
 	}
+	var buf [2]string
 	for fields, values := range x.sets[c.Set] {
-		all := len(c.Rows) == 0
-		for _, row := range c.Rows {
-			key, known := valuesIn(row, fields)
-			if !known {
-				all = true
-				break
-			}
+		changed, all := c.concerned(fields, buf[:0])
+		for _, key := range changed {
 			signal(values[key])
 		}
 		if all {

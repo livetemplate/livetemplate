@@ -1,9 +1,11 @@
 package livetemplate
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -23,8 +25,9 @@ type GorillaUpgrader struct {
 type GorillaOption func(*websocket.Upgrader)
 
 // NewGorillaUpgrader creates a WSUpgrader backed by gorilla/websocket.
-// Default buffer sizes are 1024 bytes (optimized for LiveTemplate's small payloads).
-// Write buffers are pooled via sync.Pool to avoid per-connection allocation.
+// Each connection keeps its read buffer of 1024 bytes. With 256 bytes, a message of 250 to
+// 2,000 bytes needs one more read of the socket. Write buffers have 1024 bytes too, and are
+// pooled via sync.Pool to avoid per-connection allocation.
 func NewGorillaUpgrader(opts ...GorillaOption) *GorillaUpgrader {
 	u := &websocket.Upgrader{
 		ReadBufferSize:  1024,
@@ -82,11 +85,48 @@ func (g *GorillaUpgrader) SetCompression(enabled bool) {
 
 // Upgrade upgrades an HTTP connection to a WebSocket connection.
 func (g *GorillaUpgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeader http.Header) (WSConn, error) {
+	taken := &hijacked{ResponseWriter: w}
+	if h, ok := w.(http.Hijacker); ok {
+		taken.Hijacker = h
+		w = taken
+	}
 	conn, err := g.inner.Upgrade(w, r, responseHeader)
 	if err != nil {
 		return nil, err
 	}
+	taken.dropBuffers(g.inner.ReadBufferSize != 0)
 	return &gorillaConn{conn: conn}, nil
+}
+
+// hijacked remembers what Hijack returned.
+type hijacked struct {
+	http.ResponseWriter
+	http.Hijacker
+	conn    net.Conn
+	buffers *bufio.ReadWriter
+}
+
+func (h *hijacked) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	var err error
+	h.conn, h.buffers, err = h.Hijacker.Hijack()
+	return h.conn, h.buffers, err
+}
+
+// dropBuffers frees the two buffers of net/http, 8 KB for each connection. After Hijack
+// they belong to the caller, but net/http points to them until the handler returns. The
+// small ones in their place still work. If gorilla writes with the array of the large
+// one, it keeps this array. Middleware whose own Hijack gives buffers from a pool gets
+// these small ones back, and must not use them again.
+func (h *hijacked) dropBuffers(reader bool) {
+	if h.buffers == nil {
+		return
+	}
+	if reader && h.buffers.Reader != nil {
+		*h.buffers.Reader = *bufio.NewReaderSize(h.conn, 1)
+	}
+	if h.buffers.Writer != nil {
+		*h.buffers.Writer = *bufio.NewWriterSize(h.conn, 1)
+	}
 }
 
 // SetCheckOrigin sets the origin check function on the underlying gorilla

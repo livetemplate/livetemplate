@@ -13,9 +13,8 @@ import (
 
 const benchWSTextMessage = 1 // RFC 6455 text message type (mirrors WSTextMessage in root package)
 
-// newDrainingBenchConn creates a connection with a dedicated drain goroutine
-// that consumes messages from sendChan, preventing "client too slow" errors.
-// The drain goroutine runs until cleanup is called.
+// newDrainingBenchConn creates a connection whose writer forgets the messages,
+// preventing "client too slow" errors.
 //
 // Hollow by design: the nil Conn means the real writePump and WriteMessage
 // never run, so this measures ENQUEUE cost only. Benchmarks that claim to
@@ -25,21 +24,14 @@ func newDrainingBenchConn(bufferSize int) (conn *Connection, cleanup func()) {
 		GroupID: "bench-group",
 		UserID:  "bench-user",
 	}
-	conn.sendChan = make(chan *wsMessage, bufferSize)
+	conn.sendLimit = bufferSize
 	conn.done = make(chan struct{})
 	conn.left = make(chan struct{})
-	conn.pumpExited = make(chan struct{})
-
-	go func() {
-		defer close(conn.pumpExited)
-		for {
-			select {
-			case <-conn.sendChan:
-			case <-conn.done:
-				return
-			}
+	conn.pump = func() {
+		for ok := true; ok; {
+			_, _, ok = conn.next()
 		}
-	}()
+	}
 
 	return conn, func() {
 		_ = conn.Close()
@@ -111,7 +103,7 @@ func BenchmarkAsyncSendThroughput(b *testing.B) {
 }
 
 // BenchmarkAsyncSendThroughput_EnqueueOnly is the old hollow benchmark,
-// relabeled: its drain goroutine consumes sendChan into the void with a nil
+// relabeled: its writer takes the messages into the void with a nil
 // Conn, so the real writePump and WriteMessage never run. Kept so the
 // honest-vs-enqueue-only contrast stays visible in benchmark output.
 func BenchmarkAsyncSendThroughput_EnqueueOnly(b *testing.B) {

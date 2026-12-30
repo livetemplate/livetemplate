@@ -120,6 +120,16 @@ Action names are case-insensitive and support both camelCase and snake_case.
 
 LiveTemplate provides lifecycle hooks for initialization and connection management. `Mount`, `OnConnect` and `OnDisconnect` are never actions: a client that sends the action `mount` gets "method not found", not a second Mount.
 
+### BeforeMount
+
+A state can have a method `BeforeMount`. It runs before each `Mount`, on the same state, so `Mount` sees what it set. It runs also if the controller has no `Mount`.
+
+```go
+func (s *ProjectState) BeforeMount(ctx *livetemplate.Context) error
+```
+
+It is for a library that an app embeds in its state: the library loads its own data, and the app writes no code for it. Its `ctx` is the one of `Mount`. Core handles its error as an error of `Mount`, and `Mount` does not run. `livetemplate.Reads` works in it. `livetemplate.Async` takes a function of the whole state type.
+
 ### Mount
 
 Called on every HTTP request (GET and POST) and every WebSocket connect (new and reconnect):
@@ -241,10 +251,17 @@ func (s *Store) AddTask(ctx context.Context, list, title string) error {
 | --- | --- |
 | Many changes come together | One refresh. The next one starts after three times the duration of the last `Mount`, and at least 100 ms later |
 | The user does not see the tab | At most one refresh each 30 s, and one when the tab shows. This needs a client of the same release |
-| `Mount` returns `ErrNotFound` or a refused topic | The browser loads the page again |
+| `Mount` of an open page returns `ErrNotFound` or a refused topic | The browser loads the page again, see below |
 | `Mount` returns a different error | The page keeps its data. Core tries again, at most 30 s apart |
+| The work of `Mount` fails, also on the first load | If the page read a set, core runs `Mount` again, at most 30 s apart |
 | The work of `Mount` still runs | The page gets its result, and then the new work runs |
 | `Mount` opens a `Stream` that runs with the same key | The running one stays |
+
+**A page that the user must not see.** Return `ErrNotFound` or a refused topic from `Mount`. The `apply` of its work can return them too. Core then loads the open page again, so the browser shows the 404 or the 403.
+
+This is so after a `Changed`, a link, a `Remount` and a tab sync, also in an app without `Reads`. The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
+
+A check of `TopicACL` that fails with an error of its own is no refusal. An action over HTTP answers 403 for a refused topic, and 500 for `ErrNotFound`.
 
 A `Mount` that writes can wake itself or a different page. After three such refreshes in a row, core drops the change and logs a warning.
 

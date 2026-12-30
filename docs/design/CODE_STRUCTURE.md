@@ -128,6 +128,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/keys/hash.go` | The key of a row without such an attribute |
 | `internal/keys/step.go` | A key as text in the path of a slot |
 | `internal/session/registry.go` | The open connections, their send queues, and which session, user and topic each one has |
+| `internal/session/workers.go` | The goroutines that run the pages and write the messages of all connections |
 | `internal/session/limits.go` | The largest number of connections |
 | `internal/observe/metrics.go` | The counters and times of the library |
 | `internal/observe/prometheus.go` | Writes the metrics for Prometheus |

@@ -330,7 +330,8 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 **The memory (Phase F)**
 
 17. The writer goroutine starts when there is something to send, and ends when the queue is empty. `Pong` also starts it.
-18. A connection keeps one copy of the first request, and reads with a buffer of 256 bytes.
+18. A connection keeps one copy of the first request. It reads with a buffer of 1024 bytes, as before.
+    - alternative: a buffer of 256 bytes | because: it saves about 0.8 KB, but a message of 250 to 2,000 bytes then needs one more read
 19. The handler ends when the WebSocket opens, and a goroutine of core continues. It is the last commit of the phase, and it goes in only if its criteria pass. Owner, 2026-12-25: yes, if the criteria pass.
     - It must be safe with every router and every middleware, and the app must not have to know about it. Tests with three routers alone do not prove this
     - because: this saves the most memory, 58 to 37 KB for each viewer
@@ -713,6 +714,35 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 - [ ] One list of actions gives the same stored fields, the same errors and the same `success` on both transports. The test does not compare the number or fields without a tag. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
 ### Phase F: the memory
+
+Built so far (2026-12-29): the two buffers of `net/http` are free after the upgrade, and the copy of the first request is made only when needed. 1,000 pages without streams need 39.1 KB each after 5 updates, and 48.6 KB before. With two streams they need 50.7 KB, and 60.0 KB before.
+
+Built too (2026-12-29): shared workers run the pages and write the messages, and the handler of `net/http` reads. A page needs 21.9 KB before the first update and 22.5 KB after 5, with or without two streams.
+
+The push to 1,000 pages was slower after the first commit because Go collects when the heap has doubled. With the same number of collections, it is not slower. A CPU profile shows the same share for the collector then.
+
+Speed against the code before Phase F, on a rented computer, runs in turns:
+
+- Push to 1,000 pages: with `GOGC=100`, 8% to 12% slower, on 1 and 8 processors. With `GOGC=230`, which gives fewer collections than before, it is faster.
+- Push to 100 pages on 1 processor: 5% slower with `GOGC=100`, not slower with `GOGC=160`.
+- Push to 1 page and a click over a socket: no difference above the noise.
+- With `GOGC=100`, a push to 1,000 pages or 100 pages (8 processors) takes less time than in v0.39.12.
+- A light page beside 64 pages with slow methods gets no fewer pushes, in 3 runs each. The spread is large.
+
+Built too (2026-12-29): a plain `<title>` no longer goes through the HTML tokenizer, which made a buffer of 4 KB for each update. One push to 1,000 pages makes 853 allocations and 23.9 KB for each page, and 858 and 28.3 KB before. A click makes 806 and 22.6 KB, and 811 and 26.9 KB before. No buffer is used again.
+
+`TestEachMessageRuns` sends from many goroutines to pages with few workers. It fails with each of three faults that lose a wake-up.
+
+Measured again with the last code (2026-12-29, the same rented computer, default `GOGC`, runs in turns, with the base two times as control):
+
+- No case is slower than the base by more than the control. This is so for a push to 1, 100 and 1,000 pages and for a click, on 1 and 8 processors.
+- A push to 1,000 pages takes 26 to 28 ms on 8 processors. The base takes 27 to 30 ms, and v0.39.12 takes 53 to 57 ms.
+- The 8% to 12% of the list above did not show again.
+- With 1,000 pages, a page needs 22.4 KB after 5 updates. In the base it needs 48.8 KB, and in v0.39.12 72.6 KB.
+
+Open:
+
+- The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
 
 - [ ] `/simplify` on the diff.
 - [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.

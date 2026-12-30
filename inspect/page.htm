@@ -578,7 +578,7 @@ const slotName=sl=>sl.source||"slot "+sl.id;
 /* a path such as 2["3"].1: slot 1 of the row "3" in slot 2 */
 function atName(at,u=cur){if(at==="Page")return"the full page";
   const known=slotsAt(u,at),key=(at.match(/\["(?:[^"\\]|\\.)*"\]/g)||[]).pop();
-  return known.length?sourcesOf(known)+(key?", row "+JSON.stringify(brief(JSON.parse(key)[0])):""):"slot "+at}
+  return known.length?sourcesOf(known)+(key?", row "+JSON.stringify(brief(JSON.parse(key)[0])):""):(/^\d/.test(at)?"slot ":"element ")+at}
 /* the slot i in a row of a list, with the attribute that has it */
 function rowSlot(u,sl,i){const known=u.slotBy.get(sl.id+"[]."+i);if(!known)return null;
   const has=[u.newTree,u.serverCopyBefore].find(t=>t&&(t.raw[sl.id]||{}).d),s=has?statics(has.raw[sl.id].s,has.raw.S)[i]||"":"",attr=(s.match(/([\w:-]+)=["']?[^"'<>]*$/)||[])[1],src=sourcesOf(known);
@@ -732,7 +732,7 @@ const goTable=o=>typeof o==="string"?h("p",{},o):kv(Object.entries(o||{}).map(([
 const dataNames=u=>{const first=[...u.slotBy.values()].flat().flatMap(x=>[...x.source.matchAll(/\.(\w+)/g)].map(m=>m[1])),at=n=>(i=>i<0?first.length:i)(first.indexOf(n));
   return Object.keys(u.names).sort((a,b)=>at(a)-at(b)).map(n=>[n==="."?n:"."+n,u.names[n]===null&&u.slots.some(sl=>isList(sl)&&sl.source.includes("."+n))?[]:u.names[n]])};
 /* a name from the template is code, a slot number is a word */
-const N=t=>/^slot /.test(t)?h("span",{},t):C(t);
+const N=t=>/^(slot|element) /.test(t)?h("span",{},t):C(t);
 const S=(...k)=>h("span",{},k), C=t=>h("code",{},t);
 /* the page before can start with the fault of an earlier update */
 const lateNote=u=>{const p=prev(u);return p&&p.verdict==="wrong"&&p.pageAfter===u.pageBefore?h("p",{class:"cp late"},"This page was already wrong after update "+p.id+"."):null};
@@ -987,9 +987,9 @@ function board(){const l=T.contract.Lines,by=new Map();l.forEach(x=>by.set(x.Mil
   const say=l.filter(x=>x.Green).length+" of "+l.length+" lines are green",g=[...by].sort((a,b)=>a[0].localeCompare(b[0],"en",{numeric:true}));
   g.sort((a,b)=>(b[0]==="M0b")-(a[0]==="M0b"));
   const li=(id,ls,c)=>ls.length?h("li",{},h("b",{class:c?"g":"r"},id+(c?", green: ":", red: ")),ls.map(x=>x.Name).join(", ")+"."):null;
-  return[h("div",{class:"bd",role:"img","aria-label":say},h("b",{},say+"."),g.map(([id,ls])=>h("span",{class:"gp"},h("b",{},id),ls.map(x=>h("i",{class:x.Green?"ok":null}))))),
+  return[h("div",{class:"bd",role:"img","aria-label":say},h("b",{},say+"."),g.map(([id,ls])=>h("span",{class:"gp"},h("b",{},id),ls.map(x=>h("i",{class:x.Green?"ok":null})))),h("span",{class:"gp"},h("b",{},"M6"),h("span",{class:"pen"},"to do: a color for each rule"))),
     h("details",{class:"li",open:listOpen?"":null},h("summary",{"data-f":"lines",on:()=>{listOpen=!listOpen}},"Show the red and green lines"),h("p",{},"Green: the code records the correct data. Red: the code does not record it yet. The named milestone makes the line green."),
-      h("ul",{},g.map(([id,ls])=>[li(id,ls.filter(x=>x.Green),1),li(id,ls.filter(x=>!x.Green),0)])))]}
+      h("ul",{},g.map(([id,ls])=>[li(id,ls.filter(x=>x.Green),1),li(id,ls.filter(x=>!x.Green),0)]),h("li",{},h("b",{},"M6: "),"it has no line, because it records nothing new for an update. It gives each rule a color from the random tests. Green: the tests use the rule and find no fault. Red: the rule occurs mostly in tests that find a fault. Gray: no random test uses the rule.")))]}
 /* the records of this update as text */
 function logOf(u){const out=[],p=(a,b,c)=>out.push(h("div",{class:c||null},h("b",{},a),h("span",{},b)));
   if(!has("Verdict")){p("to the server",u.toServer?soft(u.toServer):"nothing");p("to the browser",soft(u.sent.down.raw||u.sent.encode.raw));return out}

@@ -6,7 +6,7 @@ A push is an update that no action of this browser caused. The row path is the c
 
 ## State
 
-Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. The repair of the sixth attack made the rule for the focus and for a menu smaller (2026-12-27). It changed decisions 11 and 17. The repair of the seventh attack changed decisions 17, 25 and 34 (2026-12-28). Next: Phase F.
+Done: the audit, with trials in copies of core and the client, a second agent that tried to refute the results, and a review of the rule for edits (2026-12-25). The owner answered the seven questions and approved the plan on 2026-12-25. Phases A and C are done (2026-12-25). The audit of Phase B is done, and a second agent attacked it (2026-12-25). It changed decisions 5, 6, 11 to 13 and 15 to 19, and the contract. The owner answered the two new questions with the recommended options (2026-12-25, decisions 11 and 17). The first step of Phase B is done in core, client and lvt: `ctx.ResetField`, a form that waits for its own reply, and the rule without a page. Phase D is built, attacked by two agents and repaired (2026-12-26). It changed decisions 17, 22, 25 and 32, and added decisions 37 to 39. Its open criteria are the count against M4a, handcar's editor test and `/simplify`. Phase B and Phase E are built, and they are joined on one branch (2026-12-26). One rule decides about each field, also in a row. Two agents attacked the joined code, and their findings are repaired (2026-12-26). It changed decisions 11, 12, 17, 24 and 34. A second attack with 19 findings is repaired too, except two that wait for the owner (2026-12-27). It changed decisions 3, 11, 12, 17, 24 and 34, and added decision 40. A third and a fourth attack are repaired too (2026-12-27). The fourth had 9 findings, and it changed decisions 11, 12, 17, 34 and 41. The repair of the sixth attack made the rule for the focus and for a menu smaller (2026-12-27). It changed decisions 11 and 17. The repair of the seventh attack changed decisions 17, 25 and 34 (2026-12-28). Phase F is built (2026-12-29). Phase G is built in part. Next: Phase H.
 
 | Phase | What | Repos | Lines | Waits for | Status |
 |---|---|---|---|---|---|
@@ -15,7 +15,7 @@ Done: the audit, with trials in copies of core and the client, a second agent th
 | C | Scan only the added elements | client | 0 | nothing | ☑ |
 | D | Our own comparison of the page, with the pairing | client | 0 | M4a, C | ☐ |
 | E | Render skips equal rows, and the row path goes | client, core | 0 | B, D | ☐ |
-| F | The checks of Render and Patch, and their rules | core, client | 5 | E | ☐ |
+| F | The checks of Render and Patch, and their rules | core, client | 5 | E | ☑ |
 | G | `updateDOM` becomes four stages | client | 0 | F | ☐ |
 | H | All suites, the speed, the docs | all | 0 | G | ☐ |
 
@@ -431,7 +431,7 @@ Each phase starts with its audit, and changes this plan before the code.
 - [ ] A random test with 300 seeds, page scripts, guards and a focused field in a row: no incorrect page after any step. Without scripts and guards, no element is lost if rows are one element. With them, fewer are lost than with the client of M4a. The trial lost 340 of 126,719 with scripts and 137 of 139,871 with guards.
 - [x] Two lists with `data-key` and the same values: a list of links appears before a list of cards with inputs, and the text stays. This closes the known gap of M4a. Test: `does not give a list of links the cards of another list with the same keys`.
 - [ ] handcar's editor test in the client: `detail.to` has all rows, and no false conflict comes.
-- [ ] `TestLargeList` with 1,000 and 10,000 rows, in turns with the client of M4a: no operation is more than 5% slower.
+- [ ] `TestLargeList` with 1,000 and 10,000 rows, in turns with the client of M4a: no operation is more than 5% slower. Run on 2026-12-29: two operations are slower. A sort with a focused field in a row takes 96 ms and not 27 ms with 1,000 rows, and 4.0 s and not 0.6 s with 10,000 rows. A sort after a drag takes 20 ms and not 15 ms, and 470 ms and not 316 ms.
 - [x] A new row in a list with `data-key` does not get the text that the user typed in a removed row. Test: `gives a new row with data-key a new element, and not the one of a row that went`.
 - [x] `git grep morphdom` in the client finds nothing in the source, `package.json`, `README.md` and `scripts/`.
 - [x] The browser tests of lvt and docs pass, also with M5a (2026-12-26).
@@ -470,7 +470,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - [x] 360 pages with rows without an end tag are correct. Test: `rows without an end tag`.
 - [x] A list with keys in `id` keeps its elements after two updates that change other rows. Test: `a list with its keys in id keeps its elements after two updates that change other rows`.
 - [x] The random test of Phase D passes, and it compares the full page after each step. Tests: `random pages`, and 18,556 pages in Chrome with `moveBefore` and 19,066 without it. `TestFuzzUpdateParity` compared 375,260 updates, and passed 15 times in a row. With the rule of Phase B in the same client: 62,870 pages in Chrome, 375,077 updates, and 15 times in a row.
-- [ ] `TestLargeList` with 1,000 and 10,000 rows, median of 10, in turns with the client before Phase D. No operation is more than 5% slower, also with a focused field in a row and after a drag.
+- [ ] `TestLargeList` with 1,000 and 10,000 rows, median of 10, in turns with the client before Phase D. No operation is more than 5% slower, also with a focused field in a row and after a drag. Run on 2026-12-29: the sort with a focused field is slower, 96 ms and not 28 ms, and 4.0 s and not 0.65 s. All others are not slower. The update reads the layout of the page to keep the scroll position. Until the next frame, the same sort takes 144 ms and not 127 ms with 1,000 rows, and 1.6 s and not 2.7 s with 10,000 rows.
   - Measured again with the rule of Phase B in the same client. All operations but one meet this. Most take 0.2 to 0.8 of the time. A sort of 10,000 rows takes 0.23 s and not 0.30 s. A change beside them takes 16 ms and not 89 ms, median of 31. After a drag, it takes 148 ms and not 223 ms.
   - The exception is a change of one row after a script moved another one. It takes 6.7 ms and not 4.8 ms with 1,000 rows. With 10,000 rows it takes 145 ms and not 108 ms, median of 21. The client before Phase D is quicker because it leaves the moved row at the wrong place.
   - The rule of Phase B adds 2 to 4 ms with 10,000 rows, if the user changed no field. This is from three operations that were measured again: a change beside the rows, a removal, and one row after a drag.
@@ -510,26 +510,28 @@ The trial was slower than the client before Phase D in the operations of this ta
 
 **Acceptance**
 
-- [ ] `/simplify` on the diff.
-- [ ] A test flag breaks Render, and only the check of Render and the checks after it fail. The same for Patch.
-- [ ] The value, the rules and the check of Render, and the rules `h` and the check of Patch, are green. `TestRoadmapTable` passes.
-- [ ] The view of a list with skipped rows shows all rows.
-- [ ] With 10,000 rows, a record stays under the limit of one answer.
+- [x] `/simplify` on the diff. One pass by the author, without review agents.
+- [x] A test flag breaks Render, and only the check of Render and the checks after it fail. The same for Patch. `TestRenderFaultInTheBrowser` builds a client with a fault in `fullHTML`. `TestFaultInTheBrowser` changes what the browser writes.
+- [x] The value, the rules and the check of Render, and the rules `h` and the check of Patch, are green. `TestRoadmapTable` passes.
+- [x] The view of a list with skipped rows shows all rows. The test of the client is `the HTML from Render with all rows`.
+- [x] With 10,000 rows, a record stays under the limit of one answer. `TestLargeRecord` sends 1 MB.
+
+The record has the HTML of the whole tree, and not the HTML that Patch read. So a fault only in the writer of left out rows shows as a fault of Patch.
 
 ### Phase G: four stages
 
 **Acceptance**
 
 - [ ] `/simplify` on the diff.
-- [ ] `updateDOM` calls Merge, Render and Patch, and has no other work on the page. Its commit only moves code, and the suites pass with no changed test.
-- [ ] `stages.json` names the file and the function of each rule.
+- [ ] `updateDOM` calls Merge, Render and Patch, and has no other work on the page. Its commit only moves code, and the suites pass with no changed test. The three calls are there, one after the other, and the tests did not change. Two other works on the page stay: the short way for a message that changes only texts, and the work after an update for redacted fields and uploads.
+- [x] `stages.json` names the file and the function of each rule. The test `the code of each rule of the client is there` passes.
 
 ### Phase H: end
 
 **Acceptance**
 
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests.
-- [ ] The benchmarks of core against M4a, in turns.
+- [x] The benchmarks of core against M4a, in turns. Run on 2026-12-29: 102 benchmarks of the root package, five rounds, without those that need Redis. The geometric mean is 0.99 of M4a, and the slowest one is 1.09.
 - [ ] The docs table "What survives an update" is the table of this plan in other words, and a test in Chrome has each row.
 - [ ] Large Table in the docs shows 10,000 rows, and its browser test passes.
 - [ ] A new reader of the docs finds how to keep or replace the text of the user.
@@ -566,7 +568,7 @@ The trial was slower than the client before Phase D in the operations of this ta
 - If a `blur` handler takes a list out of the page during an update, the list can be wrong until the next update.
 - A custom element in a row that does not change does not run at an update. An element that draws the time from its attribute then shows the old time until its row changes. The released client runs all elements of the page at each update that changes more than rows.
 - A class of custom elements draws nothing in its first tree, for example because its attribute is empty. Later, an element writes only its own attributes or texts from the number of its rows, for example `aria-label="3 items"`. If the rows stay, the next update writes this for no rows. `lvt-ignore-attrs` helps for attributes.
-- A custom element reads the rows of a list beside it, outside the rows, for example to count them. Such an element can show the wrong number after an update. If only rows change, it does not run again. If it runs for its own new attribute, the client can leave out the rows that it reads. A trial drew these rows before the element ran. One changed row beside such an element then took 14 ms and not 3 ms with 1,000 rows. The released client shows the first row of an empty list right. It is also right if only the attribute changes. `lvt-ignore-attrs` helps if the element writes only attributes.
+- A custom element reads the rows of a list beside it, outside the rows, for example to count them. Such an element can show the wrong number after an update. If only rows change, it does not run again. If it runs for its own new attribute, the client can leave out the rows that it reads. A trial drew these rows before the element ran. One changed row beside such an element then took 14 ms and not 3 ms with 1,000 rows. The released client shows the first row of an empty list right. It is also right if only the attribute changes. A second trial drew the rows only while the code of an element runs (2026-12-29). The same update took 10.5 ms, so the trial is not taken. `lvt-ignore-attrs` helps if the element writes only attributes.
 - A custom element draws itself from its text, for example `*bold*`, and its class drew nothing before. If the update before wrote only its text, the client writes the next one directly. The page then shows `*bold*` until something else changes. The released client draws it. To close this, a small update of a text in a custom element takes 0.37 ms and not 0.10 ms. It takes 0.20 ms with the released client.
 - A script that changes an attribute on the page during an update is not noted. The change stays until the server changes this element, or until a script changes it again.
 - Raw HTML with several formatting elements or a `<select>` that are not closed can give an element a different parent than a new page has. In a random test of broken HTML, 2 of 64,000 updates did this. The text was right.

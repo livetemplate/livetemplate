@@ -439,3 +439,55 @@ func TestPostedToOwnPage_ContextOfTheWork(t *testing.T) {
 		t.Errorf("the work sees the value %v, want the one of the WebSocket", got)
 	}
 }
+
+// tenantController loads its rows for the tenant that a middleware put into the request.
+type tenantController struct {
+	tenants chan any
+	saving  chan struct{}
+	release chan struct{}
+}
+
+type tenantState struct{ Rows []string }
+
+func (c tenantController) Mount(s tenantState, ctx *Context) (tenantState, error) {
+	c.tenants <- ctx.Value(tenantKey{})
+	tenant, _ := ctx.Value(tenantKey{}).(string)
+	s.Rows = []string{"row of " + tenant}
+	return s, nil
+}
+
+func (c tenantController) Save(s tenantState, _ *Context) (tenantState, error) {
+	c.saving <- struct{}{}
+	<-c.release
+	s.Rows = []string{"saved"}
+	return s, nil
+}
+
+// The Mount that a new WebSocket runs for a form that ended late has the values of its request.
+func TestPostedForm_ContextOfTheMountAfterABreak(t *testing.T) {
+	t.Chdir(t.TempDir())
+	c := tenantController{make(chan any, 20), make(chan struct{}), make(chan struct{})}
+	srv, _, h := setupTopicServerH(t, c, AsState(&tenantState{}), `<p>{{range .Rows}}{{.}}{{end}}</p>`,
+		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
+	useOwnProcess(t, h.(*liveHandler))
+	core := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, "acme")))
+	})
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	done := p.startForm(t, "save")
+	receive(t, "the form", c.saving)
+	conn := h.(*liveHandler).registry.GetByGroup("g1")[0]
+	_ = ws.ws.Close()
+	receive(t, "the end of the connection", conn.Left())
+	p.connect(t, "/")
+	for len(c.tenants) > 0 {
+		<-c.tenants
+	}
+	close(c.release)
+	receive(t, "the answer", done)
+	if got := receive(t, "the second Mount", c.tenants); got != "acme" {
+		t.Errorf("Mount sees the value %v, want the one of the WebSocket", got)
+	}
+}

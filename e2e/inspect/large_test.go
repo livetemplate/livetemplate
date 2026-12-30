@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
+	"github.com/livetemplate/livetemplate/inspect"
 )
 
 var measure = flag.String("measure", "", "client bundles to compare in TestLargeList, with commas between them")
@@ -145,6 +146,53 @@ func TestLargeList(t *testing.T) {
 			}
 		}
 	}
+}
+
+type rowsState struct {
+	Rows []int
+	Word string
+}
+
+type rowsCtrl struct{}
+
+func (rowsCtrl) Next(s rowsState, _ *lt.Context) (rowsState, error) {
+	s.Word = "second"
+	return s, nil
+}
+
+// TestLargeRecord: with 10,000 rows, the answer of the browser stays under the limit
+// of one answer, so the record has the HTML from Render and the checks of the browser.
+func TestLargeRecord(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>R</title></head><body><p>{{.Word}}</p><ul>{{range .Rows}}<li data-key="{{.}}">row {{.}}</li>{{end}}</ul><button name="next">Next</button><script src="/client.js"></script></body></html>`
+	rows := make([]int, 10_000)
+	for i := range rows {
+		rows[i] = i
+	}
+	rec := inspect.NewRecorder(inspect.Info{}, nil)
+	ctx, _ := startTab(t, func() string { return "the server has no log" })
+	if err := chromedp.Run(ctx, chromedp.Navigate(serveApp(t, clientBundle(t), page, rowsCtrl{}, &rowsState{Rows: rows, Word: "first"}, lt.WithInspect(rec))), chromedp.WaitVisible("button")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ctx, "the client", `!!window.liveTemplateClient&&liveTemplateClient.isReady()&&liveTemplateClient.messageCount>0`)
+	if err := chromedp.Run(ctx, chromedp.Click("button")); err != nil {
+		t.Fatal(err)
+	}
+	r := recordsOf(t, rec, 2)[1]
+	size := 0
+	for id, stage := range r.Stages {
+		if d := stage.Data.Value; d != nil && (id == "merge" || id == "render") {
+			size += len(*d)
+		}
+	}
+	if size == 0 || size > inspect.MaxAnswer {
+		t.Errorf("merge and render have %d bytes, and one answer has at most %d", size, inspect.MaxAnswer)
+	}
+	for _, id := range []string{"merge", "render", "patch"} {
+		if c := r.Stages[id].Check.Value; c == nil || !c.OK {
+			t.Errorf("the check of %s is %+v", id, c)
+		}
+	}
+	t.Logf("10,000 rows: verdict %s, %d bytes in merge and render", verdict(r), size)
 }
 
 // TestNewElementsInChrome: the client parses new HTML in a document that is not shown.

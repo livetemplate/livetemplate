@@ -10,6 +10,9 @@ import (
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
+	"runtime/pprof"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -43,8 +46,9 @@ const hijackerHint = "the http.ResponseWriter does not implement http.Hijacker, 
 	"succeeded regardless of the error above: middleware in front of this handler is wrapping the writer without " +
 	"forwarding Hijack — either forward it, or leave the writer unwrapped when livetemplate.WSIsUpgrade(r) is true"
 
-// socket is one WebSocket of one page: open sets it up, read takes messages
-// from the browser, loop runs them, and close ends it.
+// socket is one WebSocket of one page: open sets it up, read takes messages from the
+// browser, loop runs them, and close ends it. The handler of net/http does open and read.
+// Workers do the rest, so a page that waits needs no other goroutine.
 type socket struct {
 	h               *liveHandler
 	r               *http.Request // the upgrade request
@@ -63,6 +67,9 @@ type socket struct {
 	limit          *messageLimit      // nil without a limit
 	messages       chan wsReadMessage // from read to loop
 	isLeaving      atomic.Bool        // the browser closed the WebSocket, see tabLeft
+	over           chan struct{}      // closed when loop takes no more messages
+	ended          sync.WaitGroup     // done after close
+	started        bool               // only for turn
 
 	// Only the reader uses these.
 	pinged bool
@@ -73,21 +80,65 @@ type socket struct {
 	undo []func() // what close must do, in the sequence of open
 }
 
+// handleWebSocket returns after the end of the connection. So the values of the request and
+// what middleware and a router do around the handler are right for each action.
 func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request, token pageToken) {
 	if !h.enter() {
 		http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
 		return
 	}
-	defer h.shutdownWg.Done()
 
 	s := &socket{h: h, r: r, token: token}
-	defer s.close()
-	_ = calledInRequest("connection", func() error {
-		if s.open(w) {
-			s.loop()
+	reads := false
+	defer func() {
+		if !reads {
+			s.end()
 		}
+	}()
+	_ = calledInRequest("connection", func() error {
+		reads = s.open(w)
 		return nil
 	})
+	if reads {
+		s.ended.Add(1)
+		defer s.ended.Wait()
+		s.connection.FirstTurn()
+		s.read()
+	}
+}
+
+// turn does the work of an open connection until it has no more messages. Only one worker
+// at a time calls it.
+func (s *socket) turn() {
+	// Middleware can give the goroutine of a request labels for the profiler. The next turn
+	// of this worker is maybe for a different user.
+	pprof.SetGoroutineLabels(s.r.Context())
+	defer pprof.SetGoroutineLabels(context.Background())
+	over := true
+	defer func() { // also if a method ends its goroutine
+		if over {
+			defer s.ended.Done()
+			_ = called("connection", func() error { s.end(); return nil }) // net/http does not catch a panic here
+		}
+	}()
+	_ = called("connection", func() error {
+		if !s.started {
+			s.started = true
+			if !s.start() {
+				return nil
+			}
+		}
+		over = !s.loop()
+		return nil
+	})
+	if !over {
+		s.connection.WriteOwed()
+	}
+}
+
+func (s *socket) end() {
+	defer s.h.shutdownWg.Done()
+	s.close()
 }
 
 // enter counts one more WebSocket for Shutdown to wait for. It returns false after
@@ -102,8 +153,8 @@ func (h *liveHandler) enter() bool {
 	return true
 }
 
-// open makes the connection and sends the first tree. If it returns false, the
-// socket cannot be used, and close still has to run.
+// open makes the connection. If it returns false, the socket cannot be used, and close
+// still has to run.
 func (s *socket) open(w http.ResponseWriter) bool {
 	if !s.accept(w) || !s.upgrade(w) || !s.acquireSlot() {
 		return false
@@ -122,13 +173,11 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		_ = s.connection.Send(WSCloseMessage, shutdownMessage())
 		return false
 	}
-	// The reader starts here, so that the browser also gets a pong while Mount runs.
 	s.limit = s.h.newMessageLimit()
 	s.messages = make(chan wsReadMessage, 1)
 	s.ponged = time.Now()
-	go s.read()
-	s.atClose(func() { go s.drain() })
-	s.subscribe()
+	s.over = make(chan struct{})
+	s.atClose(func() { close(s.over) })
 
 	// Create connection state (messages are per-connection, not shared)
 	s.connSt = &connState{
@@ -141,11 +190,21 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		known:       known,
 		values:      s.connection.Values,
 		reads:       pageReads{conn: s.connection},
+		opened:      &openRequest{r: s.r},
 	}
+	s.connSt.life.Store(s.h.life(s.groupID))
 	s.atClose(s.connSt.reads.close)
+	// The copy for ConnectRequest must exist before the handler returns.
+	s.atClose(func() { s.connSt.opened.get() })
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
+	return true
+}
 
+// start runs Mount and sends the first tree. The reader runs beside it, so the browser
+// gets a pong while Mount runs. If it returns false, the connection must end.
+func (s *socket) start() bool {
+	s.subscribe()
 	lifecycleCtx, ok := s.mount()
 	if !ok {
 		return false
@@ -162,6 +221,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// and all of this connection's streams end with its event loop.
 	lifecycleCtx.shared.ended.Store(true)
 	s.live.startMountWork()
+	s.page.mount.first = true // see settle
 	for _, work := range ofConnect {
 		spawnAsyncWork(s.connSt.asyncContext(), s.connection, work, 0)
 	}
@@ -175,7 +235,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 // atClose makes close call f. The last f runs first.
 func (s *socket) atClose(f func()) { s.undo = append(s.undo, f) }
 
-// close undoes the steps of open that ran. Each step is a defer, so a panic in
+// close undoes the steps of open and start that ran. Each step is a defer, so a panic in
 // one of them does not stop the others.
 func (s *socket) close() {
 	if s.connection != nil {
@@ -338,10 +398,6 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 	s.h.limitMessages(s.conn, s.uploadRegistry)
 
 	// Create Connection and register in registry
-	// A deep copy, so a ConnectRequest that an app keeps after the
-	// connection closes shares nothing with the server's request.
-	upgrade := s.r.Clone(context.Background())
-	upgrade.Body = http.NoBody
 	connection := &session.Connection{
 		Conn:    s.conn,
 		GroupID: s.groupID,
@@ -349,12 +405,14 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 		Page:    s.page,
 		State:   typedState, // typed state for peer-fan-out
 		Uploads: s.uploadRegistry,
-		Request: upgrade,
+		Path:    s.r.URL.Path,
+		Cookies: slices.Clone(s.r.Header["Cookie"]),
 		Values:  context.WithoutCancel(s.r.Context()),
 
 		PageName: pageName,
 		PageID:   s.token.id,
 		Serial:   lastConnection.Add(1),
+		Turn:     s.turn,
 	}
 
 	s.h.registry.Register(connection, s.h.config.wsBufferSize)
@@ -430,17 +488,17 @@ func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id st
 // streams to start and the work of OnConnect.
 func (s *socket) mount() (*Context, bool) {
 	ctx := s.r.Context()
-	// This context ends when the handler returns, after the loop (#303). So work that
+	// This context ends when the handler returns, after close (#303). So work that
 	// Mount starts in a goroutine ends with the connection. Mount itself does not see
 	// that the browser is gone, because net/http no longer reads the connection.
 	wsQueryData := send.QueryParamsToData(s.r)
 	s.connSt.mountData = wsQueryData
-	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connection.Request)
+	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connSt.opened)
 	lifecycleCtx = lifecycleCtx.WithUserID(s.userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
 	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID))
+	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
 	end := lifecycleCtx.shared.canEnd(s.h, endsInMount)
 	defer end.take(true)
@@ -454,6 +512,7 @@ func (s *socket) mount() (*Context, bool) {
 		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
 	s.h.startOver(s.connSt, before, end.take(false))
+	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
 		// (close unregisters the connection, which closes the WS).
@@ -491,6 +550,7 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx.shared.page.mounts.Store(false) // a refresh runs only Mount
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
 	s.live.startOver(before, end.take(false))
+	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
 		// The page goes on without OnConnect, and with nothing that it asked for.
@@ -594,6 +654,7 @@ func (l *messageLimit) allow() bool {
 // read answers the pings of the browser and gives each other message to the loop,
 // until the connection ends. It never waits for the browser to take a message.
 func (s *socket) read() {
+	defer s.connection.Wake()
 	defer close(s.messages)
 	var held time.Duration
 	for {
@@ -606,8 +667,7 @@ func (s *socket) read() {
 			s.connection.Leave() // the loop can be busy, and only this goroutine knows it
 		}
 		m := wsReadMessage{data: data, err: err, at: time.Now(), held: held}
-		s.pass(m)
-		if err != nil {
+		if !s.pass(m) || err != nil {
 			return
 		}
 		held = time.Since(m.at)
@@ -634,7 +694,7 @@ func (s *socket) ping(data []byte) bool {
 		warnOfWire(msg.Data["wire"])
 	}
 	hidden, _ := msg.Data["hidden"].(bool)
-	if s.hidden.Swap(hidden) && !hidden { // the page shows now, so it must not wait any more
+	if s.hidden.Swap(hidden) != hidden { // the pause changes, so due decides again
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core
@@ -652,11 +712,13 @@ func (s *socket) pong() {
 
 // pass gives a message to the loop. While it waits for room, it cannot read a ping,
 // so it sends a pong one second after the last one. It counts from the last pong and
-// not from the start of the wait, because many short waits can follow each other.
-func (s *socket) pass(m wsReadMessage) {
+// not from the start of the wait, because many short waits can follow each other. It
+// returns false if the loop takes no more messages.
+func (s *socket) pass(m wsReadMessage) bool {
 	select {
 	case s.messages <- m:
-		return
+		s.connection.Wake()
+		return true
 	default:
 	}
 	for {
@@ -666,46 +728,41 @@ func (s *socket) pass(m wsReadMessage) {
 		}
 		select {
 		case s.messages <- m:
-			return
+			s.connection.Wake()
+			return true
+		case <-s.over:
+			return false
 		case <-next:
 			s.pong()
 		}
 	}
 }
 
-// drain lets the reader end if the loop takes no more messages.
-func (s *socket) drain() {
-	for range s.messages {
-	}
-}
-
 // loop runs the messages of the browser and the actions of the server, one at a
-// time, until the connection ends. Only this goroutine changes the state, so it
-// needs no lock.
+// time, until there are no more. It returns false if the connection must end. Only the
+// worker in it changes the state, so it needs no lock.
 //
 // While it runs one, one message of the browser waits in s.messages and one in the
 // reader, and the network holds the rest. A longer queue makes nothing faster, and
 // it lets a browser fill the memory of the server.
-func (s *socket) loop() {
-	var reserve stackReserve
-	reserve.touch()
-
+func (s *socket) loop() bool {
 	for {
 		select {
 		case m, ok := <-s.messages:
 			if !ok {
-				return
+				return false
 			}
+			s.connection.WriteNow()
 			if m.err != nil {
 				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded) {
 					slog.Warn("WebSocket error",
 						slog.String("component", "live_handler"),
 						slog.Any("error", m.err))
 				}
-				return
+				return false
 			}
 			if s.connection.ClosedByApp.Load() {
-				return
+				return false
 			}
 			if s.limit != nil {
 				s.limit.came(m)
@@ -715,17 +772,23 @@ func (s *socket) loop() {
 				s.refuse(m.data, errPanicked.Error())
 			}
 			if !goOn {
-				return
+				return false
 			}
 
 		case req := <-s.connection.DispatchChan:
+			s.connection.WriteNow()
 			if p, ok := req.Posted.(*postedAction); ok {
 				if !s.posted(p) {
-					return
+					return false
 				}
 				continue
 			}
 			s.survives(func() { s.fromServer(req) })
+
+		default:
+			if s.connection.EndTurn() {
+				return true
+			}
 		}
 	}
 }
@@ -750,14 +813,6 @@ func (s *socket) refuse(data []byte, reason string) {
 	action, n := send.ReadActionHead(data)
 	_ = writeRefusal(s.connection, action, "_general", reason, n, nil)
 }
-
-// stackReserve keeps the stack of a waiting loop at 8 KB. The garbage collector
-// halves a stack that uses less than a quarter of its space, and the next update
-// then has to grow it again. With 1,000 viewers, updates took 25% more time.
-type stackReserve [3 << 10]byte
-
-//go:noinline
-func (r *stackReserve) touch() { r[0] = 1 }
 
 // message runs one message of the browser. It returns false when the connection must
 // end.

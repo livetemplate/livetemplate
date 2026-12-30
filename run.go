@@ -100,7 +100,7 @@ type livePage struct {
 	uploads uploadRegistry
 	userID  string
 	path    string
-	opened  *http.Request // for Context.ConnectRequest
+	opened  *openRequest // for Context.ConnectRequest
 
 	request *http.Request       // for the check of a topic; over HTTP also for Redirect and the cookies
 	browser context.Context     // over HTTP, it ends when nobody waits for the answer
@@ -117,7 +117,7 @@ func (h *liveHandler) livePage(connSt *connState, uploads uploadRegistry, conn *
 	page, _ := conn.Page.(*Page)
 	return livePage{
 		connState: connSt, h: h, page: page, conn: conn, out: conn, uploads: uploads,
-		userID: conn.UserID, path: connectPath(conn), opened: conn.Request, request: upgrade,
+		userID: conn.UserID, path: conn.Path, opened: connSt.opened, request: upgrade,
 	}
 }
 
@@ -393,7 +393,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if t.msg.Reads {
 		t.reads = c.data.noteReads()
 	}
-	own := p.session(t)
+	own := p.session(t).of(p.connState)
 	c.session = own
 	where := endsInAction
 	if does.mounts {
@@ -506,6 +506,7 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	does := t.rules()
+	p.dropLate(ctx)
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {
@@ -564,6 +565,9 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 // browser shows "Loading" before the result.
 func (p *livePage) start(t *turn, res *outcome) {
 	t.endValues()
+	if len(res.async)+len(res.streams) > 0 {
+		p.conn.WriteNow()
+	}
 	for _, work := range res.async {
 		p.page.working++
 		spawnAsyncWork(p.asyncContext(), p.conn, work, t.msg.N)
@@ -581,29 +585,39 @@ func (p *livePage) start(t *turn, res *outcome) {
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
 	defer p.h.closeTabs(t, p.groupID, p.conn)
-	does := t.rules()
-	if !does.reply {
+	if !t.rules().reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
-	// The count of the work that runs or waits. The turn can end this work.
-	owed := max(p.page.mount.runs, p.page.mount.depth)
-	res := p.run(t)
-	p.afterRefresh(t, &res, owed)
+	res := p.settle(t)
 	return p.show(t, &res)
 }
 
-// afterRefresh is for a Mount that a Changed started, for its work, and for a Mount that
-// replaces this work. If it says that the page is gone, the browser loads the page again.
-func (p *livePage) afterRefresh(t *turn, res *outcome, owed int32) {
-	ofRefresh := (t.ofMount || t.full) && owed != 0 || t.full && p.reads.mark != 0
+// settle runs a turn of a WebSocket, and then does what follows from its Mount, or from the
+// work of Mount: a new try after an error, or a new load of the page. The work of the Mount
+// of the connection never loads the page again, as that Mount does not: the new page could
+// get the same error, without end.
+func (p *livePage) settle(t *turn) outcome {
+	// The count of the work that runs or waits. The turn can end this work.
+	owed := max(p.page.mount.runs, p.page.mount.depth)
+	first := t.cause == causeAsync && p.page.mount.first
+	res := p.run(t)
+	ofWork := t.ofMount || t.full
+	gone := isGone(res.err)
 	switch {
-	case (t.signal || ofRefresh) && isGone(res.err):
+	case gone && ofWork && first:
+		p.reads.part = true
+	case gone && (ofWork || t.rules().mounts):
 		closeByServer(p.conn, WSCloseSessionEnded, pageGone)
-	case ofRefresh && res.err != nil:
-		p.reads.failed(max(owed, p.reads.mark))
-	case (t.ofMount || t.full) && res.err == nil && p.page.mount.left == 0:
-		p.reads.fails = 0
+		res.silent = true
+	case ofWork && res.err != nil:
+		p.reads.part = true
+		if p.reads.waits() {
+			p.reads.failed(max(owed, p.reads.mark, 1))
+		}
+	case ofWork && p.page.mount.left == 0 && len(p.page.mount.next) == 0 && !p.reads.part:
+		p.reads.done()
 	}
+	return res
 }
 
 const pageGone = "load the page again"
@@ -630,7 +644,12 @@ func (p *livePage) show(t *turn, res *outcome) bool {
 
 // send makes the update of a turn and gives it to the connection.
 func (p *livePage) send(t *turn, res *outcome) error {
-	defer t.tr.finish()
+	defer func() {
+		if t.tr != nil { // the checks of the record come after the write
+			p.conn.WriteNow()
+		}
+		t.tr.finish()
+	}()
 	t.tr.on(p.conn.Serial)
 	msg, cause, err := p.message(t, res)
 	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)

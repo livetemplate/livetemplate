@@ -147,7 +147,7 @@ An error from `Mount` on a page load answers 500, and the page does not render. 
 return state, fmt.Errorf("record %q: %w", id, livetemplate.ErrNotFound)
 ```
 
-Over the WebSocket, `ErrNotFound` is a Mount error like any other.
+After a link, a `Remount`, a tab sync or a `Changed`, `ErrNotFound` from `Mount` loads the page again. The browser then shows the 404. A refused topic does the same, see [Run Mount again when data changes](controller-pattern.md#run-mount-again-when-data-changes).
 
 ### Error Types
 
