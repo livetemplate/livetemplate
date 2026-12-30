@@ -266,7 +266,7 @@ func (s *socket) takeEnded() {
 		t.ctx = s.r.Context() // see fromServer
 	}
 	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
-	defer s.h.closeTabs(t, s.groupID, s.connection)
+	defer s.h.closeTabs(&t.end, s.groupID, s.connection)
 	res := s.live.settle(t)
 	if s.connection.ClosedByApp.Load() {
 		return

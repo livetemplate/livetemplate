@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -191,6 +191,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		values:      s.connection.Values,
 		reads:       pageReads{conn: s.connection},
 		opened:      &openRequest{r: s.r},
+		ended:       s.token.hasEnded,
 	}
 	s.connSt.life.Store(s.h.life(s.groupID))
 	s.atClose(s.connSt.reads.close)
@@ -205,7 +206,9 @@ func (s *socket) open(w http.ResponseWriter) bool {
 // gets a pong while Mount runs. If it returns false, the connection must end.
 func (s *socket) start() bool {
 	s.subscribe()
-	lifecycleCtx, ok := s.mount()
+	var end *sessionEnd
+	defer s.h.closeTabs(&end, s.groupID, s.connection)
+	lifecycleCtx, ok := s.mount(&end)
 	if !ok {
 		return false
 	}
@@ -414,6 +417,7 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 		Serial:   lastConnection.Add(1),
 		Turn:     s.turn,
 	}
+	connection.EndedSession.Store(s.token.hasEnded || s.token.name == "")
 
 	s.h.registry.Register(connection, s.h.config.wsBufferSize)
 	s.connection = connection
@@ -485,8 +489,8 @@ func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id st
 }
 
 // mount runs Mount and OnConnect. It returns their context, which has the
-// streams to start and the work of OnConnect.
-func (s *socket) mount() (*Context, bool) {
+// streams to start and the work of OnConnect. ends gets what EndSession did in them.
+func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	ctx := s.r.Context()
 	// This context ends when the handler returns, after close (#303). So work that
 	// Mount starts in a goroutine ends with the connection. Mount itself does not see
@@ -500,7 +504,12 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
-	end := lifecycleCtx.shared.canEnd(s.h, endsInMount)
+	where := s.connSt.mountEnds()
+	if s.token.name == "" {
+		where = endsFields
+	}
+	end := lifecycleCtx.shared.canEnd(s.h, where)
+	*ends = end
 	defer end.take(true)
 
 	// Call Mount on every WebSocket connect (new session AND reconnect).
@@ -511,7 +520,7 @@ func (s *socket) mount() (*Context, bool) {
 	if err == nil && s.token.isFull {
 		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
-	s.h.startOver(s.connSt, before, end.take(false))
+	s.h.startOver(s.connSt, before, end, false)
 	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
@@ -549,7 +558,8 @@ func (s *socket) mount() (*Context, bool) {
 	before = s.connSt.state
 	lifecycleCtx.shared.page.mounts.Store(false) // a refresh runs only Mount
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
-	s.live.startOver(before, end.take(false))
+	s.live.startOver(before, end, false)
+	s.token.hasEnded = s.token.hasEnded || s.connSt.ended // the first message brings it to the page
 	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
@@ -698,7 +708,10 @@ func (s *socket) ping(data []byte) bool {
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core
-		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
+		has := s.connection.HasPosted(msg.N)
+		if data, err := jsonutil.API.Marshal(send.Pong{Pong: true, N: msg.N, Has: &has}); err == nil {
+			s.connection.SendIfRoom(WSTextMessage, data)
+		}
 		return true
 	}
 	s.pong()
@@ -754,7 +767,7 @@ func (s *socket) loop() bool {
 			}
 			s.connection.WriteNow()
 			if m.err != nil {
-				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded) {
+				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded, WSCloseServiceRestart) {
 					slog.Warn("WebSocket error",
 						slog.String("component", "live_handler"),
 						slog.Any("error", m.err))

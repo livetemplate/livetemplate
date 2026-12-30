@@ -500,20 +500,20 @@ The record of an update names the rule from 1 to 5 that applied (list `t` in `in
 - The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records. Phase E of [M5b](../plans/update-flow/details/m5b.md) gives each tab its own record.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. Only the side messages of an upload use it. An update goes through `deliver` in `mount.go`.
-- A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The replies to the start and the end of an upload have no type, so the client tells them apart by their fields (the client's `state/decode.ts :: decode`).
+- A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The reply to the start of an upload has no type, so the client knows it by its fields (the client's `state/decode.ts :: decode`).
 
 ### 8. Decode
 
 Decode parses a message from the server, hands it to the right handler, and gives Merge the decoded patch.
 
-**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?, answers?, reset?, read?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
+**Takes** the message text: a WebSocket frame (`MessageEvent<string>.data`) or an HTTP JSON body. **Returns** a `Message`: its kind (pong, error, upload, result or page), the rule that decided it, and for a page the `UpdateResponse {tree, meta?, title?, tags?, wire?, answers?, reset?, read?}` of `types.ts`, in which every `s` is an array. Each transport uses it. Then `livetemplate-client.ts :: act` acts on the result.
 
 **Where today:** `state/decode.ts :: decode`, then `livetemplate-client.ts :: act`.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
 | Message text to object | Transformer | Parses the JSON. A text that is no message is an error, and nothing changes. | `state/decode.ts :: decode` |
-| Message routing | Rule | Sorts a message into pong, error, upload reply or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
+| Message routing | Rule | Sorts a message into pong, error, upload reply, result or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
 | `expandStaticsTable` | Hydrator | Fills each `"s": <number>` with its array from the root `S` table, then deletes `S`. | `state/statics-table.ts` |
 | Decoded message | Value | The patch, the metadata (`meta`), the page title and the page tags. | `types.ts :: UpdateResponse` |
 | Bound-field scan | Detector: code that reads a template fact out of the text of statics | Finds form fields whose value is a slot, so the client can listen for changes to them. | `state/change-auto-wirer.ts :: analyzeStatics` |

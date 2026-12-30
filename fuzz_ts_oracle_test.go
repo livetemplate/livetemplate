@@ -91,6 +91,7 @@ const nestedRangeContentHashTemplate = `<div class="tree-view">
 // Go-invariant TestFuzzNestedRanges_* checks the diff is minimal/valid; this checks
 // the client APPLIES it without HTML divergence.
 func TestFuzzNestedRanges_TSOracle(t *testing.T) {
+	t.Parallel()
 	weights := mutations.NestedRangeWeights
 
 	rapid.Check(t, func(rt *rapid.T) {
@@ -108,6 +109,7 @@ func TestFuzzNestedRanges_TSOracle(t *testing.T) {
 // items — the mutation shape that most exercises the new per-item ["u"] path
 // (rather than structural add/remove/reorder) — validated through the client.
 func TestFuzzNestedRanges_UpdateHeavy_TSOracle(t *testing.T) {
+	t.Parallel()
 	weights := mutations.MutationWeights{
 		UpdateItem:         0.40, // heavy content edits (kept-item ["u"] path)
 		UpdateCategory:     0.20,
@@ -134,6 +136,7 @@ func TestFuzzNestedRanges_UpdateHeavy_TSOracle(t *testing.T) {
 // Confirms that the client applies it correctly, which the id=-keyed nested fuzz
 // above does not cover.
 func TestFuzzNestedRangesContentHash_TSOracle(t *testing.T) {
+	t.Parallel()
 	weights := mutations.NestedRangeWeights
 
 	rapid.Check(t, func(rt *rapid.T) {
@@ -179,6 +182,7 @@ func normalizeHTMLForTest(html string) string {
 // Phase 6 fix: The diff algorithm now correctly includes statics when conditional
 // branches change within range items.
 func TestFuzzAsyncLoading_TSOracle(t *testing.T) {
+	t.Parallel()
 
 	rapid.Check(t, func(rt *rapid.T) {
 		seed := rapid.Int64().Draw(rt, "seed")
@@ -193,6 +197,7 @@ func TestFuzzAsyncLoading_TSOracle(t *testing.T) {
 
 // TestFuzzAsyncItemStates_TSOracle tests per-item async states using TypeScript oracle.
 func TestFuzzAsyncItemStates_TSOracle(t *testing.T) {
+	t.Parallel()
 
 	weights := mutations.MutationWeights{
 		StartItemLoad:  0.20,
@@ -218,6 +223,7 @@ func TestFuzzAsyncItemStates_TSOracle(t *testing.T) {
 
 // TestFuzzAsyncOptimistic_TSOracle tests optimistic updates using TypeScript oracle.
 func TestFuzzAsyncOptimistic_TSOracle(t *testing.T) {
+	t.Parallel()
 
 	weights := mutations.MutationWeights{
 		OptimisticUpdate: 0.25,
@@ -275,6 +281,7 @@ func TestCloseAllModalBug_TSOracle(t *testing.T) {
 // content-based keys simultaneously is now handled by detecting complex insertion
 // patterns upfront and falling back to full tree replacement.
 func TestFuzzModalUpdateWhileOpen_TSOracle(t *testing.T) {
+	t.Parallel()
 
 	weights := mutations.MutationWeights{
 		UpdateModal: 0.40,

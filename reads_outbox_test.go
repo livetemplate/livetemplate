@@ -39,6 +39,7 @@ func changeOf(set string) rowChange { return rowChange{Set: set, Depth: 1} }
 const changeA, changeB = `{"set":"a","depth":1}`, `{"set":"b","depth":1}`
 
 func TestChangesWait(t *testing.T) {
+	t.Parallel()
 	stop := make(chan struct{})
 	t.Run("in order", func(t *testing.T) {
 		w := &wire{sent: make(chan string)}
@@ -105,6 +106,7 @@ func TestChangesWait(t *testing.T) {
 
 // Shutdown returns after the changes went out.
 func TestShutdownSendsChanges(t *testing.T) {
+	t.Parallel()
 	w := &wire{sent: make(chan string)}
 	_, _, h := setupTopicServerH(t, &tasksApp{db: &tasksDB{set: t.Name()}}, AsState(&tasksState{}), tasksPage)
 	live := h.(*liveHandler)

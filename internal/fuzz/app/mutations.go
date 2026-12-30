@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
@@ -350,12 +351,12 @@ func genMutationOfType(rng *rand.Rand, state *AppState, mutType mutations.Mutati
 	}
 }
 
-var itemCounter int
+var itemCounter atomic.Int64 // parallel tests share it
 
 func genItem(rng *rand.Rand, numExisting int) Item {
-	itemCounter++
+	n := itemCounter.Add(1)
 	return Item{
-		ID:        fmt.Sprintf("item-%d", itemCounter),
+		ID:        fmt.Sprintf("item-%d", n),
 		Title:     genTitle(rng),
 		Body:      genBody(rng),
 		Complete:  rng.Float32() > 0.5,

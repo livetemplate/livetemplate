@@ -15,13 +15,13 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 
 | Trap | What a LiveView developer does | LiveTemplate | Step |
 |---|---|---|---|
-| Each viewer keeps a full copy of a long list | Uses `stream` in place of a normal list | Core keeps only keys and hashes of most lists. **The rows in the state stay in full** | M5g: first measure 100 rows for 1,000 viewers, then share them |
+| Each viewer keeps a full copy of a long list | Uses `stream` in place of a normal list | Core keeps only keys and hashes of most lists. **The rows in the state stay in full** | M5g: a trial shares them without a choice of the app. 1,000 rows need 79 KB for each viewer, and not 184 KB |
 | A list grows with each "Load more" | Uses `stream` with a limit | **The rows stay in the state** | M5g |
-| A large text stays in memory after it was shown | Uses `temporary_assigns` | **Core keeps the text to compare it** | M5b, Phase F: measure hashes for long texts |
-| An idle page needs memory | Sets `hibernate_after` | Measured in a trial: 21 KB for each viewer, and 48 KB before | M5b, Phase F |
-| Memory stays high after many updates | Sets `fullsweep_after`, or starts the garbage collector by hand | Not measured | M5b, Phase F: a page with many updates and then a quiet time |
-| A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself** | M5b, Phase F: measure the time first |
-| Work in the background holds old data | Copies single values before the work | Core gives `Async` no state. A function of the app can still hold it | M5b, Phase F: a test with long work |
+| A large text stays in memory after it was shown | Uses `temporary_assigns` | Core keeps a hash of it. The text in the state stays, once for all pages if the app shares it | Built in M5b, Phase F |
+| An idle page needs memory | Sets `hibernate_after` | Measured: 22 KB for a page with 20 rows. In v0.39.12 it was 74 KB | Built in M5b, Phase F |
+| Memory stays high after many updates | Sets `fullsweep_after`, or starts the garbage collector by hand | Measured: a page keeps 0.8 KB more after 100 updates, and 10,000 updates do not make it larger. Go frees the rest after about 2 minutes | Nothing to do |
+| A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself.** The page stays for 1 to 16 minutes, and longer behind a proxy that does not test its connections | A question for the owner, for M5d |
+| Work in the background holds old data | Copies single values before the work | Core gives `Async` no state, and a test checks it. A function of the app can still hold it | Built in M5b, Phase F |
 | The program does not know the memory limit of its container | Sets many options of the Elixir runtime | **An app from lvt gets a limit in Kubernetes, but Go does not know it** | New work in the generator, with M5h |
 
 ## Speed

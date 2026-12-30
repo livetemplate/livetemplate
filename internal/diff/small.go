@@ -4,13 +4,12 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"slices"
+
+	"github.com/livetemplate/livetemplate/internal/build"
 )
 
 // The small form of a list has hashes in place of its rows, see
 // build.RangeStreamState. No hash leaves the process.
-
-// seed is new in each process, so nobody can prepare two texts with one hash.
-var seed = maphash.MakeSeed()
 
 // small makes the small form of the rows of a list, which keepRule allows.
 func small(rd *RangeData) *RangeStreamState {
@@ -53,11 +52,18 @@ func appendTextHashes(out []uint64, node *TreeNode, skip int) []uint64 {
 	return out
 }
 
-func textHash(v interface{}) uint64 { return maphash.String(seed, v.(string)) }
+// textHash gives the hash of a text. A row that was in the server copy can have the sum in
+// place of the text, and the sum has the same hash.
+func textHash(v interface{}) uint64 {
+	if sum, ok := v.(build.TextSum); ok {
+		return sum.Hash()
+	}
+	return maphash.String(build.Seed, v.(string))
+}
 
 func rowHash(row *TreeNode) uint64 {
 	var h maphash.Hash
-	h.SetSeed(seed)
+	h.SetSeed(build.Seed)
 	writeNode(&h, row)
 	return h.Sum64()
 }
@@ -71,9 +77,12 @@ func writeNode(h *maphash.Hash, node *TreeNode) {
 		if part, ok := v.(*TreeNode); ok {
 			_ = h.WriteByte(1)
 			writeNode(h, part)
-		} else {
+		} else if text, ok := v.(string); ok && len(text) <= build.LongText {
 			_ = h.WriteByte(0)
-			writeText(h, v.(string))
+			writeText(h, text)
+		} else { // a long text, or its sum
+			_ = h.WriteByte(2)
+			writeLen(h, int(textHash(v)))
 		}
 	}
 	if node.Range == nil {

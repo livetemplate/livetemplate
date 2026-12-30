@@ -702,6 +702,7 @@ func TestStoredFields_SaveDuringALoad(t *testing.T) {
 // swapScript and redisHash.set do the same for any list of calls, also if v0.39.12 writes
 // between them. The hash has no field that nobody can find.
 func TestRedisStore_Random(t *testing.T) {
+	t.Parallel()
 	mini, _ := newRedisStore(t)
 	stores := map[string]*RedisSessionStore{"miniredis": mini}
 	if testutil.IsDockerAvailable() && !testing.Short() {
@@ -829,6 +830,7 @@ func TestRedisStore_ClusterAndRing(t *testing.T) {
 
 // Users of a real server without the right to a command that older versions did not need.
 func TestRedisStore_RefusedCommands(t *testing.T) {
+	t.Parallel()
 	testutil.SkipIfNoDocker(t)
 	admin := testutil.GetTestRedisClient(t)
 	for name, rights := range map[string][]any{
@@ -1102,6 +1104,7 @@ func (l *lateStore) Set(ctx context.Context, session, page string, data []byte, 
 
 // The errors of Redis that end by themselves stop no scripts, and no page gets lost.
 func TestRedisStore_ErrorsThatPass(t *testing.T) {
+	t.Parallel()
 	testutil.SkipIfNoDocker(t)
 	admin := testutil.GetTestRedisClient(t)
 	do := func(args ...any) {

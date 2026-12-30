@@ -183,6 +183,7 @@ func (s *fileStore) List(context.Context) (all []string, err error) {
 }
 
 func TestCheckSessionStore(t *testing.T) {
+	t.Parallel()
 	wrong := func(s *wrongStore) func(*testing.T) SessionStore {
 		return func(*testing.T) SessionStore { s.rows = map[[2]string]*wrongRow{}; return s }
 	}

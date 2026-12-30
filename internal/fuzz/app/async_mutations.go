@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var asyncItemCounter int
+var asyncItemCounter atomic.Int64 // parallel tests share it
 
 // ApplyAsyncMutation applies a mutation to the AsyncState.
 // Returns an error if the mutation cannot be applied.
@@ -292,14 +293,14 @@ func genAsyncMutationOfType(rng *rand.Rand, state *AsyncState, mutType mutations
 }
 
 func genAsyncItem(rng *rand.Rand) Item {
-	asyncItemCounter++
+	n := asyncItemCounter.Add(1)
 	return Item{
-		ID:        fmt.Sprintf("async-item-%d", asyncItemCounter),
+		ID:        fmt.Sprintf("async-item-%d", n),
 		Title:     genTitle(rng),
 		Body:      "",
 		Complete:  rng.Float32() > 0.7,
 		Priority:  PriorityValues[rng.Intn(len(PriorityValues))],
-		CreatedAt: asyncItemCounter,
+		CreatedAt: int(n),
 	}
 }
 

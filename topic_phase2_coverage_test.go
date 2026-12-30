@@ -140,6 +140,7 @@ func (c *p2UnsubController) Reload(s p2UnsubState, ctx *Context) (p2UnsubState, 
 // 3. ctx.Unsubscribe removes delivery (the connection no longer receives a
 // subsequent Publish to that topic).
 func TestTopic_Phase2_Unsubscribe(t *testing.T) {
+	t.Parallel()
 	server, wsURL, h := setupTopicServerH(t, &p2UnsubController{}, AsState(&p2UnsubState{}),
 		`<div>{{.Msg}}{{if .Dropped}} dropped{{end}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())

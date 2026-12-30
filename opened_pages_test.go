@@ -1,14 +1,18 @@
 package livetemplate
 
 import (
+	"cmp"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -76,21 +80,52 @@ func (w *openedWorld) open(t *testing.T, path string) *tab {
 	if w.released {
 		p.token = ""
 	}
-	tb := p.connect(t, path)
+	return w.connect(t, p)
+}
+
+// connect opens the WebSocket of a page.
+func (w *openedWorld) connect(t *testing.T, p *browserPage) *tab {
+	t.Helper()
+	tb := p.connect(t, p.path)
 	tb.page = p
-	w.settle()
+	tabs := p.srv.Config.Handler.(*liveHandler).registry.GetByGroup("g1")
+	tb.conn = slices.MaxFunc(tabs, func(a, b *session.Connection) int { return cmp.Compare(a.Serial, b.Serial) })
+	w.settle(t, tb)
 	return tb
 }
 
 // leave closes the WebSocket as a browser does when the user leaves the page.
-func (w *openedWorld) leave(tb *tab) {
+func (w *openedWorld) leave(t *testing.T, tb *tab) {
+	t.Helper()
 	_ = tb.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""), time.Now().Add(time.Second))
-	<-tb.closed
-	w.settle()
+	w.closed(t, tb)
 }
 
-// settle waits until the store knows the open tabs.
-func (w *openedWorld) settle() { time.Sleep(20 * time.Millisecond) }
+// closed waits until the server and the store know that the tab closed.
+func (w *openedWorld) closed(t *testing.T, tb *tab) {
+	t.Helper()
+	receive(t, "the end of the connection", tb.conn.Left())
+	w.settle(t, tb)
+}
+
+// settle waits until the store has the tabs that the server of tb sees.
+func (w *openedWorld) settle(t *testing.T, tb *tab) {
+	t.Helper()
+	h, page := tb.page.srv.Config.Handler.(*liveHandler), tb.conn.PageName
+	waitUntil(t, func() string {
+		if tb.conn.HasLeft() && slices.Contains(h.registry.GetByGroup("g1"), tb.conn) {
+			return "the server still has the connection"
+		}
+		if !h.sharesStore() {
+			return ""
+		}
+		now, _, err := h.readOpened(t.Context(), "g1")
+		if got, want := fmt.Sprint(now.Tabs[page][h.tabsName].Open), fmt.Sprint(h.localTabs("g1", page)); err != nil || got != want {
+			return fmt.Sprintf("the store has the tabs %s, want %s (%v)", got, want, err)
+		}
+		return ""
+	})
+}
 
 const (
 	freshPage = "saved-10 note- tags-0 text-"
@@ -99,6 +134,7 @@ const (
 
 // The stored fields survive a reload, and not a visit to a different page.
 func TestOpenedPages(t *testing.T) {
+	t.Parallel()
 	draft := func(t *testing.T, w *openedWorld) *tab {
 		t.Helper()
 		tb := w.open(t, "/edit")
@@ -112,12 +148,12 @@ func TestOpenedPages(t *testing.T) {
 				wantPage(t, w.visit(t, "/edit").text, savedPage) // a reload
 			}
 			w.visit(t, "/list")
-			w.leave(tb)
+			w.leave(t, tb)
 			wantPage(t, w.visit(t, "/edit").text, freshPage)
 			w.visit(t, "/list")
 			tb = w.open(t, "/edit")
 			tb.do(t, "setNote", "note", "draft")
-			w.leave(tb)
+			w.leave(t, tb)
 			wantPage(t, w.visit(t, "/edit").text, savedPage) // no other page came between
 		})
 	})
@@ -139,7 +175,7 @@ func TestOpenedPages(t *testing.T) {
 			tb := draft(t, w)
 			w.visit(t, "/list")
 			_ = tb.ws.Close() // without a close message
-			w.settle()
+			w.closed(t, tb)
 			wantPage(t, w.visit(t, "/edit").text, savedPage)
 		})
 	})
@@ -158,20 +194,17 @@ func TestOpenedPages(t *testing.T) {
 					}
 					if seen {
 						_ = tb.ws.Close()
-						<-tb.closed
-						w.settle()
+						w.closed(t, tb)
 					} else if client == "released" {
 						break
 					}
-					again := next.connect(t, "/edit")
-					again.page = &next
-					w.settle()
+					again := w.connect(t, &next)
 					w.visit(t, "/list")
 					wantPage(t, w.visit(t, "/edit").text, savedPage) // again is open
 					tb = again
 				}
 				w.visit(t, "/list")
-				w.leave(tb)
+				w.leave(t, tb)
 				wantPage(t, w.visit(t, "/edit").text, freshPage)
 			})
 		})
@@ -182,11 +215,9 @@ func TestOpenedPages(t *testing.T) {
 					tb := draft(t, w)
 					w.visit(t, last)
 					_ = tb.ws.Close() // the user goes from this tab to the list
-					<-tb.closed
-					w.settle()
+					w.closed(t, tb)
 					w.next += i // so each server loads the list one time
 					w.visit(t, "/list")
-					w.settle()
 					wantPage(t, w.visit(t, "/edit").text, freshPage)
 				}
 			})
@@ -219,7 +250,7 @@ func TestOpenedPages(t *testing.T) {
 	})
 	t.Run("Mount fails", func(t *testing.T) {
 		openedWorlds(t, func(t *testing.T, w *openedWorld) {
-			w.leave(draft(t, w))
+			w.leave(t, draft(t, w))
 			w.visit(t, "/list")
 			for range 2 {
 				if text := w.visit(t, "/edit?fail=1").text; text != "" {
@@ -266,7 +297,7 @@ func TestOpenedPages_Refresh(t *testing.T) {
 	if got := tabs(); len(got) != 1 {
 		t.Errorf("after the cleanup, the store has the tabs %v", got)
 	}
-	w.leave(tb)
+	w.leave(t, tb)
 	if got := tabs(); len(got) != 0 {
 		t.Errorf("after the user left, the store has the tabs %v", got)
 	}

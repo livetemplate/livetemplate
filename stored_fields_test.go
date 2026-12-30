@@ -645,6 +645,7 @@ func TestStoredFields_TwoHandlers(t *testing.T) {
 // The stores of core keep 50 pages and 1 MiB. The page that nobody changed for the longest time
 // goes first, and an open tab of it writes it again.
 func TestStoredFields_Limits(t *testing.T) {
+	t.Parallel()
 	memory := NewMemorySessionStore()
 	inRedis, _ := newRedisStore(t)
 	for name, test := range map[string]struct {

@@ -51,14 +51,34 @@ export interface UpdateResponse {
   number?: number;
 }
 
+export interface Result {
+  answers: number;
+  meta: ResponseMetadata;
+  changes?: string[];
+}
+
 export interface TopicErrorEnvelope {
   type: "error";
   code: string;
   topic: string;
 }
 
-export interface PongMessage {
+export interface PageError {
+  type: "error";
+  code: string;
+  message: string;
+  answers?: number;
+}
+
+export interface RedirectBody {
+  location: string;
+  done: boolean;
+}
+
+export interface Pong {
   pong: true;
+  n?: number;
+  has?: boolean;
 }
 
 export interface ExternalUploadMeta {
@@ -102,8 +122,11 @@ export interface CancelUploadResponse {
 
 export type ServerMessage =
   | UpdateResponse
+  | Result
   | TopicErrorEnvelope
-  | PongMessage
+  | PageError
+  | RedirectBody
+  | Pong
   | UploadStartResponse
   | UploadProgressMessage
   | CancelUploadResponse;

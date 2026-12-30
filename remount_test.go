@@ -52,6 +52,7 @@ func (c *remountController) Mount(s remountState, ctx *Context) (remountState, e
 }
 
 func TestRemount_RerunsMountForSubscribers(t *testing.T) {
+	t.Parallel()
 	store := &remountStore{values: map[string]string{"news": "v1", "sports": "v1"}}
 	ctrl := &remountController{store: store}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
@@ -147,6 +148,7 @@ func (c *flakyRemountController) Mount(s remountState, ctx *Context) (remountSta
 }
 
 func TestRemount_FailingMountKeepsState(t *testing.T) {
+	t.Parallel()
 	ctrl := &flakyRemountController{remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
@@ -243,6 +245,7 @@ func (c *badTopicController) Mount(s remountState, ctx *Context) (remountState, 
 // A navigate whose Mount fails keeps the previous query params, so the next
 // Remount still loads the page the user is on.
 func TestRemount_AfterFailedNavigateKeepsParams(t *testing.T) {
+	t.Parallel()
 	ctrl := &badTopicController{remountController{store: &remountStore{values: map[string]string{"news": "v1"}}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
@@ -359,6 +362,7 @@ func (c *closedPageController) Slow(s remountState, _ *Context) (remountState, e
 
 // A Remount that waits for the loop runs no Mount on a page that the app closed.
 func TestRefreshAfterClose(t *testing.T) {
+	t.Parallel()
 	ctrl := &closedPageController{
 		remountController: remountController{store: &remountStore{values: map[string]string{"news": "v1"}}},
 		busy:              make(chan struct{}),

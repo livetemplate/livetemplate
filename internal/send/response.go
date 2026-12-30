@@ -1,9 +1,8 @@
 package send
 
-// Wire is the number of the message format. The client has the same number
-// (state/decode.ts), and each side writes a warning when the other has another
-// one. Raise both by hand when a message changes so that an older client or an
-// older server cannot read it.
+// Wire is the number of the message format. The client gets it with testdata/wire.ts, and each
+// side writes a warning when the other has another one. Raise it by hand when a message changes
+// so that an older client or an older server cannot read it.
 const Wire = 4
 
 // Outside is what an update changes outside the live part of the page.
@@ -78,11 +77,18 @@ type UpdateResponse struct {
 // Result takes the place of an update on the WebSocket if the answer to a request brings this
 // update. The browser puts the update into this place.
 type Result struct {
-	Answers uint64            `json:"answers"` // the number of the action
-	Meta    *ResponseMetadata `json:"meta"`
+	Answers uint64           `json:"answers"` // the number of the action
+	Meta    ResponseMetadata `json:"meta"`
 	// Changes has the places in the tree that the update changes, for example "0.3". Messages
 	// for other places need not wait for it. nil says that all later messages must wait.
 	Changes *[]string `json:"changes,omitempty"`
+}
+
+// Pong answers a ping of the browser. session.PongMessage has the JSON of the usual one.
+type Pong struct {
+	Pong bool   `json:"pong"`          // always true
+	N    uint64 `json:"n,omitempty"`   // the number of the action that the ping asks for
+	Has  *bool  `json:"has,omitempty"` // only with N: core has this action
 }
 
 // ResponseMetadata contains information about the action that generated the update.

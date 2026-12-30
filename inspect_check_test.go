@@ -324,6 +324,7 @@ func TestChecksInOrder(t *testing.T) {
 
 // TestSameTreeRefusesAFlood: small parts need much more memory than their text.
 func TestSameTreeRefusesAFlood(t *testing.T) {
+	t.Parallel()
 	flood := json.RawMessage(`{"0":[` + strings.Repeat(`{"0":0},`, 100_000) + `{}]}`)
 	allocated := testing.Benchmark(func(b *testing.B) {
 		for b.Loop() {

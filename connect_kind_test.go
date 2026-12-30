@@ -166,6 +166,7 @@ func (b *kindBrowser) step(t *testing.T, step string, log *kindLog) {
 }
 
 func TestConnectKind(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, steps string
 		want        string // of an app with stored fields. Without them, each connection is "new"

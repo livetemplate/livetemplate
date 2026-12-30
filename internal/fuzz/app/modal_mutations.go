@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var modalCounter int
+var modalCounter atomic.Int64 // parallel tests share it
 
 // ApplyModalMutation applies a mutation to the ModalState.
 // Returns an error if the mutation cannot be applied.
@@ -266,9 +267,9 @@ func hasOpenModal(state *ModalState) bool {
 }
 
 func genModal(rng *rand.Rand) Modal {
-	modalCounter++
+	n := modalCounter.Add(1)
 	return Modal{
-		ID:       fmt.Sprintf("modal-%d", modalCounter),
+		ID:       fmt.Sprintf("modal-%d", n),
 		Title:    genModalTitle(rng),
 		Content:  genModalContent(rng),
 		IsOpen:   true,

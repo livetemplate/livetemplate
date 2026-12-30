@@ -26,7 +26,7 @@ The owner approved the corrected plan on 2026-12-27. Four attacks found faults, 
 | B | Goes away with decision 1 | | | |
 | C | `Async` in `Mount` | core, docs | nothing | ☐ `/simplify` and the docs repo are open |
 | D | The tool shows actions and a slow `Mount` | core | C | ☐ `/simplify` and one criterion are open |
-| E | The restart and the memory limit | core, lvt | M5d Phase C for the restart | ☐ |
+| E | The restart and the memory limit | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
 | F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
 
 M5h turns no line of the tool green. The number stays 52 of 52.
@@ -110,10 +110,10 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - alternative: show the page without the news | because: the docs of `Subscribe` tell the app to use the topic as its access control. The app can load the data before the check, and today only the status 500 hides it
     - `Subscribe` still returns the error. An app that wants the page without news handles it in `Mount`, without `IsInitialMount` (read)
     - The guard in `controller-pattern.md` goes. It is worse than the trap: it skips the check in the page load, so the page can show the data to all people (read)
-16. On a socket, a refused topic keeps the page open without the news, as today. [M5d](m5d.md) Phase C shows a note after a break, so the text of the user stays.
+16. On a socket, a refused topic keeps the page open without the news, as today. After a break, a page with the client of M5d loads again and shows 403. If it has text that is not sent, it stays with a note ([M5d](m5d.md), decisions 20 and 21).
     - An error of the check, for example from the database, is a fault with the status 500. It is not "Forbidden"
     - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
-    - alternative: the client loads the page again after a break, and the user sees 403 | because: a short fault of the database then took each open page away, with the text of its user (ran)
+    - because: a short fault of the database is an error of the check, and no refusal. So it takes no page away. In an earlier trial, such a fault took each open page away, with the text of its user (ran)
 
 **The check of rights (Phase D)**
 
@@ -124,19 +124,24 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 
 **The restart of a server (Phase E)**
 
-19. `Shutdown` closes the pages in groups, over at most 5 seconds. It never uses more than half of the time that the app gives. With fewer than 100 pages, it closes all at once, as today.
+19. `Shutdown` of the handler closes the pages in groups, over at most 5 seconds. It never uses more than half of the time that the app gives. With fewer than 100 pages, it closes all at once, as today.
     - because: today it sends the close message to all pages in one loop (read, `mount.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
     - LiveView has the option `drainer` for this (read). Here it is the default, and there is no option
     - alternative: a longer wait in the client | because: after a short break of one user, this user then waits for nothing
     - alternative: a limit for the number of `Mount` at the same time | because: it also holds usual page loads
-20. An app that calls only `Shutdown` of its HTTP server gets this too.
-    - because: the apps from lvt do this (read, `main.go.tmpl` of three kits). Go does not close a WebSocket there, so all pages are cut when the process ends, also in the middle of an action
-    - The generated `main.go` calls `Shutdown` of the handler first. For other apps, the audit tries `RegisterOnShutdown` of the server, which core finds in the context of a request (open)
+    - The groups help only if a new server already runs. If the old one stops first, all pages wait and connect together, and only the random wait of the client spreads them. The test measures both cases
+    - Fly ends a program after 5 seconds if `fly.toml` has no `kill_timeout` (not checked). The template of lvt gets `kill_timeout = "30s"`
+20. The app must call `Shutdown` of the handler before `Shutdown` of its HTTP server. The generated `main.go` of all kits does it, and lvtpb does it when PocketBase ends.
+    - because: Go does not close a WebSocket in `Shutdown` of the HTTP server. With 200 open pages and 10 running actions, it returned at once. All 200 pages were cut, and 0 of 10 actions ended. With the handler first, 200 of 200 pages got the close code 1001, and 10 of 10 actions ended (ran 3 times, 2026-12-30)
+    - alternative: core calls `RegisterOnShutdown` by itself | because: `Shutdown` does not wait for these functions. The result was the same as without it: 200 pages cut and 0 of 10 actions (ran 3 times, 2026-12-30). Core does not know another way to hold the program
+    - An app from an older lvt needs this one line in `main.go`. The changelog has it
 
 **The memory limit of a container (Phase E)**
 
-21. The generated `main.go` reads the memory limit of the container at its start, and gives 90% of it to Go. If `GOMEMLIMIT` is set, it changes nothing.
-    - because: the templates for Kubernetes and Fly set a limit for the container (read), and Go does not read it. A user who makes the container larger then needs no second change
+21. The generated `main.go` reads the memory limit at its start, and gives 90% of it to Go. The limit is the smaller one of two numbers: the limit of the container, and the memory of the computer. If `GOMEMLIMIT` is set, it changes nothing.
+    - The limit of the container is in `/sys/fs/cgroup/memory.max`, or for the older cgroup v1 in `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Docker with 512 MB gives 536870912, and without a limit the word `max` (ran, 2026-12-30)
+    - The memory of the computer is in `/proc/meminfo` | because: Fly gives each app a small computer and not a container. There the first file says `max`, also if the computer has only 512 MB (ran on a computer of this kind)
+    - because: the templates for Kubernetes and Fly set a limit (read), and Go does not read it. A user who makes the container larger then needs no second change
     - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
     - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
 
@@ -218,13 +223,13 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ### Phase E: the restart and the memory limit
 
-- Audit: try `RegisterOnShutdown`, and read the file with the memory limit in each kind of container.
+- Audit: done on 2026-12-30, see decisions 20 and 21. A container with cgroup v1 did not run.
 - Implementation: decisions 19 to 21.
 - [ ] `/simplify` on the diff.
 - [ ] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 50 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today.
-- [ ] `TestShutdownOfTheServer` (new): an app that calls only `Shutdown` of its HTTP server closes the pages in groups too.
+- [ ] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs. The action ends, and the open page gets the close code 1001. The same for an app with PocketBase.
 - [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
-- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. Without a container, nothing changes.
+- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
 - Learn:
 
 ### Phase F: the end

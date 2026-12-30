@@ -103,6 +103,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/context/context.go` | The `lvt` helpers: errors, flash messages and uploads |
 | `internal/build/types.go` | `TreeNode` |
 | `internal/build/encode.go` | Writes a tree as JSON. HTML that repeats in a message goes only one time |
+| `internal/build/sum.go` | The sum that the server copy has in place of a long text |
 | `internal/build/wrapper.go` | The random ID of the `<div>` around the live part |
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
 | `internal/diff/list.go` | The operations of a list |

@@ -116,8 +116,17 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
     - If the store gives no answer for the mark, the tab closes | because: a new load costs less than old private data on the screen
     - The list of handlers uses weak pointers. Core also removes what each of them has in memory for this session: what it knows of the records, messages that wait, and what a form with a file changed. The last page over HTTP stays, because the next answer only has the changes to it, and a new load drops it
     - v0.39.12 ignores the message (tested with real processes). Without a broadcaster, a tab there stays open until its next save. The mark refuses this save if the tab knew a record
-22. In `Mount` and `OnConnect`, the method removes the fields and closes no tab.
-    - alternative: close them | because: two tabs whose `Mount` calls it then make each other load again without end
+22. In `Mount` and `OnConnect`, the method does the same as in an action, one time for each visit. A visit is a page load or a link. If the last `Mount` of a page ended the session, a call in its next `Mount` does nothing, until a new visit.
+    - alternative: remove the fields and close no tab, as until 2026-12-30 | because: a slow action from before the sign-out page then sent its data to the next person with `TriggerAction` (ran, second attack)
+    - alternative: end the session at each `Mount` | because: a sign-out page that stays open then signs out the next person at each `Changed` and each new WebSocket. It also stops its own slow work
+    - A page whose `Mount` ended the session has the mark `~end` after its page name. The client gives it back, also to a different server. So core knows it when the page connects, also if only the first `Mount` calls the method
+    - The other tabs close with 4001 and load again. A page with the mark closes with 1012, and only connects again | because: two sign-out pages otherwise load each other again without end (ran, on one server and on two)
+      - alternative: leave it open | because: its WebSocket has the old cookies, and somebody can have used the page since then
+      - The client connects at its next look, after up to 20 seconds, or at the next click. The client can do it after one second, as for 4001 (open, it is a change in the client)
+    - A WebSocket without a page name, for example of client 0.39.8, closes with 1012 too. In its `Mount` at connect, the method removes only the fields | because: core cannot tell if its page load ended the session already
+    - A request for a file such as `/favicon.ico` ends nothing | because: the browser makes it by itself after a load, so the page could load again without end
+    - A flash from the request stays in `Mount` | because: it is for this page, for example "You are signed out"
+    - With a user ID, a late `Publish` to `SelfTopic` still reaches the other devices of the user, as after an action
 23. After the action ended, for example in a goroutine, the method returns an error. It also does this in `OnUpload` and in the guard of an upload, because the action comes after them and has no answer yet. In a unit test without a handler, it returns nil.
     - alternative: none considered
 
@@ -281,6 +290,11 @@ These tests are new, except those marked "today".
 - [x] `TestEndSession_StoresThatDiffer`: two handlers with one login and two stores. After the call, no stored field of the login is left, and the other tab loads again. If the second store fails, the user sees the error. `_StoresThatDifferOnTwoServers`: the same with two servers that have both handlers
 - [x] `TestEndSession_BrowserLeaves`: the records are gone, also if the browser leaves during the call
 - [x] `TestEndSession_OtherHandler`, `_OtherServer`, `_WithoutBroadcaster`, `_SaveOnItsWay`, `_Mount`, `_LateCall`
+- [x] `TestEndSession_MountHasNoLoop` (new): three sign-out pages and three usual pages are open, on one server and on two. After a few loads, all stay. It has four ways to call the method, and three kinds of client
+- [x] `TestEndSession_MountStopsLateNews` (new): nothing of a slow action from before the sign-out page reaches the next person, on one server and on two
+- [x] `TestEndSession_MountOneTimeForEachVisit`, `_MountOfARefresh`, `_MountOfANewSocket`, `_MountOfAnAsset` and `_MountKeepsItsFlash` (new). 15 rules of decision 22 were undone one at a time, and for each one a test failed
+- [x] `TestTwoPeople` has three columns for a sign-out page: alone, during a slow action, and with a second tab. Only the row with the headers of the page stays open there, as after an action, because core sets no `Cache-Control` for a page
+- [x] `TestEndSession_MountInChrome` (new, in `e2e/inspect`): the tab of the user loads again, and two sign-out pages stay
 - [x] `TestEndSession_CookieLogin`: the example of the docs with two devices. The other device stays signed in and starts fresh. If the store gives no answer, the login cookie goes all the same
 - [x] `TestStoredFields_WarnsOfEqualNames`: the log has a warning at the start if two handlers with one store have a field with an equal name
 - [x] `TestEndSession_AnswerFirst`, `_StoreFails`, `_StopsWork`, `_ResultWaits`, `_WaitingMessage`, `_RememberedRecord`, `_NoAnswerForMark`, `_InOnUpload`, `_MessageComesBack`, `_ReservedName`
@@ -317,6 +331,8 @@ These tests are new, except those marked "today".
 - With a store of an app, a direct `store.Delete` does not find a session whose name has more than 200 bytes or begins with `lvt-`, because core gives it a different name. `ctx.EndSession()` finds it.
 - If a sign-out without `Delete` keeps a stored field, such as a theme, the fields that only a different tab changed stay (decision 29).
 - If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
+- If a page with the mark `~end` signs a user in without a new page load, and the login ends while its WebSocket is broken, the next `Mount` ends nothing. The next page load does. The docs say it.
+- If a page loads something without a known file ending from a handler whose `Mount` ends the session, such as `/avatar/7`, it can load again without end. The app must not end the session for such an address.
 - After `ctx.EndSession()`, a page without a WebSocket shows its old text until its next click or load. The docs say it.
 - If a call of a store hangs for more than 5 seconds and then answers, its save still runs. If the user changed the same field again in the meantime, the old value goes over the new one. Dropping the late save is worse, because a single click then never reaches the store.
 - If a page and its WebSocket have two different prefixes, core does not accept the page name there. Decision 10 then finds the page.

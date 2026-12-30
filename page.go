@@ -106,7 +106,11 @@ func (t *Template) data(state any, messages map[string]string, uploads uploadReg
 func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) {
 	m := p.template.metrics.Load()
 	start := m.Now()
-	built, err := p.template.program.Update(data, tr != nil)
+	shown := p.copy
+	if tr != nil {
+		shown = nil // a record has each text
+	}
+	built, err := p.template.program.Update(data, shown, tr != nil)
 	if err != nil {
 		m.ErrorEncountered()
 		return built, err
@@ -225,8 +229,7 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		tr.trees(built, c.tree, next, p.full)
 	}
 	if next != p.copy {
-		diff.TransitionToStreamMode(next)
-		p.copy = next
+		p.copy = diff.Retain(next)
 	}
 	p.title, p.tags, p.behind = built.Title, built.Tags, false
 }

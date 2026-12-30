@@ -21,7 +21,7 @@ func treeOf(text string, data any, funcs ...template.FuncMap) (*treeNode, error)
 	if err != nil {
 		return nil, err
 	}
-	out, err := p.Update(lvtcontext.NewData(data, nil), false)
+	out, err := p.Update(lvtcontext.NewData(data, nil), nil, false)
 	return out.Tree, err
 }
 

@@ -320,7 +320,7 @@ var probe = sync.OnceValue(func() error {
 		first, err = p.first(&out, context.NewData(data, nil))
 	}
 	if err == nil {
-		update, err = p.Update(context.NewData(data, nil), true)
+		update, err = p.Update(context.NewData(data, nil), nil, true)
 	}
 	if err == nil && (out.String() != "<div>"+want+"</div>" || update.HTML != want || valuesOf(first.Tree) != values || valuesOf(update.Tree) != values) {
 		err = fmt.Errorf("a test page gives %q and %q", update.HTML, valuesOf(update.Tree))

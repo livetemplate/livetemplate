@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 )
 
 // Apply applies a mutation to state and returns the new state.
@@ -469,15 +470,14 @@ func ensureUniqueID(item any) any {
 
 	if id, exists := result["ID"]; exists {
 		if idStr, ok := id.(string); ok {
-			result["ID"] = idStr + fmt.Sprintf("_%d", uniqueCounter)
-			uniqueCounter++
+			result["ID"] = idStr + fmt.Sprintf("_%d", uniqueCounter.Add(1))
 		}
 	}
 
 	return result
 }
 
-var uniqueCounter int
+var uniqueCounter atomic.Int64 // parallel tests share it
 
 // flipType changes a value's type while preserving some meaning.
 func flipType(v any) any {
