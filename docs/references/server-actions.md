@@ -443,7 +443,8 @@ bookkeeping and dead-handle pruning. You don't need any of that. Two calls
 compose into a registry-free fan-out:
 
 1. **Join in `Mount`** with `ctx.Subscribe(topic)`. Because it runs in `Mount`,
-   the subscription is re-established automatically on reconnect.
+   the subscription is re-established automatically on reconnect, and it
+   [follows a link](pubsub.md#how-long-a-page-has-a-topic) to a different topic.
 2. **Fan out from anywhere** with the `LiveHandler.Publish(topic, action, data)`
    returned by `Handle()` — out-of-band (no `Context`), safe from any goroutine.
    Every subscriber re-runs `action` against its own state, exactly like

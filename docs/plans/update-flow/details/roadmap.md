@@ -252,6 +252,23 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 |---|---|---|
 | core | The contract, the page, the example recorded again on the current version, the test of the 52 lines, and the first real data: the click and the message ([M0b](m0b.md)) | |
 
+### The release after M5
+
+The owner moved four parts out of M5 on 2026-12-30. The design of each one stays in its plan. M6 needs none of them.
+
+| Part | Where the design is | What exists | What M5 has in its place |
+|---|---|---|---|
+| The runner, first | [The plan](../../template-runner.md) | a trial, not in a branch | `text/template` |
+| `Feed` | [m5g.md](m5g.md) | the core part, on the branch `m5-feed`. It does not go into M5 | `Stream` as in v0.39.12, with [two known gaps](m5b.md#known-gaps) |
+| A page after a break | [M5i, decisions 3 to 5 and Phase A](m5i.md#for-the-release-after-m5) | two trials of older designs | each page starts again |
+| Two pieces of an answer without a WebSocket | [M5d, decision 18](m5d.md#for-the-release-after-m5) | the reader in the client, `transport/answer.ts` | [one answer](m5b.md), decision 15 |
+| The memory limit of a container | [M5h, decision 21](m5h.md#for-the-release-after-m5) | nothing | nothing, as today |
+| Shared lists, possibly later | [The plan of the runner](../../template-runner.md#the-list-for-many-viewers) | a small proof | each viewer builds its list |
+
+### After M5: core runs the page itself
+
+This is the first change of the release after M5. The [plan](../../template-runner.md) has the numbers of the trial, the files and the open points.
+
 ### M6: the visualiser
 
 | Repo | Refactor | Goes away |

@@ -144,6 +144,18 @@ const (
 	releasedAlone = "client 0.39.8"
 )
 
+// emptied is the name with which a page connects after it took all of the last person away.
+func emptied(token string) string {
+	if len(token) < pageIDSize {
+		return ""
+	}
+	name := token[:pageIDSize]
+	if strings.Contains(token, endMark) {
+		name += endMark
+	}
+	return name
+}
+
 // openWindow shows path until the test ends.
 func openWindow(t *testing.T, srv outServer, path, client string) *window {
 	t.Helper()
@@ -181,7 +193,12 @@ func openWindow(t *testing.T, srv outServer, path, client string) *window {
 			w.isLive.Store(false)
 			stopped()
 			_ = ws.Close()
-			loads = client != releasedAlone && websocket.IsCloseError(err, WSCloseSessionEnded)
+			// A page that ended the session itself, or that never got an id, cannot load without end.
+			loads = client != releasedAlone && websocket.IsCloseError(err, WSCloseSessionEnded) &&
+				!strings.Contains(token, endMark) && strings.Contains(token, ".")
+			if !loads {
+				token = emptied(token)
+			}
 			time.Sleep(5 * time.Millisecond) // the client waits one second
 		}
 	}()

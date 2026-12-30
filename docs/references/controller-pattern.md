@@ -622,6 +622,8 @@ If the ACL function returns an error, for example without its database, the stat
 
 Do not put `if !ctx.IsInitialMount()` around `Subscribe`. The page load then skips the check, so its HTML can show the data to a person without the right.
 
+After a link to a different room, the same call asks for the new room, and the page leaves the old one. See [How Long a Page Has a Topic](pubsub.md#how-long-a-page-has-a-topic).
+
 If the page must also open without the news of the topic, handle the error in `Mount`:
 
 ```go

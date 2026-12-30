@@ -131,12 +131,23 @@ type testPage struct {
 // openTestPage connects, and returns after the first tree.
 func openTestPage(t *testing.T, address string) *testPage {
 	t.Helper()
+	return openTestPageAfter(t, address, 0)
+}
+
+// openTestPageAfter is openTestPage if other messages come before the first tree.
+func openTestPageAfter(t *testing.T, address string, others int) *testPage {
+	t.Helper()
 	ws, _, err := websocket.DefaultDialer.Dial(address, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := &testPage{t: t, ws: ws, ended: make(chan struct{})}
 	t.Cleanup(func() { _ = ws.Close() })
+	for range others {
+		if _, _, err := ws.ReadMessage(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p.take()
 	go func() {
 		defer close(p.ended)

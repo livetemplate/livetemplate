@@ -423,7 +423,7 @@ What the docs need:
 - A click on a text field, a link, a `<summary>` or a popover button in a row also runs the action of the row. It is so today (ran for the text field and the popover button). The app can put the click on a link.
 - If a page script stops an event with `stopPropagation`, the client does not see it, as today.
 - No test ran in Firefox, in Safari, on a phone or with a screen reader. Phase F runs the Chrome tests of Phase A in Firefox. If no Safari is available, the release notes say so.
-- The rows of a list have no `data-key`, and the row above goes while a Delete waits. The Delete then takes the row that the form shows now. A `data-key` on each row closes it.
+- The rows of a list have no `data-key`, and the row above goes while a Delete waits. The Delete then takes the row that the form shows now. A `data-key` on each row closes it. `WithInspect` warns about a row without one, if the row has a field or a hidden `id`. It does not warn about a row that only has a button.
 - A form shows one record without a `data-key`, and a different record opens. The act then has the id of the new record. A `data-key` on the form closes it.
 - A part has a key that never changes, inside a record with a key. The act then has the id of the new record. The id in the key of the part closes it.
 - The user types in a new record, and a second save goes out before the first answer brings the id. The server then makes a second record. The app makes the record when the form opens, which closes it.

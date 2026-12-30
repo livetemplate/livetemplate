@@ -403,8 +403,8 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	})
 	if p.end.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
 		s.h.leaveForm(s.token, &leftForm{
-			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads,
-		}, reflect.Value{}, before)
+			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads, request: p.request.Context(),
+		}, before)
 	}
 	return goOn
 }
@@ -423,9 +423,8 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 			return
 		}
 		if !res.reply.NoMethod {
-			fields, _ := s.fitting(p.left, true)
 			s.connSt.clearAllFlash()
-			s.takeForm(p.left, fields)
+			s.takeBeside(p.left, p.turn.msg.N)
 			s.h.saveFields(context.Background(), s.connSt, nil) // the click saved all its fields later
 		}
 		s.keepEnd(postedEnd{n: p.turn.msg.N, address: addressOf(p.request).String(), success: p.end.success}, addressOf(p.request))
@@ -511,7 +510,9 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	defer t.endValues() // also if the loop never takes it
 	defer h.closeTabs(&t.end, page.groupID, nil)
 	conn.AddPosted(t.msg.N)
+	page.state = h.withPlainFields(page.state, start, conn.CurrentState())
 	before, goesOn := page.state, false
+	view := h.config.Template.viewOf(before)
 	defer func() {
 		if !goesOn {
 			conn.RemovePosted(t.msg.N)
@@ -523,7 +524,7 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	res := &p.outcome
 	p.end = postedEnd{success: res.reply != nil && res.reply.Success, status: res.redirected}
 	p.left = &leftForm{
-		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, asked: asked,
+		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
 	}
 	ended := t.end != nil && t.end.mark != 0 // the session, so the page of conn closes
 	switch {
@@ -532,14 +533,15 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	case ended || page.over || conn.HasLeft():
 		p.endContext()
 		if res.redirected == 0 {
-			h.leaveForm(token, p.left, fieldsOf(start), fieldsOf(before))
+			h.leaveForm(token, p.left, fieldsOf(before))
 			h.dropHTTPPage(page.groupID)
 			h.answerUpdate(page, t, res)
 			h.dropHTTPPage(page.groupID)
 		}
 		return
 	case res.redirected == 0:
-		p.left.changedBy(h, fieldsOf(start), fieldsOf(before))
+		p.left.changedBy(h, fieldsOf(before))
+		p.left.view, p.left.change, p.left.touched = view, view.changeTo(page.state), view.changeTo(before)
 		h.keepLeft(token, p.left, conn)
 	}
 	goesOn = res.redirected == 0 && !p.refused
@@ -548,7 +550,24 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 		p.answer(h)
 	}
 	t.endValues() // before the loop starts an Async
-	go p.handOver(conn)
+	afterRequest(page.browser, func() { go p.handOver(conn) })
+}
+
+// withPlainFields gives a method beside the loop the fields without a tag that the page has and
+// Mount does not load, for example the id of the open record. It takes no slice, map or pointer,
+// because the click can change it at the same time.
+func (h *liveHandler) withPlainFields(state, start, page any) any {
+	now, before, shown, fields := fieldsOf(state), fieldsOf(start), fieldsOf(page), map[int]reflect.Value{}
+	if now.Kind() != reflect.Struct {
+		return state
+	}
+	for i := range now.NumField() {
+		field := now.Type().Field(i)
+		if field.IsExported() && field.Tag.Get("lvt") == "" && !refers(field.Type) && sameValue(before.Field(i), now.Field(i)) {
+			fields[i] = shown.Field(i)
+		}
+	}
+	return withFields(state, fields)
 }
 
 // handOver gives the action to the loop. The request does not wait for it, because the loop can

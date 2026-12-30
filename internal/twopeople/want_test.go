@@ -30,6 +30,8 @@ package twopeople_test
 //	F7  An open WebSocket keeps the cookies that it opened with (row k).
 //	F8  Core sets no Cache-Control for a page (row i1).
 //	F9  An Async that an action starts after the browser left can still run (row f).
+//	F10 Without ctx.EndSession, core does not know that a page is of a different person (row p).
+//	    Its tab can send what the first person typed.
 var tpWant = map[string]string{
 	// F1
 	"a-persist": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
@@ -58,6 +60,12 @@ var tpWant = map[string]string{
 	"l-changed-and-reads": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"m-outbox-waits":      "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	"n-async-of-mount":    "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	// F10
+	"p-tab-that-slept": "S S S S S ok S S S ok S ok S ok ok ok ok ok ok",
+	// F1
+	"q-body-on-its-way": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
+	// F1
+	"r-address-of-an-upload": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
 	// F1
 	"o-inspector": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
 }

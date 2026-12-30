@@ -60,7 +60,7 @@ The clicked button's `name` determines which method is called. Button `value` be
 
 ```html
 {{range .Items}}
-<form method="POST">
+<form method="POST" data-key="{{.ID}}">
     <input type="hidden" name="id" value="{{.ID}}">
     <span>{{.Title}}</span>
     <button name="toggle">{{if .Done}}Undo{{else}}Done{{end}}</button>
@@ -178,7 +178,7 @@ Use the standard `<dialog>` element with `command`/`commandfor` for native modal
 
 <!-- Dialog with form -->
 <dialog id="edit-dialog">
-    <form name="save">
+    <form name="save" data-key="edit-{{.ID}}">
         <h2>Edit Item</h2>
         <input name="title" value="{{.Title}}">
         <input type="hidden" name="id" value="{{.ID}}">
@@ -189,6 +189,7 @@ Use the standard `<dialog>` element with `command`/`commandfor` for native modal
 </dialog>
 ```
 
+- The `data-key` says which record the form shows. When the form shows a different one, the text that the user typed for the first goes away. If a list on the page also has this record, use a different value there, such as the ID alone
 - `command="show-modal"` opens the dialog via `.showModal()` — backdrop, focus trapping, and Escape key handling are all native to `<dialog>`
 - `command="close"` closes it via `.close()`
 - The Cancel button has `type="button"` and no `name`. The browser sends the name of a button as the action, so a named button needs a method
@@ -439,7 +440,7 @@ func (c *Controller) FinishGreet(state State, ctx *livetemplate.Context) (State,
 Use `data-confirm` to ask before the form is sent:
 
 ```html
-<form method="POST">
+<form method="POST" data-key="delete-{{.ID}}">
     <input type="hidden" name="id" value="{{.ID}}">
     <button name="delete" data-confirm="Delete this item?">Delete</button>
 </form>

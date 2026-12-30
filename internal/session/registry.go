@@ -61,9 +61,6 @@ type Connection struct {
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
 
-	// EndedSession is true if a Mount of this page ended the session, or if nobody knows it.
-	EndedSession atomic.Bool
-
 	// Replaced is true after the same tab opened a new WebSocket. The server can see the
 	// break of this one much later.
 	Replaced atomic.Bool
@@ -151,6 +148,10 @@ type DispatchRequest struct {
 	Action string
 	Data   map[string]interface{}
 	Kind   DispatchKind
+
+	// Topic is why the connection gets the request, or "". The connection can leave
+	// the topic before the request runs.
+	Topic string
 
 	// Answers is the number of the action of this connection that caused the
 	// request, and 0 for a push. See send.UpdateResponse.
@@ -290,6 +291,9 @@ func (c *Connection) hold(req *DispatchRequest, limit int) (lost *DispatchReques
 	defer c.heldMu.Unlock()
 	if i := slices.IndexFunc(c.held, func(r *DispatchRequest) bool { return r.Action == req.Action }); i >= 0 {
 		lost = c.held[i]
+		if lost.Topic != req.Topic {
+			req.Topic = "" // it now runs for both
+		}
 		c.held = slices.Delete(c.held, i, i+1)
 	} else if len(c.held) >= limit {
 		return req
@@ -473,7 +477,16 @@ func (c *Connection) SetState(old, state any) {
 			ask.State, ask.IsAnswered = old, true
 		}
 	}
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
 	c.State = state
+}
+
+// CurrentState is for a request beside the event loop.
+func (c *Connection) CurrentState() any {
+	c.postedMu.Lock()
+	defer c.postedMu.Unlock()
+	return c.State
 }
 
 // RemovePosted is for an action that gets no message on this connection.

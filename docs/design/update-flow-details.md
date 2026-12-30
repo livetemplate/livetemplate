@@ -464,7 +464,7 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 
 **Takes** the message bytes (`[]byte`) and a transport: a `*session.Connection` or an `http.ResponseWriter`. **Returns** an `error`. The bytes leave unchanged.
 
-**Where today:** `internal/session/registry.go :: Connection.Deliver` for a WebSocket, `mount.go :: writeUpdate` for an HTTP response.
+**Where today:** `internal/session/registry.go :: Connection.Deliver` for a WebSocket, `http_page.go :: writeUpdate` for an HTTP response.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -472,7 +472,7 @@ Send hands the message bytes to the browser, as a WebSocket frame or as an HTTP 
 | Queue rules | Rule | Accept the bytes, or refuse them and close the connection. | `internal/session/registry.go :: Connection.queue` |
 | Send error | Decision | Names the rule that refused the bytes: `ErrConnectionClosed` or `ErrClientTooSlow`. | `internal/session/registry.go :: ErrClientTooSlow` |
 | Write pump | Transformer | Writes each queued message as one frame of the type it was queued with, in queue order. An update is a text frame. One runs for each connection. | `internal/session/registry.go :: Connection.writePump` |
-| HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `mount.go :: writeUpdate` |
+| HTTP writer | Transformer | Writes the message as a response body with `Content-Type: application/json`. | `http_page.go :: writeUpdate` |
 | Payload meter | Meter | A meter reads the outgoing bytes to count them and changes nothing. This one counts each message and its size. | `page.go :: Page.encode` |
 | Side messages | Value | Messages that share the socket and skip stages 2 to 6, such as `{"pong":true}` and upload replies. | `internal/session/registry.go :: PongMessage` |
 
@@ -497,7 +497,7 @@ The record of an update names the rule from 1 to 5 that applied (list `t` in `in
 **State:** the send queue, one for each WebSocket connection. An HTTP response keeps nothing.
 
 **Not true today:**
-- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`mount.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records. Phase E of [M5b](../plans/update-flow/details/m5b.md) gives each tab its own record.
+- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`http_page.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records. Phase E of [M5b](../plans/update-flow/details/m5b.md) gives each tab its own record.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. Only the side messages of an upload use it. An update goes through `deliver` in `mount.go`.
 - A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The reply to the start of an upload has no type, so the client knows it by its fields (the client's `state/decode.ts :: decode`).

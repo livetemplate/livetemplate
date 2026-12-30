@@ -15,6 +15,23 @@ on:
       - 'LICENSE'
 
 jobs:
+  test-client:
+    name: Test the Client against Core Changes
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Build the client
+      uses: ./.github/actions/client
+
+    - name: Run the tests of the client with the saved files of this core
+      working-directory: .client
+      run: npm test
+      env:
+        LIVETEMPLATE_FIXTURES_DIR: ${{ github.workspace }}/testdata/wire
+
   test-lvt:
     name: Test LVT against Core Changes
     runs-on: ubuntu-latest
@@ -48,11 +65,8 @@ jobs:
           echo "No matching livetemplate/lvt branch for $LVT_REF; using default branch"
         fi
 
-    - name: Checkout client library
-      uses: actions/checkout@v4
-      with:
-        repository: livetemplate/client
-        path: livetemplate/client
+    - name: Build the client
+      uses: ./livetemplate/.github/actions/client
 
     - name: Set up Go
       uses: actions/setup-go@v5
@@ -69,64 +83,24 @@ jobs:
         go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.28.0
         echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-        cache-dependency-path: livetemplate/client/package-lock.json
+    - name: Use this core, and load the client under test in all pages
+      run: livetemplate/scripts/use-client.sh .client lvt
 
-    - name: Build client library
-      working-directory: livetemplate/client
-      run: |
-        echo "Installing client dependencies..."
-        npm ci
-        echo "Building client library..."
-        npm run build
-        echo "OK: Client library built successfully"
-        ls -la dist/
-
-    - name: Run core library unit tests (with race detector)
-      working-directory: livetemplate
-      run: |
-        echo "Running core library unit tests..."
-        go test -v -race -timeout=300s -skip '^(TestFuzz|Fuzz)' ./...
-      env:
-        CGO_ENABLED: 1
-        LIVETEMPLATE_CLIENT_DIR: ${{ github.workspace }}/livetemplate/client
-
-    - name: Run core library fuzz tests (property-based)
-      working-directory: livetemplate
-      run: |
-        echo "Running core library fuzz/property tests with TypeScript oracle..."
-        go test -v -timeout=300s -run '^(TestFuzz|Fuzz)' -rapid.checks=50 ./...
-      env:
-        CGO_ENABLED: 1
-        LIVETEMPLATE_CLIENT_DIR: ${{ github.workspace }}/livetemplate/client
-
-    - name: Add replace directive to LVT
+    - name: Look in Chrome which client a page loads
       working-directory: lvt
-      run: |
-        echo "Adding replace directive to use local core library..."
-        go mod edit -replace=github.com/livetemplate/livetemplate=../livetemplate
-        go mod tidy
-        echo "OK: Replace directive added"
+      run: go test -v -count=1 ./loadedclient
 
     - name: Run LVT unit tests
       working-directory: lvt
       run: go test -v -race -timeout=10m ./...
       env:
         CGO_ENABLED: 1
-        # LIVETEMPLATE_LOCAL_PATH enables integration tests to add replace directives
-        # to generated apps, ensuring they use local livetemplate instead of released version
-        LIVETEMPLATE_LOCAL_PATH: ${{ github.workspace }}/livetemplate
 
     - name: Run LVT browser E2E tests
       working-directory: lvt
       run: go test -v -race -timeout=15m -tags=browser ./...
       env:
         CGO_ENABLED: 1
-        LIVETEMPLATE_LOCAL_PATH: ${{ github.workspace }}/livetemplate
 
   # Replaces 5 per-recipe jobs dissolved by livetemplate/docs PR #35,
   # which moved all examples to docs/examples/<slug>/ with co-located
@@ -181,11 +155,8 @@ jobs:
           echo "No matching livetemplate/docs branch for $DOCS_REF; using default branch"
         fi
 
-    - name: Checkout client library
-      uses: actions/checkout@v4
-      with:
-        repository: livetemplate/client
-        path: livetemplate/client
+    - name: Build the client
+      uses: ./livetemplate/.github/actions/client
 
     - name: Set up Go
       uses: actions/setup-go@v5
@@ -198,31 +169,12 @@ jobs:
           docs/go.sum
           lvt/go.sum
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-        cache-dependency-path: livetemplate/client/package-lock.json
+    - name: Use this core and lvt, and load the client under test in all pages
+      run: livetemplate/scripts/use-client.sh .client docs lvt
 
-    - name: Build client library
-      working-directory: livetemplate/client
-      run: |
-        echo "Installing client dependencies..."
-        npm ci
-        echo "Building client library..."
-        npm run build
-        echo "OK: Client library built successfully"
-        ls -la dist/
-
-    - name: Add replace directives to docs
+    - name: Look in Chrome which client a page loads
       working-directory: docs
-      run: |
-        echo "Adding replace directives to docs..."
-        go mod edit -replace=github.com/livetemplate/livetemplate=../livetemplate
-        go mod edit -replace=github.com/livetemplate/lvt=../lvt
-        go mod tidy
-        echo "OK: Replace directives added"
+      run: go test -v -count=1 ./loadedclient
 
     - name: Run all docs example e2e tests against core
       working-directory: docs
@@ -232,7 +184,6 @@ jobs:
       run: go test -v -count=1 -timeout=30m ./examples/...
       env:
         CGO_ENABLED: 1
-        LVT_LOCAL_CLIENT: ${{ github.workspace }}/livetemplate/client/dist/livetemplate-client.browser.js
 
   test-tinkerdown:
     name: Test Tinkerdown against Core Changes

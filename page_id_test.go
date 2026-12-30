@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/gorilla/websocket"
 )
 
 // loadFields is loadPage for a WebSocket of the session g1 whose address is the page.
@@ -77,7 +80,19 @@ func (p *browserPage) post(t *testing.T, address, action, name, value string) st
 	if res == nil || res.StatusCode != http.StatusOK {
 		t.Errorf("%s at %s: %v %s", action, address, res, body)
 	}
+	if res != nil && res.Header.Get(pageHeader) != "" {
+		p.token = res.Header.Get(pageHeader)
+	}
+	p.renamed(body)
 	return body
+}
+
+// renamed takes the new name of the page from an answer, as the client does.
+func (p *browserPage) renamed(body string) {
+	var message struct{ Page string }
+	if json.Unmarshal([]byte(body), &message) == nil && message.Page != "" {
+		p.token = message.Page
+	}
 }
 
 func (p *browserPage) connect(t *testing.T, address string) *tab {
@@ -94,7 +109,34 @@ func (p *browserPage) connect(t *testing.T, address string) *tab {
 	if token, ok := tb.first["page"].(string); ok {
 		p.token = token
 	}
+	tb.page = p
 	return tb
+}
+
+// wantGone sends a request that core must refuse, because the session of the page is over.
+func (p *browserPage) wantGone(t *testing.T, method, action string) {
+	t.Helper()
+	res, body := p.do(t, method, p.path, strings.NewReader("note=PRIVATE&lvt-action="+action), http.Header{
+		"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}, pageHeader: {p.token},
+	})
+	if res == nil || res.StatusCode != http.StatusGone || res.Header.Get(endedHeader) == "" || strings.Contains(body, "PRIVATE") {
+		t.Errorf("%s of an old page: %v %s", method, res, body)
+	}
+}
+
+// wantRefused connects as a page does whose session ended in the meantime. Then the page
+// forgets all that it has, as the client does.
+func (p *browserPage) wantRefused(t *testing.T) {
+	t.Helper()
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(p.srv.URL, "http")+p.path+"?"+pageParam+"="+p.token, http.Header{"X-Group": {p.group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.Close() }()
+	if _, text, err := ws.ReadMessage(); !websocket.IsCloseError(err, WSCloseSessionEnded) {
+		t.Errorf("an old page connects and gets %s %v", text, err)
+	}
+	p.token = emptied(p.token)
 }
 
 // seenRequests keeps what the code of the app sees of each request.
@@ -172,7 +214,7 @@ func TestPageToken(t *testing.T) {
 
 	page := loadPageOf(t, srv, "/a", "g1")
 	name := page.token
-	if name != pageID("test", "", "/a") {
+	if emptied(name) != pageID("test", "", "/a") || !strings.HasPrefix(name[pageIDSize:], "~"+sessionHash("g1")) {
 		t.Fatalf("the page has the name %q", name)
 	}
 	seen.take()
@@ -226,13 +268,13 @@ func TestPageToken(t *testing.T) {
 	}
 	seen.take()
 	_, html := page.do(t, http.MethodGet, res.Header.Get("Location"), nil, http.Header{"Accept": {"text/html"}, pageHeader: {first}, numberHeader: {"3"}})
-	if got := nameInHTML(html); got != pageID("test", "", "/b") {
+	if got := nameInHTML(html); emptied(got) != pageID("test", "", "/b") {
 		t.Errorf("the page after the redirect has the name %q", got)
 	}
 	isClean("GET after a redirect", "/b")
 	// The answer to a form with an error is a page too.
 	_, html = page.do(t, http.MethodPost, "/a", strings.NewReader("lvt-action=refuse"), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}})
-	if got := nameInHTML(html); got != name {
+	if got := nameInHTML(html); emptied(got) != emptied(name) {
 		t.Errorf("the answer to a form has the name %q", got)
 	}
 
@@ -364,7 +406,7 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 		if !strings.Contains(html, "saved-5 ") {
 			t.Errorf("the answer has other fields: %s", html)
 		}
-		if got := nameInHTML(html); got != pageID("test", at, "/edit") {
+		if got := nameInHTML(html); emptied(got) != pageID("test", at, "/edit") {
 			t.Errorf("the answer has the name %q", got)
 		}
 		wantPage(t, loadPageOf(t, srv, at+"/edit", "g1").text, "saved-5 note- tags-0 text-")
@@ -402,7 +444,7 @@ func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
 		_, html := early.do(t, http.MethodPost, at+"/form", strings.NewReader("lvt-action=refuse"), http.Header{
 			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"},
 		})
-		if got := nameInHTML(html); got != pageID("test", at, "/a") || !strings.Contains(html, "saved-1 ") {
+		if got := nameInHTML(html); emptied(got) != pageID("test", at, "/a") || !strings.Contains(html, "saved-1 ") {
 			t.Errorf("the answer has the name %q: %s", got, html)
 		}
 	})

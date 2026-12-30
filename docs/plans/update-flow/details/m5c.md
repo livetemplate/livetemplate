@@ -85,7 +85,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
      - alternative: compare the address with the page itself | because: two pages that send the user to each other then load for ever
    - `BeforeMount` has the same rule as `Mount`, and so has a run that a signal of [M5i](m5i.md) starts
    - because: today such a `Mount` returns an error, and the connection closes without a reason (ran before). The client then tries again and again (read)
-5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. The second piece of an HTTP answer (decision 18 of [M5d](m5d.md)) does the same, because its headers are already gone.
+5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. Over HTTP, the result of an `Async` is in the same answer ([M5b](m5b.md), decision 15), so its redirect sets the cookie in the usual way.
     - The client writes the cookie when it opens the address, and not when the message arrives. Otherwise a redirect that waits (decision 22) loses its flash after 10 seconds
    - On a WebSocket, only a flash that this method set goes along. The connection also keeps old ones, such as a "Saved" that nobody cleared (read). A redirect in place of a first tree also takes the flash that the page load brought
    - The cookie also has the seconds that `FlashExpiry` has left, as a second value of the same name. Today a redirect loses it (read), so on a WebSocket a flash for 5 seconds then stays
@@ -299,7 +299,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 - [ ] `/simplify` on the diff.
 - [ ] `git grep -nE '__(ping|full|navigate|inspect)__|"pong"|X-Lvt-|"lvt-flash"|upload_(start|chunk|complete)' -- '*.go' ':!*_test.go'` finds one definition for each name. `serverMessages` has the redirect of a WebSocket and the events.
-- [ ] `cross-repo-test.yml` takes the client branch with the same name, as it does for lvt, and sets `LIVETEMPLATE_FIXTURES_DIR` for `npx jest wire-types`. Today it does neither (read). It runs only for a pull request and on `main`, so its first run comes at the release.
+- [ ] `cross-repo-test.yml` takes the client branch with the same name, as it does for lvt, and sets `LIVETEMPLATE_FIXTURES_DIR` for all tests of the client. The file does both since 2026-12-30. It runs only for a pull request and on `main`, so its first run comes at the release.
 - [ ] `TestCodeNamesInDocs` passes.
 - [ ] `go test ./inspect -run TestRoadmapTable` passes with the new text of rule `r4` and the new rule of list `o`. A record of an action that redirects shows `r4`.
 - [ ] A new example of docs has three parts: a save that opens the list, a scroll to a new row, and the cursor in a wrong field. Its Chrome test runs with and without a WebSocket.

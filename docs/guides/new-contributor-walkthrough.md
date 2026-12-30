@@ -124,7 +124,7 @@ The program is an `html/template` with marks in it. No one sees a mark. It tells
 | Encode | Writes the changes as JSON. | `page.go :: Page.encode` |
 | Retain | Keeps the new tree as the copy. For most lists, it keeps the key of each row and a hash of each text, and no rows. | `page.go :: Page.retain`, `internal/diff/transition.go :: TransitionToStreamMode` |
 
-The first page load uses the same program. `mount.go :: writePage` runs it and writes the HTML to the browser. So the first page and an update always agree on a value and how it is escaped.
+The first page load uses the same program. `http_page.go :: writePage` runs it and writes the HTML to the browser. So the first page and an update always agree on a value and how it is escaped.
 
 In the browser, the [client](https://github.com/livetemplate/client) merges the message into its own tree, makes HTML from the parts that changed, and changes the page.
 

@@ -76,6 +76,10 @@ if ctx.Action() == "" && !state.PageViewTracked {
 
 Only `IsInitialMount()` is guaranteed false inside a navigate re-mount; the other two helpers report the underlying WS's connect-kind, not a navigate-specific value.
 
+### Subscribe in each Mount
+
+If `Mount` calls `ctx.Subscribe("room/" + room)`, the page follows the link to its new room and leaves the old one. If the new address has no room, call `Unsubscribe`. See [How Long a Page Has a Topic](pubsub.md#how-long-a-page-has-a-topic).
+
 ### Read query params from `ctx`
 
 Inside Mount, `ctx.GetString("filter")` and friends return whatever was in `msg.Data` for a `__navigate__`, or the URL query for the initial GET. Same call site, same data shape — your Mount code does not need to branch on "am I initial vs. navigate."

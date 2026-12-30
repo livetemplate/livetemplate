@@ -52,6 +52,9 @@ func (e *TopicForbiddenError) Is(target error) bool { return target == ErrTopicF
 // refusalOf reports whether TopicACL refused a topic. A check that failed for a different
 // reason, for example without a database, is a fault and not a refusal.
 func refusalOf(err error) (*TopicForbiddenError, bool) {
+	if err == nil {
+		return nil, false // errors.As needs memory for its target
+	}
 	var refused *TopicForbiddenError
 	ok := errors.As(err, &refused) && (refused.Cause == nil || errors.Is(refused.Cause, ErrTopicForbidden))
 	return refused, ok

@@ -1,6 +1,7 @@
 package inspect
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/heapprofiler"
+	"github.com/chromedp/cdproto/memory"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
@@ -72,7 +75,9 @@ window.run = async (kind, first, op, n) => {
 func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
 
 // TestLargeList: a change beside 10,000 rows with a form in each, and a sort of 10,000
-// rows, do not block the page for more than a second. In the shown document, Chrome needs 25 s to parse them.
+// rows, do not block the page for more than a second. The same is true for a sort in a
+// scrolled page with the focus in a row, because the client does not read the layout after
+// it. In the shown document, Chrome needs 25 s to parse them.
 //
 // With -measure it prints the times of the bundles, one after the other in turns:
 //
@@ -82,10 +87,10 @@ func TestLargeList(t *testing.T) {
 		kind, before, op string
 		n, times         int
 	}
-	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}}
+	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}, {"fields", "focus", "sort", 10_000, 3}}
 	bundles := map[string][]byte{"the client": clientBundle(t)}
 	names := []string{"the client"}
-	limit := 3 * time.Minute
+	limit := 5 * time.Minute
 	if *measure != "" {
 		updates, limit = nil, 20*time.Minute
 		for _, n := range []int{1000, 10_000} {
@@ -127,7 +132,8 @@ func TestLargeList(t *testing.T) {
 					MS float64
 					OK bool
 				}
-				if err := chromedp.Run(ctx, chromedp.Navigate(fmt.Sprintf("%s/page/%d", url, i)),
+				// Without it, Chrome keeps the rows of the pages before until its memory is full.
+				if err := chromedp.Run(ctx, heapprofiler.CollectGarbage(), chromedp.Navigate(fmt.Sprintf("%s/page/%d", url, i)),
 					chromedp.Evaluate(fmt.Sprintf(`run(%q,%q,%q,%d)`, u.kind, u.before, u.op, u.n), &got, awaitPromise)); err != nil {
 					t.Fatal(err)
 				}
@@ -145,6 +151,170 @@ func TestLargeList(t *testing.T) {
 				t.Errorf("%s with %d rows takes %.0f ms", u.op, u.n, median)
 			}
 		}
+	}
+}
+
+// TestNodesOfALargePage: after an update, Chrome has as many nodes as for a new page with the same
+// HTML. A second copy of the page counts, and an attribute too if something made an object for it.
+func TestNodesOfALargePage(t *testing.T) {
+	bundle := clientBundle(t)
+	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(bundle)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(w, largePage, "/client.js")
+	})
+	url := serve(t, mux)
+	nodes := func(script string, result any) (n int64) {
+		t.Helper()
+		if err := chromedp.Run(ctx, chromedp.Navigate(url), chromedp.Evaluate(script, result, awaitPromise),
+			heapprofiler.CollectGarbage(), heapprofiler.CollectGarbage(),
+			chromedp.ActionFunc(func(ctx context.Context) (err error) {
+				_, n, _, err = memory.GetDOMCounters().Do(ctx)
+				return err
+			})); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, kind := range []string{"plain", "forms", "fields"} {
+		var html string
+		got := nodes(fmt.Sprintf(`run(%q,"","sort",1000).then(() => document.querySelector("[data-lvt-id]").outerHTML)`, kind), &html)
+		want := nodes(fmt.Sprintf(`document.body.insertAdjacentHTML("beforeend", %q); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(""))))`, html), &html)
+		if t.Logf("%s: %d nodes, and %d in a new page", kind, got, want); got > want+100 {
+			t.Errorf("%s: Chrome keeps %d nodes that a new page does not have", kind, got-want)
+		}
+	}
+}
+
+// TestScrollAfterMovedRows: after a sort, the page and a box with a scrollbar stay at their
+// position. Without a sort, the browser keeps the row at the top where the user sees it.
+func TestScrollAfterMovedRows(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>S</title><style>li, p { height: 20px; margin: 0 } .box { height: 200px; overflow: auto }</style></head><body><script src="/client.js"></script><script>
+const row = (k) => ({ 0: k, 1: k }), keys = Array.from({ length: 200 }, (_, i) => "k" + i);
+const shown = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+const mixed = { 1: [["o", keys.map((_, i) => "k" + (i * 79) % 200)]] }, back = { 1: [["o", keys]] }, above = { 1: [["p", [row("new")]]] };
+const cases = [
+  ["a sort", [mixed], 405, "k22", "k180"],
+  ["two sorts at once", [mixed, back], 405, "k18", "k20"],
+  ["a new row above", [above], 425, null, "k20"], // Chrome does not do it for this page as a whole
+  ["a sort, and a new row above at once", [mixed, above], 425, "k22", "k180"],
+];
+window.run = async () => {
+  const wrong = [];
+  for (const inBox of [false, true]) for (const [name, updates, at, first, firstInBox] of cases) {
+    if (!inBox && !first) continue;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const client = new LiveTemplateClient.LiveTemplateClient({ logLevel: "silent" });
+    client.wrapperElement = host;
+    const s = inBox ? ["<p>", '</p><div class="box"><ul style="margin: 0">', "</ul></div>"] : ["<p>", '</p><ul style="margin: 0">', "</ul>"];
+    client.updateDOM(host, { s, 0: "a", 1: { s: ['<li data-key="', '">', "</li>"], d: keys.map(row), m: { idKey: "0" } } });
+    const box = inBox ? host.querySelector(".box") : document.scrollingElement;
+    await shown();
+    box.scrollTop = 405;
+    await shown();
+    for (const update of updates) client.updateDOM(host, update);
+    await shown();
+    const top = inBox ? box.getBoundingClientRect().top : 0;
+    const key = [...host.querySelectorAll("li")].find((li) => li.getBoundingClientRect().bottom > top).dataset.key;
+    const got = [box.scrollTop, key].join(), want = [at, inBox ? firstInBox : first].join();
+    if (got !== want) wrong.push(name + (inBox ? " in a box" : "") + ": got " + got + ", want " + want);
+    if (document.getAnimations().length) wrong.push(name + ": an animation stays");
+    host.remove();
+  }
+  return wrong.join("\n");
+};
+</script></body></html>`
+	runScrollPage(t, page)
+}
+
+// TestScrollWhenScriptsReadTheLayout: a script of the page can read the layout in the middle of
+// a sort. The box then stays at its position too, also a form and one with column-reverse.
+func TestScrollWhenScriptsReadTheLayout(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>S</title><style>li { height: 20px; margin: 0; flex: none } ul { margin: 0; padding: 0 } .box { height: 200px; overflow: auto } .up { display: flex; flex-direction: column-reverse }</style></head><body><script src="/client.js"></script><script>
+let reads = 0;
+const read = () => { reads++; document.body.offsetHeight; };
+customElements.define("x-attribute", class extends HTMLElement { static observedAttributes = ["v"]; attributeChangedCallback() { if (this.isConnected) read(); } });
+customElements.define("x-connected", class extends HTMLElement { connectedCallback() { read(); } });
+const row = (k, inside = "") => ({ 0: k, 1: k, 2: inside }), keys = Array.from({ length: 200 }, (_, i) => "k" + i);
+const shown = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+// The row that the user sees stays, and the rows above it move below it. If the client moves the row itself, Chrome does not follow it.
+const sorted = [...keys.slice(19), ...keys.slice(0, 19)], toTheTop = ["k150", ...keys.filter((k) => k !== "k150")];
+const BOX = ['<div class="box"><ul>', "</ul></div>"], attribute = { 2: { 0: "b" } };
+// The name, the box, the start, the order, more of the update, the place after it, and whether a script reads the layout.
+// For connectedCallback, a new row at the end has the element. For blur, the field with the focus goes.
+const cases = [
+  ["attributeChangedCallback", BOX, 405, sorted, attribute, 405, true],
+  ["connectedCallback", BOX, 405, sorted, {}, 405, true],
+  ["blur", BOX, 405, sorted, {}, 405, true],
+  ["one row to the top, and attributeChangedCallback", BOX, 405, toTheTop, attribute, 425, true],
+  ["one row to the top, and connectedCallback", BOX, 405, toTheTop, {}, 425, true],
+  ["a form with a field animate", ['<form class="box"><input name="animate"><ul>', "</ul></form>"], 405, sorted, {}, 405, false],
+  ["a box with column-reverse", ['<ul class="box up">', "</ul>"], -405, sorted, {}, -405, false],
+  ["one row to the start of a box with column-reverse", ['<ul class="box up">', "</ul>"], -405, toTheTop, {}, -425, false],
+  ["a list in a box with column-reverse", ['<div class="box up"><ul style="flex: none">', "</ul></div>"], -405, sorted, {}, -405, false],
+  ["a list with column-reverse in a box", ['<div class="box"><ul class="up">', "</ul></div>"], 405, sorted, {}, 405, false],
+];
+window.run = async () => {
+  const wrong = [];
+  for (const [name, [open, close], at, order, more, want, reading] of cases) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const client = new LiveTemplateClient.LiveTemplateClient({ logLevel: "silent" });
+    client.wrapperElement = host;
+    client.updateDOM(host, { s: ["<p>", "</p>" + open, close, ""], 0: "a", 1: { s: ['<li data-key="', '"><input value="', '">', "</li>"], d: keys.map((k) => row(k)), m: { idKey: "0" } }, 2: { s: ['<x-attribute v="', '"></x-attribute>'], 0: "a" } });
+    const box = host.querySelector(".box");
+    await shown();
+    box.scrollTop = at;
+    await shown();
+    const operations = [["o", order]];
+    if (name.endsWith("connectedCallback")) operations.push(["a", [row("new", { s: ["<x-connected></x-connected>"] })]]);
+    if (name === "blur") {
+      const field = host.querySelector('[data-key="k22"] input');
+      field.focus({ preventScroll: true });
+      field.addEventListener("blur", read);
+      operations.unshift(["r", "k22"]);
+      operations[1][1] = order.filter((k) => k !== "k22");
+    }
+    reads = 0;
+    client.updateDOM(host, { 1: operations, ...more });
+    if (reading !== reads > 0) wrong.push(name + ": the layout was read " + reads + " times");
+    await shown();
+    if (box.scrollTop !== want) wrong.push(name + ": got " + box.scrollTop + ", want " + want);
+    if (document.getAnimations().length) wrong.push(name + ": an animation stays");
+    host.remove();
+  }
+  return wrong.join("\n");
+};
+</script></body></html>`
+	runScrollPage(t, page)
+}
+
+// runScrollPage opens a page that has the client, and shows what its function run finds wrong.
+func runScrollPage(t *testing.T, page string) {
+	t.Helper()
+	bundle := clientBundle(t)
+	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(bundle)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(page))
+	})
+	var wrong string
+	if err := chromedp.Run(ctx, chromedp.Navigate(serve(t, mux)), chromedp.Evaluate(`run()`, &wrong, awaitPromise)); err != nil {
+		t.Fatal(err)
+	}
+	if wrong != "" {
+		t.Error("\n" + wrong)
 	}
 }
 

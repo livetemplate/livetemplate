@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Step 9 is done too: the docs and both changelogs. Open: the last box below, which M5b measures again at its end.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Step 9 is done too: the docs and both changelogs. Decisions 31 to 33 are done in core and in the client, with their tests in Chrome. Open: the last box below, which M5b measures again at its end.
 
 ## Decisions
 
@@ -17,10 +17,10 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 2. Core adds a last key with a fixed size to the JSON of the fields: the time of the last use, and the origin. The origin is the version of the first save of this record.
    - alternative: more parameters of `Set` | because: the owner approved the interface, and v0.39.12 ignores a key that it does not know
    - To keep a record alive, core calls `Set` with an equal old and new version. No other tab gets a conflict from it
-3. `EndSession` first writes a mark, then calls `Delete`. The mark is a record in a session of its own: `lvt-end:<session>`, page `end`. If a mark is there, `EndSession` replaces it.
+3. `EndSession` first writes a mark, then calls `Delete`. The mark is a record in a session of its own: `lvt-end:<hash>`, page `end`. The hash has the first 8 bytes of the SHA-256 of the session name. If a mark is there, `EndSession` replaces it.
    - alternative: `Delete` first | because: a save between the two calls then stores the old fields (modelled)
    - alternative: keep the first mark | because: after a second sign-out on the same day, old tabs then store their fields (modelled)
-   - If the name of a session starts with `lvt-`, core puts `lvt-name:` before it | because: a user can have the name `lvt-end:alice`, and his sign-out then removes the mark of `alice` (tested)
+   - If the name of a session starts with `lvt-`, core puts `lvt-name:` before it | because: a user can have a name such as `lvt-end:<hash>`, and his sign-out then removes the mark of a different user (tested)
    - A store of an app gets `lvt-long:` and a SHA-256 for a session name above 200 bytes.
      - alternative: the name as it is | because: core has no limit for it, and the key of a database has one
 4. Core reads the mark only in the cases of the table in [Contract](#contract).
@@ -86,6 +86,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 
 ### `ctx.EndSession()`
 
+
 17. The method writes the mark and deletes the records before it returns. It returns an error if one of them fails. If the action fails after it, the session is still over.
     - The error has a text for the user, "The session did not end. Please try again.", and the log has the cause | because: the page shows the text of an error, and the one of a database can have an address
     - alternative: wait until the action ends | because: the action then cannot say that the sign-out failed
@@ -99,7 +100,7 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 19. The other tabs close after the answer of the action and its `Publish` went out, also if the action failed or had a panic. The message to the other servers goes out at the same moment, and an error of it is only in the log.
     - "The other tabs" are all but the one whose WebSocket ran the action. For an action over HTTP, core cannot tell its own tab from the others: a form without JavaScript names no page. So this tab closes too. The browser is on its way to the answer, and the client must not stop that | because: a new load in this second takes the user back to the old page
     - alternative: close at once, here or on the other servers | because: the answer has the new cookie of `SignOut`. A tab that loads before it is still signed in. `SignOut` can come before or after `EndSession`
-20. Core closes with a new code, 4001. The new client then waits one second and loads its address again with GET. In an embed, it only connects again. An embed is a client with `updateDocumentTitle: false`, which the docs already ask for there. If the browser is on its way to a different page, the client also only connects again.
+20. Core closes with a new code, 4001. The new client then waits one second and loads its address again with GET. In an embed, it empties the app and connects again. An embed is a client with `updateDocumentTitle: false`, which the docs already ask for there. If the browser is on its way to a different page, the client does not load.
     - Core also closes a tab with this code if the store refuses its save because of a mark. Its answer goes out first, also the answer to a form with a file, which goes over HTTP
     - alternative: code 4000 of `Close` | because: apps use it for other things
     - Clients up to 0.39.8 connect again after up to 20 seconds, or at the next click. They show the fresh state, but a field with the cursor can keep its text
@@ -119,15 +120,35 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 22. In `Mount` and `OnConnect`, the method does the same as in an action, one time for each visit. A visit is a page load or a link. If the last `Mount` of a page ended the session, a call in its next `Mount` does nothing, until a new visit.
     - alternative: remove the fields and close no tab, as until 2026-12-30 | because: a slow action from before the sign-out page then sent its data to the next person with `TriggerAction` (ran, second attack)
     - alternative: end the session at each `Mount` | because: a sign-out page that stays open then signs out the next person at each `Changed` and each new WebSocket. It also stops its own slow work
-    - A page whose `Mount` ended the session has the mark `~end` after its page name. The client gives it back, also to a different server. So core knows it when the page connects, also if only the first `Mount` calls the method
-    - The other tabs close with 4001 and load again. A page with the mark closes with 1012, and only connects again | because: two sign-out pages otherwise load each other again without end (ran, on one server and on two)
+    - A page whose `Mount` ended the session has the mark `~end` in its page name. The client gives it back, also to a different server. So core knows it when the page connects, also if only the first `Mount` calls the method
+    - The other tabs close with 4001 and load again. A page with the mark also closes with 4001, but empties itself and only connects again | because: two sign-out pages otherwise load each other again without end (ran, on one server and on two)
       - alternative: leave it open | because: its WebSocket has the old cookies, and somebody can have used the page since then
-      - The client connects at its next look, after up to 20 seconds, or at the next click. The client can do it after one second, as for 4001 (open, it is a change in the client)
-    - A WebSocket without a page name, for example of client 0.39.8, closes with 1012 too. In its `Mount` at connect, the method removes only the fields | because: core cannot tell if its page load ended the session already
+    - A WebSocket without a page name, for example of client 0.39.8, only connects again, because it does not know the code 4001. In its `Mount` at connect, the method removes only the fields | because: core cannot tell if its page load ended the session already
     - A request for a file such as `/favicon.ico` ends nothing | because: the browser makes it by itself after a load, so the page could load again without end
     - A flash from the request stays in `Mount` | because: it is for this page, for example "You are signed out"
     - With a user ID, a late `Publish` to `SelfTopic` still reaches the other devices of the user, as after an action
 23. After the action ended, for example in a goroutine, the method returns an error. It also does this in `OnUpload` and in the guard of an upload, because the action comes after them and has no answer yet. In a unit test without a handler, it returns nil.
+31. The page name has a stamp: a hash of the session in which the page began, and the time. If this session ended later, core refuses the page. A WebSocket closes with 4001. A request over HTTP gets 410 with the header `X-Lvt-Ended`, before core reads its body. Core does this also with the login of the next person.
+    - because: a tab can sleep or have no network during the sign-out. Without this rule, it connects as the next person, shows the typed text of the first one, and saves it (ran in Chrome, with this core and with v0.39.12)
+    - alternative: a sign in the first message, after which the client drops the text and does not load
+      - because: that page still has old elements, so each kind of kept value needs a rule of its own. With a refusal, the client empties the whole page
+    - The client can still send the text one time: over HTTP, while the WebSocket is down. Core refuses it unread
+      - alternative: ask core first | because: each click without a WebSocket then needs one more request
+    - alternative: compare only the login | because: the same person can sign in again, and an app can have no login
+    - The client empties the page, forgets the saves that wait, the chosen files and the `data-lvt-redact` values, and loads after one second. A page with `~end`, an embed, and a page that never had a connection connect again as a new page | because: they cannot load, or could load without end
+    - The page that calls `EndSession` gets a new stamp with its answer. The client then drops the typed text and the files, and keeps the page. Core drops the uploads that are not complete
+    - If the stored fields of a page are older than the page, they prove that there is no mark, because `EndSession` removes them. Then core reads no mark. A click over a WebSocket never reads one
+    - A new WebSocket subscribes while core reads the store. The message for the other servers goes out at least 20 ms after the mark. So if the subscription took less than 20 ms, no sign-out can get lost between the two. If it took more, core reads the mark again
+      - alternative: read the mark after the subscription | because: a new WebSocket with Redis then needs 13% to 22% more time (measured)
+    - Over HTTP, a page asks one time if its stored fields are younger than the page. The answer then has the page name with a later time in the header `X-Lvt-Page`
+    - An app without stored fields has no such proof, so core reads the mark at each click over HTTP. See [Speed](#speed)
+    - The client does not wait for an answer before its first message. So this message can have the text, and core refuses it unread | because: a wait costs each first click one round trip
+    - If the store gives no answer in one second, the page counts as young | because: a short fault otherwise takes the typed text from all users
+32. A `data-lvt-redact` value is in the `sessionStorage` of the tab, and no longer in `localStorage`. The client keeps the stamp of the first page that stored a value. The next page of the tab sends it with its `HEAD` request, and forgets the values if that session ended.
+    - because: the next person otherwise sees the value in each tab, also in a new one (ran in Chrome)
+    - alternative: a key for each session in `localStorage` | because: each tab of the browser can then still read the value, and nothing removes it
+    - The user loses the value when the tab closes, and does not have it in a second tab
+33. The end of a direct upload over HTTP counts only if core gave the address after the last end of the session.
     - alternative: none considered
 
 ### Other users of the store
@@ -220,6 +241,20 @@ Phase C is up to 13% faster in this test with one client. Code that is the same 
 
 `ctx.EndSession()` came after these numbers. A click then costs 0.2 microseconds more in core, 19.0 in place of 18.8. In the test above with Redis, no difference is left. Medians of 14 runs before and after it: 421 and 419 for a click with 50 bytes, 510 and 505 with 8 KB.
 
+Decision 31 came later. The table has medians of 15 turns with a real connection and a Redis in the same process, in microseconds. "Again" is the code before it, as a control:
+
+| Way | Before | After | Again |
+|---|---|---|---|
+| Stored fields: click on a WebSocket | 204 | 211 | 207 |
+| Stored fields: click over HTTP | 159 | 166 | 162 |
+| Stored fields: new WebSocket | 394 | 366 | 401 |
+| No stored fields: click on a WebSocket | 36 | 36 | 36 |
+| No stored fields: first click over HTTP | 109 | 153 | 107 |
+| No stored fields: click over HTTP | 87 | 137 | 88 |
+| No stored fields: new WebSocket | 282 | 307 | 285 |
+
+An app with Redis and without stored fields is slower in two ways, because of one more call to Redis. A click over HTTP waits for this call. A new WebSocket makes it beside the subscription, so it does not wait longer for the network. With the memory store and stored fields, two runs show a page load 0% to 11% slower and a new WebSocket 2% to 10% slower. The two controls of the same code differ there by up to 7%.
+
 A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
 
 | Tabs | v0.39.12 | New |
@@ -304,6 +339,10 @@ These tests are new, except those marked "today".
 - [x] `TestOpenedPages`: after a visit to a different page, a page starts fresh, but not while a tab shows it. With each store and with two servers. `_Crash` and `_Refresh` have a server that is gone, and the hourly cleanup
 - [x] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) and `TestHealth_TwoServers` pass
 - [x] `BenchmarkSessionStore` runs. A save on one page and a load are not slower than in v0.39.12, see [Speed](#speed)
+- [x] `TestEndSession_OldPage`, `_WhileASocketOpens`, `_NoAnswerForAPage`, `_OwnPageIsNotOld`, `_AsksOneTimeForAPage`, `_BodyOnItsWay`, `_UploadsOfTheOwnPage` and `_AddressOfBefore` (new): decisions 31 and 33, on one server and on two. Each rule was undone one at a time, and for each one a test failed
+- [x] `TestTwoPeople` has three more rows: a tab that slept, a body on its way, and the address of an upload
+- [x] `TestEndSession_TabThatSlept` (new, in `e2e/inspect`): offline and frozen, as a page and as an embed. The control without a sign-out shows the text, so the test can see a leak
+- [x] `TestEndSession_RedactedValue` (new, in `e2e/inspect`): decision 32
 - [ ] No other way is slower than in Phase C. Measured: up to 6% slower, and "load again" with 8 KB up to 13%, see [Speed](#speed)
 
 ## What must not break
@@ -324,6 +363,11 @@ These tests are new, except those marked "today".
 - If a page loads before the browser has the answer of the sign-out, its `Mount` still sees the old login. Core can then store what this `Mount` or a post set, as today.
 - Without a broadcaster, a tab that never had a record can store its next click after a sign-out on a different server. It has only the fields that this click changed.
 - Without a broadcaster, a tab with no save for the time of decision 7 can write its fields again after a sign-out. The same applies if Redis removes the mark because its memory is full.
+- If the clocks of two servers differ, a page that opened shortly before a sign-out can count as young. It then keeps its typed text. A page that opened shortly after it can load one time more.
+- A tab that sleeps longer than the mark lives keeps its typed text (decision 7). The same applies if the store gives no answer in the moment when it wakes.
+- A page whose name a middleware refuses, and a form that the browser sends without the client, have no stamp. Core cannot refuse them.
+- On the page that calls `EndSession`, the text in a `contenteditable` element stays.
+- After a sign-out without `EndSession`, a tab that slept still shows its typed text to the next person, and can save it. The docs say it.
 - If the clocks of two servers differ by more than one minute, old fields of a young record can come back after a sign-out. The docs ask for a time service on each server.
 - After a sign-in within one minute after a sign-out, a page whose record goes away loses one click, because the mark still counts.
 - After a loss of data, the first tab that saves decides. A field that only a different open tab knows goes back to an older value, until this tab changes it. In v0.39.12, the last tab decides.

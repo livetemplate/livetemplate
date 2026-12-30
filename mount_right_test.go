@@ -44,7 +44,10 @@ type rightController struct {
 }
 
 func (c *rightController) Mount(s rightState, ctx *Context) (rightState, error) {
+	topic := "all"
 	switch theRight.Load() {
+	case "other topic":
+		topic = "other"
 	case "error":
 		return s, errors.New("no right")
 	case "missing":
@@ -75,7 +78,7 @@ func (c *rightController) Mount(s rightState, ctx *Context) (rightState, error) 
 		}
 		return s, ctx.EndSession()
 	}
-	return s, ctx.Subscribe("all")
+	return s, ctx.Subscribe(topic)
 }
 
 func (c *rightController) Join(s rightState, ctx *Context) (rightState, error) {
@@ -120,6 +123,7 @@ type rightWorld struct {
 	forms *httptest.Server
 	send  func() answered // the form or the end of the upload, over HTTP
 	dir   string
+	h     LiveHandler
 }
 
 var rightUploads = map[string]UploadConfig{
@@ -156,7 +160,7 @@ func newRightWorld(t *testing.T, way string, servers int) *rightWorld {
 		}
 		srv, _, h := setupTopicServerH(t, w.c, AsState(&rightState{}), rightPage, own...)
 		(&process{name: fmt.Sprint("server ", i)}).add(h.(*liveHandler))
-		all = append(all, srv)
+		all, w.h = append(all, srv), h
 	}
 	w.forms = all[servers-1]
 	w.page = loadPageOf(t, all[0], "/", "g1")
@@ -261,6 +265,21 @@ func TestRightInMount_Allowed(t *testing.T) {
 			w.wantAllowed(t, how)
 		})
 	}
+
+	// The topics of the page are the ones of its own Mount.
+	t.Run("other topic", func(t *testing.T) {
+		w := newRightWorld(t, "a form", 1)
+		theRight.Store("other topic")
+		w.ws.brought(t, "the form", w.send())
+		for _, topic := range []string{"other", "all"} {
+			if err := w.h.Publish(topic, "Hear", map[string]any{"t": "news of " + topic}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := w.ws.until(t, "news of all"); strings.Contains(got, "news of other") {
+			t.Errorf("the page has the topic of the form: %s", got)
+		}
+	})
 
 	// Nothing of this Mount comes to the page, except that it runs.
 	t.Run("much", func(t *testing.T) {
