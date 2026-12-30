@@ -197,7 +197,7 @@ The call does the same as in an action, one time for each visit. A visit is a pa
 - The library remembers a sign-out as long as a stored record, which is 24 hours by default. A tab that sleeps longer keeps its text. If the `SessionStore` does not answer within one second, a tab that wakes in this moment keeps its text too.
 - A form that the browser sends without the client names no page, so the library cannot refuse it.
 - A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
-- An app inside a different page, with `updateDocumentTitle: false` in the client, empties itself and connects again. It does not load that page.
+- An app inside a different page, with `embedded: true` in the client, empties itself and connects again. It does not load that page.
 
 **Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths. A tab of the first person that wakes later can also show its typed text to the next person, and save it as the next person.
 

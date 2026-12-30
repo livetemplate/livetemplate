@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 )
 
 var (
@@ -130,6 +132,14 @@ func coerceField(v interface{}, t reflect.Type) (interface{}, bool) {
 	for elem.Kind() == reflect.Pointer {
 		elem = elem.Elem()
 	}
+	if list, ok := v.([]interface{}); ok && !readsList(elem, list) {
+		if v, ok = lastOf(list); !ok {
+			if decodesItself(elem) {
+				return nil, false
+			}
+			v = "" // without a choice, it is an empty field
+		}
+	}
 	if s, ok := v.(string); ok && isTextList(elem) {
 		v = []interface{}{s}
 	}
@@ -148,6 +158,35 @@ func coerceField(v interface{}, t reflect.Type) (interface{}, bool) {
 		return "", true
 	}
 	return 0, true
+}
+
+// lastOf returns the last value of a list, or false if there is none. Fields with one
+// name, and a select with multiple, arrive as a list. A type for one value takes the last.
+func lastOf(list []interface{}) (interface{}, bool) {
+	if len(list) == 0 {
+		return nil, false
+	}
+	return list[len(list)-1], true
+}
+
+// readsList reports whether a value of type t holds the list itself. Only a type with
+// its own UnmarshalJSON must be asked.
+func readsList(t reflect.Type, list []interface{}) bool {
+	if pt := reflect.PointerTo(t); pt.Implements(jsonUnmarshalerType) {
+		b, err := jsonutil.API.Marshal(list)
+		return err == nil && reflect.New(t).Interface().(json.Unmarshaler).UnmarshalJSON(b) == nil
+	} else if pt.Implements(textUnmarshalerType) {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		last, _ := lastOf(list)
+		_, isText := last.(string)
+		return t.Elem() != byteType || !isText
+	case reflect.Interface, reflect.Map, reflect.Struct:
+		return true
+	}
+	return false
 }
 
 // isTextList reports whether t is a list that reads no text by itself. The decoder
@@ -263,6 +302,11 @@ func (fields bindFields) coerce(key string, v interface{}) (interface{}, bool) {
 	}
 	if !f.quoted {
 		return coerceField(v, f.typ)
+	}
+	if list, ok := v.([]interface{}); ok {
+		if v, ok = lastOf(list); !ok {
+			return nil, false
+		}
 	}
 	// The decoder wants a quoted value, so only the bool of a checkbox needs quotes.
 	if _, ok := v.(bool); !ok {

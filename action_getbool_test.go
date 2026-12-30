@@ -53,7 +53,7 @@ func TestGetBoolOk_CheckboxWireShapes(t *testing.T) {
 		{"post No", " No ", false, true, "spaces do not count"},
 
 		// Anything else is not a boolean, and saying so is the point of the Ok.
-		{"list", []interface{}{"on"}, false, false, ""},
+		{"list", []interface{}{"off", "on"}, true, true, "the last value counts"},
 		{"spaces", "  ", false, false, ""},
 		{"empty string", "", false, false, ""},
 		{"nil", nil, false, false, ""},
