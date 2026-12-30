@@ -609,9 +609,52 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.handleWebSocket(w, r, token)
-	} else if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, number); return nil }); err != nil {
+		return
+	}
+	body := r.Body // handleHTTP changes it
+	if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, number); return nil }); err != nil {
 		// A fault of core. The body goes out in one piece at the end, so it is still missing.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+	readRest(w, r, body, restTime)
+}
+
+const (
+	restTime = 30 * time.Second // nginx reads the rest for this time too
+	restStep = 64 << 10
+)
+
+// readRest reads what an early answer left of the body, for example a refusal, and throws it
+// away. If a server closes the connection with bytes that nobody read, the network ends it with
+// an error. Chrome then shows only an answer with 4xx or 5xx, and no redirect. A small answer
+// goes out after this, a larger one before.
+//
+// After limit, net/http closes the connection. A shorter ReadTimeout of the server stays.
+func readRest(w http.ResponseWriter, r *http.Request, body io.Reader, limit time.Duration) {
+	// A client with Expect sends its body only after core starts to read it. No browser does.
+	if body == nil || body == http.NoBody || r.Header.Get("Expect") != "" {
+		return
+	}
+	server, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
+	if server == nil {
+		return // nobody closes a connection
+	}
+	control, end := http.NewResponseController(w), time.Now().Add(limit)
+	// Middleware can hide the connection. Then a client that sends nothing can wait, as it can
+	// with net/http alone.
+	isShorter := server.ReadTimeout > 0 && server.ReadTimeout < limit
+	if !isShorter {
+		_ = control.SetReadDeadline(end)
+	}
+	_, err := io.CopyN(io.Discard, body, 1)
+	if err == nil && server.WriteTimeout > 0 {
+		_ = control.SetWriteDeadline(end.Add(server.WriteTimeout)) // for the answer
+	}
+	for err == nil && time.Now().Before(end) {
+		_, err = io.CopyN(io.Discard, body, restStep)
+	}
+	if err == io.EOF && !isShorter {
+		_ = control.SetReadDeadline(time.Time{})
 	}
 }
 

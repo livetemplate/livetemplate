@@ -36,7 +36,7 @@ Today core answers a refused start on both transports, and M5f deletes the WebSo
 | With HTTP/2, the write limit also ends a request in the middle of its body. A slow `OnUpload` ends it too, if the read limit goes on while core does not read | ran |
 | If a file changes on the disk after the choice, Chrome cannot read it any more. The request fails like a broken network, each time | ran |
 | Six uploads at once stop a click over HTTP until one ends, because Chrome opens six connections to a server. With two uploads, the click took 1 ms | ran |
-| Chrome shows the answer of a server that refuses a file of 30 MB before it read all of it. This was on one computer, without a proxy | ran |
+| If a server refuses a file of 30 MB before it read all of it, Chrome shows the answer only with status 403 or 500. A redirect with 303 gave `ERR_CONNECTION_RESET` in 20 of 20 tries, because the server closed the connection. So core reads the rest first, for 30 s at most (`readRest`). This was on one computer, without a proxy | ran, 2026-12-30 |
 | Without a WebSocket, core runs `Mount` before it reads the body. After a slow body, `takeChanges` puts the newer stored fields into the state. After M5i there are none, so the action starts from old data (`handleHTTP`) | read |
 | If a middleware reads the form first, for example a check of a CSRF token, `MultipartReader` gives an error. The files are then in `r.MultipartForm` | ran |
 | The streaming reader cuts a text of more than 1 MB without an error, and it has no limit for the number of fields (`StreamMultipart`) | read |
@@ -203,6 +203,7 @@ The progress moves, the page stays usable, and an error names its file:
 19. Core has one reader for all modes. It writes a file one time, and it never loads a file into memory. `ParseMultipartUpload` and `needsStreaming` go.
     - If a middleware already read the form, core takes the files from `r.MultipartForm`
     - If a middleware read only a part of the body, core refuses the form. `FormValue` gives no error for more than 1,000 fields, and the rest looked like a whole form (ran). Core compares the bytes with `Content-Length`. Without it, the body must start with the boundary
+    - The names of a field and of its file come from net/http (`Part.FormName`, `Part.FileName`), and a part without a name is skipped | alternative: `mime.ParseMediaType` | because: newer versions of Go read `filename*0=` and `name*=` in two ways. The version of Go that builds the app decides (ran with five versions)
     - Core removes only a file that it made. If the app moves it and changes `TempPath`, the new file stays. If the app clears `TempPath`, the file of core stays too
     - The buffers of a request grow from 4 KB to 64 KB. So a request that waits for bytes holds about 30 KB, and not 138 KB (ran)
     - All texts of a request together have the limit `MaxMessageSize`, as each other message. More than 1,000 texts give an error. With a fixed size, one long text passes without a file and fails with one
@@ -256,6 +257,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 Built in `internal/upload/request.go`. The tests of this phase passed on 2026-12-30. Their boxes stay empty until `/simplify` ran.
 
 - [ ] `/simplify` on the diff.
+- [x] `TestReadNamesAsNetHTTP` (new): core takes 14 rare forms of a name with the same texts and files as net/http. It ran with Go 1.26.1, 1.26.12, 1.27.0, 1.27.5 and 1.28rc1. The old code fails with each of them.
 - [ ] `TestReadRequest` (new): each mode, two files with one name, a file before the text, and an empty file. Also an undeclared field, a Preview, and a form that a middleware already read. The files have the sequence of the request.
 - [ ] `TestReadLimits` (new): too large, wrong type, too many files, texts above `MaxMessageSize`, 1,001 texts. Each gives one error, and no file stays on the disk.
 - [ ] `TestReadDeadline` (new), with HTTP/1 and HTTP/2, and with a write limit of 1 s and of 0: with a read limit of 1 s, a body of 3 s arrives. So does one whose `OnUpload` stops for 1.5 s in the middle. A sender of one byte each second ends. Without `Unwrap`, the log has one warning. An action that is slower than the write limit gives its answer, also if a middleware set a limit for the route. An answer that the browser does not read ends.
