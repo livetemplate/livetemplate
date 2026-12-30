@@ -548,11 +548,13 @@ func (p *process) add(h *liveHandler) {
 	p.handlers = append(p.handlers, weak.Make(h))
 }
 
+// all gives also a handler whose Shutdown still runs, because its open pages work until
+// their turn: a sign-out must close them, and their changes must go to the other servers.
 func (p *process) all() (all []*liveHandler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, h := range p.handlers {
-		if h := h.Value(); h != nil && !h.isShutdown.Load() {
+		if h := h.Value(); h != nil && !h.isDown.Load() {
 			all = append(all, h)
 		}
 	}

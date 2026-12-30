@@ -98,7 +98,7 @@ type outbox struct {
 	busy  chan struct{} // closed when the goroutine ends, or nil without one
 }
 
-// add puts c behind the changes that wait. stop is closed when the handler shuts down.
+// add puts c behind the changes that wait. stop is closed when the last page of a shutdown is gone.
 func (o *outbox) add(c rowChange, tab pubsub.TopicActionBroadcaster, stop <-chan struct{}) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

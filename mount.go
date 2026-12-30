@@ -83,11 +83,16 @@ type LiveHandler interface {
 	//
 	// It performs the following steps:
 	//  1. Stops accepting new WebSocket connections
-	//  2. Sends close frames to all active WebSocket connections
-	//  3. Waits for in-flight requests to complete (respecting context timeout)
+	//  2. Sends close frames to all active WebSocket connections. With 100 or more,
+	//     it does this in groups, over 5 seconds or half of the time of the context.
+	//     A page works until its turn
+	//  3. Waits until the connections end and no action runs on them
 	//
 	// The context timeout controls how long to wait for connections to close.
 	// After the timeout, remaining connections are forcefully closed.
+	//
+	// Call it before Shutdown of the http.Server, which does not wait for WebSockets.
+	// With several handlers, call it for all of them at the same time.
 	//
 	// Example usage with http.Server:
 	//   ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -241,13 +246,14 @@ type liveHandler struct {
 	notFoundHandler http.Handler
 
 	// Graceful shutdown state
-	shutdownTimeout time.Duration // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
-	shutdownOnce    sync.Once
-	shutdownChan    chan struct{}
-	shutdownDone    chan struct{}  // closed after shutdownWg is empty
+	shutdownTimeout time.Duration  // WithShutdownTimeout; 0 = only Shutdown's context bounds the wait
+	shutdownChan    chan struct{}  // closed after shutdownWg is empty
+	shutdownDone    chan struct{}  // closed after that, when the outbox is empty too
 	shutdownWg      sync.WaitGroup // the WebSockets, from enter to the end
 	shutdownMu      sync.Mutex     // so that no WebSocket enters after Shutdown started to wait
-	isShutdown      atomic.Bool
+	isShutdown      atomic.Bool    // Shutdown started. Open pages still work, see IsClosing
+	isDown          atomic.Bool    // as shutdownDone
+	closeBy         time.Time      // when the last page gets its close message, with shutdownMu
 
 	warnNoReadLimit sync.Once
 
