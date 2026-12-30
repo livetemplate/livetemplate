@@ -22,7 +22,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 | Memory stays high after many updates | Sets `fullsweep_after`, or starts the garbage collector by hand | Measured: a page keeps 0.8 KB more after 100 updates, and 10,000 updates do not make it larger. Go frees the rest after about 2 minutes | Nothing to do |
 | A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself.** The page stays for 1 to 16 minutes, and longer behind a proxy that does not test its connections. After M5d, core closes it after about 3 minutes | M5d, Phase D |
 | Work in the background holds old data | Copies single values before the work | Core gives `Async` no state, and a test checks it. A function of the app can still hold it | Built in M5b, Phase F |
-| The program does not know the memory limit of its container | Sets many options of the Elixir runtime | **An app from lvt gets a limit in Kubernetes, but Go does not know it** | New work in the generator, with M5h |
+| The program does not know the memory limit of its container | Sets many options of the Elixir runtime | **An app from lvt gets a limit in Kubernetes, but Go does not know it** | After M5, in the [release after it](roadmap.md#the-release-after-m5) |
 
 ## Speed
 
@@ -40,8 +40,8 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 
 | Trap | What a LiveView developer does | LiveTemplate | Step |
 |---|---|---|---|
-| Typed text goes away after a break | Gives each form an `id` and a `phx-change` | The text stays | M4b and M5d |
-| Data of the page goes away after a break | Moves it to the address, to the database or to a library | Only fields with an `lvt` tag stay. After M5i, the page goes on if `Mount` gives the same data as before | M5i (owner, 2026-12-27) |
+| Typed text goes away after a break | Gives each form an `id` and a `phx-change` | The text stays, if its field is still on the page | M4b and M5d |
+| Data of the page goes away after a break | Moves it to the address, to the database or to a library | **The same trap.** Today, only fields with an `lvt` tag stay. After M5i, only what is in the address or in the database stays | Open in M5. In the [release after M5](roadmap.md#the-release-after-m5), the page goes on if `Mount` gives the same data as before (owner, 2026-12-30) |
 | `subscribe` runs two times | Asks `connected?` first | No check is necessary. A refused topic at the first page load gives "Forbidden" with the status 403 | Done: `TestRefusedTopic`, and `TestRefusedTopicAfterABreak` in Chrome |
 | The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
 | After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
@@ -53,7 +53,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 
 - **Rights.** Only the app knows who can do what. Core can show which actions have no check.
 - **Old data.** If core loads data one time for two uses, the data can be some seconds older. M5 does this only for the open pages of one user, and it reads again if a record changed in the meantime ([M5i](details/m5i.md), decision 12).
-- **The memory limit of the program.** A library must not change it for a full program without a sign. So the generator does it for new apps. For other apps, the plan of M5h must find an answer.
+- **The memory limit of the program.** A library must not change it for a full program without a sign. So the generator will do it for new apps, in the release after M5. The docs then show the lines for other apps.
 
 ## How this page is used
 

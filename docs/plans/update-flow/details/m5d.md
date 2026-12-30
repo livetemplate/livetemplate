@@ -33,7 +33,7 @@ The reports, the 43 tests and the patches are outside the repository. Use them a
 | 1 | What does the user see after a lost click? | A note, without any work in the app |
 | 2 | The user comes back to the tab, and the connection is good. Does the page stay as it is? | Yes |
 | 3 | Does the browser load links to other paths in the usual way? | Yes. Asked again with the measured times: yes, and the browser fetches the page when the mouse button goes down |
-| 4 | Without a WebSocket, can the user click on while a report runs? | Yes, with an answer in two pieces |
+| 4 | Without a WebSocket, can the user click on while a report runs? | Yes, with an answer in two pieces. Moved to the release after M5 on 2026-12-30. In M5, the click waits |
 | 5 | Does the client send a typed text again that the server never got? | No. The text stays on the page, and the note comes |
 | 6 | Does the page also show a note without a click, when the connection is away for more than 10 seconds? | No, only after a click (2026-12-30) |
 | 7 | An app has a sign-out link that works by GET. The browser fetches a link when the button goes down, also at the start of a scroll on a phone. Does the client leave out links that look like a sign-out? | Yes, as decision 1 says. The lead decided it and told the owner (2026-12-30) |
@@ -72,7 +72,7 @@ The note on a phone. The app can use its own text and look:
 
 ## Decisions
 
-Already decided, and not open here: the client saves no click (question 4 of [m5.md](../m5.md)). After a break, the page goes on if `Mount` gives the same data as before, and else it starts again (owner, 2026-12-27). Phase A of [M5i](m5i.md) builds this last, and the client needs no part of it here. An action that was sent is never sent again. One exception is safe, because the server ran nothing: a submit whose file the server does not have any more (M5f, decision 8). Question 5 made no other exception. `IsReconnect` keeps the meaning of v0.39.12 ([m5b.md](m5b.md), decision 16).
+Already decided, and not open here: the client saves no click (question 4 of [m5.md](../m5.md)). After a break, the page starts again. A rule for a page that goes on comes in the release after M5 ([M5i](m5i.md#for-the-release-after-m5)), and the client needs no part of it here. An action that was sent is never sent again. One exception is safe, because the server ran nothing: a submit whose file the server does not have any more (M5f, decision 8). Question 5 made no other exception. `IsReconnect` keeps the meaning of v0.39.12 ([m5b.md](m5b.md), decision 16).
 
 **Links (Phase A)**
 
@@ -122,7 +122,8 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
      - Phase C does not turn on the 12 seconds for the first tree before core sends parts (decision 12). The browser says nothing about a message before all of it is there, so a large first tree on a slow network looks like a silent WebSocket (read)
    - The request for the page over HTTP ends after 30 seconds without a piece of the answer. If the user comes back during it, it has 2 more seconds, and then a new try starts
      - because: otherwise a request that gets no answer holds the page for ever, also after the server is good again (ran in Chrome)
-     - The cost: over HTTP, a `Mount` of more than 30 seconds never shows. Nothing of the answer comes while it runs
+    - The cost: over HTTP, a `Mount` of more than 30 seconds never shows. Nothing of the answer comes while it runs
+    - A page with "Loading" is different: core said that slow work runs. Its request has no limit of 30 seconds and none of 2 seconds. It works like this today, and the work otherwise starts again without end. Decided on 2026-12-30, because the first of two pieces does not come in M5 (open)
    - A page with "Loading" asks again in the state `http`, with waits up to 30 seconds. Each time it tries the WebSocket first, and then HTTP, because two requests at the same moment run `Mount` two times. A click ends the open request, and the asking goes on after its answer
      - After a first error 502, 503 or 504, the client tries 6 more times before the error shows, and not 5 times as today | because: half of each wait is chance now, and a server that starts again needs up to 31 seconds
    - If the server sends this request to a different address, the browser goes there. If it refuses with 401, 403 or 404, the browser loads the page again, but only if the page had a connection before. So a person who signed out sees the sign-in page, and a first load never repeats without end
@@ -209,20 +210,9 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
       - Decision 14 of [M5b](m5b.md) has the tests, and the core part of M5b Phase E builds it. The client needs no code
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
-18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
-    - The result does not use the data of the first request, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result. After M5i there are no stored fields, so core only runs `Mount`
-    - The cost: `Mount` runs one more time, and the result does not find a field without a tag that the action set
-    - The copy of the page in core counts the open work. Otherwise the answer to the next click ends "Loading" too early (open: M5b Phase E)
-    - If the answer ends without its second piece, the client asks for the full page, and the user sees "No answer". In a trial, a `WriteTimeout` shorter than the work gave exactly this: the first piece, and then an error (ran)
-    - So core takes the write limit away after the first piece is out, with the same code as decision 6 of [M5f](m5f.md). It sets the limit again for the second piece. If a middleware has no `Unwrap`, core cannot do this, and the log has one warning (open)
-      - because: each app with the usual limit of 15 seconds otherwise finds this fault in production. Over a WebSocket, such work has no limit today
-    - While the work runs, core writes an empty line each 20 seconds, with a short limit of its own. The usual limit of nginx is 60 seconds without data. With a limit of 3 seconds, nginx cut a report of 6 seconds, and an empty line each second prevented this (ran)
-    - `Shutdown` ends such work, as it does over a WebSocket. `Server.Shutdown` alone waits for it (ran)
-    - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup`. Today both count only WebSockets (read)
-    - If three such answers are open, the line waits until one ends. A browser opens six connections to a server without HTTP/2. With six open answers, a click waited 4 seconds (ran in Chrome). M5f uses two for files
-    - alternative: keep the answer until the work is complete, as in decision 15 of M5b | because: with decision 17, a report of 20 seconds then stops each click for 20 seconds
-    - The first piece arrived alone through the compression of chi and of `gzhttp`, and through a proxy in Go (ran). Behind `http.TimeoutHandler` or a middleware without `Unwrap`, `Flush` returns an error, and a small piece waits as in decision 15 of M5b (ran). The middleware in the lvt kits `multi` and `single` has no `Unwrap` (read), and M5f Phase C repairs it. For nginx, core sends `X-Accel-Buffering: no`. With gzip in nginx, the first piece came alone only with this header (ran)
-    - A redirect in the second piece has its flash in the message, as over the WebSocket, because the headers are already gone. Decision 5 of M5c names this
+18. The answer in two pieces moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). In M5, an action over HTTP that calls `Async` gets one answer, when the work is complete ([M5b](m5b.md), decision 15). The JSON request for the first tree works this way already.
+    - The cost: with decision 17, the next click waits until the report is there. In v0.39.12 it does not wait, but the report never comes
+    - The reader in `transport/answer.ts` already knows two pieces. It stays, and no answer of M5 has a second one
 
 **The first load (Phase F)**
 
@@ -292,7 +282,6 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 ## Assumptions to verify before building
 
 - A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner accepted this on 2026-12-26.
-- A hosted proxy lets the first piece of decision 18 and its empty lines through. nginx and a proxy in Go were in the trial.
 - If a page connects again while core still holds its old WebSocket, core gives the page id to the new one. `takeover.go` does this (read).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
 - The 401, 403 and 404 of decision 5 come also from an app with its own sign-in in front of the handler.
@@ -302,7 +291,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 - **Phase A**, when Phase C of [M5e](m5e.md) is merged. Both change `livetemplate-client.ts`.
 - **The note as a new file**, with the text, the look and the switch of decision 14.
 - **Phase C** waits for the core part of M5b Phase E and for M5c Phase C. M5c brings the redirect that the states need.
-- **The core half of decisions 17 and 18** belongs to M5b Phase E, so it is built one time.
+- **The core half of decision 17** and the one answer of decision 18 belong to M5b Phase E.
 
 ## Phases
 
@@ -354,6 +343,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] The same person has text that is not sent. The text stays, and the third note shows with a link to the sign-in page.
 - [ ] A return to the tab in less and in more than 2 seconds without a pong. A selected row stays selected with a good connection.
 - [ ] `TestBackToHTTPPage` (new) in Chrome: a page without a WebSocket comes back from the cache of the browser, and the next click works.
+- [ ] A page without a WebSocket has work of 40 seconds in `Mount`. "Loading" shows, the result comes, and the work runs one time. Also if the user leaves the tab and comes back during it.
 - [ ] A network that swallows the WebSocket: the first page works after 3 seconds, and the next page of the tab at once. A 404 without the header of core loads nothing.
 - [ ] With a false clock: 1,000 pages lose the server at one moment, and no 100 milliseconds have more than 25% of the first tries. A server that closes each new connection after the first tree gets at most 5 tries from one page in 30 seconds.
 - [ ] `git grep -nE 'useHTTP|wsRetryFailures|connectGeneration|navigationEpoch|autoReconnect'` in the source of the client finds nothing.
@@ -381,12 +371,10 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestTwoClicksOverHTTP` (new) in Chrome: 20 fast clicks on "+1" give 20. `TestM5TwoPostsLoseOne` of the trial sends its requests itself, so it does not prove this step.
+- [ ] `TestAsyncOverHTTPInChrome` (new): an action asks for slow work, and a second click comes during it. The result shows, and then the second click runs. With a `WriteTimeout` shorter than the work, the result still comes. Behind a middleware without `Unwrap`, the page shows "No answer".
 - [ ] A request with a file breaks before and after the end of its body, with HTTP/1 and HTTP/2. Both give "No answer", and the form keeps its file.
 - [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time, with HTTP/1 and with HTTP/2, and also with a close at 0 ms. A generated app of lvtpb is one of the servers.
-- [ ] A report of 3 minutes comes through nginx with its usual settings. `Shutdown` ends a report that still runs.
 - [ ] The answer to a file comes after the answer to a later click: the page shows both changes.
-- [ ] `TestAsyncAnswerInTwoPieces` (new, core, in M5b Phase E): the client gets the first piece before the work ends, through chi with compression. Also behind `http.TimeoutHandler`, where one answer has both. The server waits for a sign of the client, and not for a time.
-- [ ] In Chrome: "Loading" shows, a second click gets its answer, "Loading" stays, and then the result comes. The page also shows the change of the second click. With a `WriteTimeout` shorter than the work, the result still comes. Behind a middleware without `Unwrap`, the page shows "No answer", and "Loading" ends.
 
 ### Phase F: the first load
 
@@ -413,6 +401,8 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 ## Known gaps
 
 - If an app has its own sign-out handler without `Clear-Site-Data`, a second tab can show a page of the old user that the browser fetched before (ran). The first connection then brings the data of the new user (open). A page without LiveTemplate stays until the next load.
+- After each break, an opened row closes, and text in it that is not saved is lost ([M5i](m5i.md), decision 3). So a connection that counts as dead by mistake costs more than a new try.
+- Without a WebSocket, a click waits for slow work of the action before it. nginx ends a request after 60 seconds without data, so a longer report gives "No answer". The release after M5 repairs both.
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.
 - The first tree sends the page a second time, and without compression, if the app did not turn it on. This is the largest cost on a slow network, and no milestone has it.
 - Without a WebSocket, a request with a file goes beside the line. If a click at the same moment changes the same stored field, one change is lost. This is also a known gap of M5f. M5i removes the stored fields, and with them this gap.
@@ -469,8 +459,6 @@ Parts: the address of the WebSocket has `lvt-wire=<number>`, the number that the
 
 Old data: `{"old":true}` and `{"old":false}` are messages of their own, and only on a WebSocket. They take the next type in `testdata/wire.ts`.
 
-Two pieces of an answer: each piece is one complete message on its own line. JSON has no line end inside, so the client reads line by line. The client ignores an empty line. The first line has the reply, and `"more":true` if a second one follows. The second one is a push with `answers`, as over the WebSocket.
-
 The attribute and the events:
 
 - `data-lvt-connection` has the name of the state.
@@ -495,3 +483,37 @@ The states of the note:
 - **High: a good connection counts as dead, and the page starts again.** Act: `TestLargePageSlowNetwork` and a slow action run together, with pings, in Phases C and D.
 - **Medium: M5b, M5c, M5d and M5e change `livetemplate-client.ts`.** Act: only one part at a time works on this file. The sequence is M5e Phase C, then Phases A here, M5c Phase C, and Phases C, E, D and F here.
 - **Medium: the addresses that decision 1 leaves out are a list of words.** Act: `TestPrefetchLeavesOut` has the words. If the owner refuses the list, only the attributes stay.
+
+## For the release after M5
+
+The owner moved this out of M5 on 2026-12-30. The design stays here for the next plan.
+
+### Decision 18: an answer in two pieces
+
+18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
+    - The result does not use the data of the first request, because a later click can have changed it. Core loads the stored fields, runs `Mount` again, and then uses the result. After M5i there are no stored fields, so core only runs `Mount`
+    - The cost: `Mount` runs one more time, and the result does not find a field without a tag that the action set
+    - The copy of the page in core counts the open work. Otherwise the answer to the next click ends "Loading" too early (open: M5b Phase E)
+    - If the answer ends without its second piece, the client asks for the full page, and the user sees "No answer". In a trial, a `WriteTimeout` shorter than the work gave exactly this: the first piece, and then an error (ran)
+    - So core takes the write limit away after the first piece is out, with the same code as decision 6 of [M5f](m5f.md). It sets the limit again for the second piece. If a middleware has no `Unwrap`, core cannot do this, and the log has one warning (open)
+      - because: each app with the usual limit of 15 seconds otherwise finds this fault in production. Over a WebSocket, such work has no limit today
+    - While the work runs, core writes an empty line each 20 seconds, with a short limit of its own. The usual limit of nginx is 60 seconds without data. With a limit of 3 seconds, nginx cut a report of 6 seconds, and an empty line each second prevented this (ran)
+    - `Shutdown` ends such work, as it does over a WebSocket. `Server.Shutdown` alone waits for it (ran)
+    - An open answer counts for `WithMaxConnections` and `WithMaxConnectionsPerGroup`. Today both count only WebSockets (read)
+    - If three such answers are open, the line waits until one ends. A browser opens six connections to a server without HTTP/2. With six open answers, a click waited 4 seconds (ran in Chrome). M5f uses two for files
+    - alternative: keep the answer until the work is complete, as in decision 15 of M5b | because: with decision 17, a report of 20 seconds then stops each click for 20 seconds
+    - The first piece arrived alone through the compression of chi and of `gzhttp`, and through a proxy in Go (ran). Behind `http.TimeoutHandler` or a middleware without `Unwrap`, `Flush` returns an error, and a small piece waits as in decision 15 of M5b (ran). The middleware in the lvt kits `multi` and `single` has no `Unwrap` (read), and M5f Phase C repairs it. For nginx, core sends `X-Accel-Buffering: no`. With gzip in nginx, the first piece came alone only with this header (ran)
+    - A redirect in the second piece has its flash in the message, as over the WebSocket, because the headers are already gone. Decision 5 of M5c names this
+    - The second piece sets the cookie of a flash as a WebSocket does, because the headers are already gone ([M5c](m5c.md), decision 5)
+
+Two pieces of an answer: each piece is one complete message on its own line. JSON has no line end inside, so the client reads line by line. The client ignores an empty line. The first line has the reply, and `"more":true` if a second one follows. The second one is a push with `answers`, as over the WebSocket.
+
+Core must know that the client can read two pieces. A page that was open during the update has the older client, which reads one JSON value. The header `X-Lvt-Page` can be this sign (open).
+
+Make sure before the build that a hosted proxy lets the first piece and its empty lines through. nginx and a proxy in Go were in the trial.
+
+- [ ] A report of 3 minutes comes through nginx with its usual settings.
+- [ ] `TestAsyncAnswerInTwoPieces` (new, core): the client gets the first piece before the work ends, through chi with compression. Also behind `http.TimeoutHandler`, where one answer has both. The server waits for a sign of the client, and not for a time.
+- [ ] In Chrome: "Loading" shows, a second click gets its answer, "Loading" stays, and then the result comes. The page also shows the change of the second click. With a `WriteTimeout` shorter than the work, the result still comes. Behind a middleware without `Unwrap`, the page shows "No answer", and "Loading" ends.
+- [ ] An empty line goes out each 20 seconds. An open answer counts for `WithMaxConnections`, and its end gives the place back.
+- [ ] A click during the work gets its answer, and `.lvt.Pending` stays true. The second piece then has the change of this click and the result.

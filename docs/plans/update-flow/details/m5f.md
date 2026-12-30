@@ -87,7 +87,7 @@ The progress moves, the page stays usable, and an error names its file:
    - alternative: none considered
 6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off while the body arrives and while the action runs. Just before the answer, core sets the write limit of the server, or none if the server has none. This also replaces a write limit that a middleware set for the route, and the docs say it.
    - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults. If the limit starts again before the action, a slow action loses its answer, also in a route whose middleware gave it more time (ran)
-   - The function is `LimitAnswer`. Decision 18 of [M5d](m5d.md) uses the same one
+   - The function is `LimitAnswer`. Decision 15 of [M5b](m5b.md) uses the same one
    - The limit is for 64 KB and not for one byte, because one byte each 29 seconds can otherwise hold a request for ever
    - If a middleware has no `Unwrap`, core cannot do this. It writes one warning with the repair. The generator writes a middleware with `Unwrap`
    - alternative: the docs ask for a longer `ReadTimeout` | because: each customer then finds this fault in production, with a user on a slow phone

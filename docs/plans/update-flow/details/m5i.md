@@ -1,11 +1,10 @@
 # Plan: M5i, where the data of an app lives
 
-After M5i, `Mount` reads the database, and an action writes to it. Core runs `Mount` again when this data changes. The tags `lvt:"persist"` and `lvt:"persist,sync"` go away, and so does the session store. A page goes on after a break, if `Mount` gives the same data as before. The owner's short page is [m5i.md](../m5i.md).
+After M5i, `Mount` reads the database, and an action writes to it. Core runs `Mount` again when this data changes. The tags `lvt:"persist"` and `lvt:"persist,sync"` go away, and so does the session store. After a break, a page starts again, as today. The owner's short page is [m5i.md](../m5i.md).
 
 These words have one meaning in this plan:
 
 - A **socket** is the WebSocket of a page. A **break** ends a socket, and the same page opens a new one.
-- A page that **waits** has no socket at this time. It is in the memory of its server.
 - A page that **starts again** gets what `Mount` gives on an empty state. This is what v0.39.12 does after each break, for a page without a tag.
 - A **store** is the code between an app and its database, for example lvtpb. The **session store** is the interface `SessionStore` of core.
 - A **signal** is a call of `Changed` in a store. A **refresh** is a `Mount` that core runs because of a signal.
@@ -27,16 +26,16 @@ The phases run in this sequence:
 | B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built, not merged |
 | C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C | ☐ |
-| A | A page after a break | core | F | ☐ |
-| G | All suites, the speed, the docs | all | B, C, F, A | ☐ |
+| A | Moves to [the release after M5](#for-the-release-after-m5) | | | |
+| G | All suites, the speed, the docs | all | B, C, F | ☐ |
 
-Phase D (SQL) and Phase E (a form without JavaScript) went away, see decisions 16 to 18. No other phase needs Phase A. If its [stop rule](#phase-a-a-page-after-a-break) applies, M5 comes out without it.
+Phase D (SQL) and Phase E (a form without JavaScript) went away, see decisions 16 to 18.
 
 ### What this plan replaces
 
 | Plan | Decision | After M5i |
 |---|---|---|
-| M5, question 4 | A page starts again after a break | It goes on, but only by the rule of decision 3. The client still sends no click from before the break |
+| M5, question 4 | A page starts again after a break | It starts again in M5 too. In the release after M5, it goes on by the rule of decision 3. The client sends no click from before the break |
 | M5b, 10 and 11 | What a save writes, and one entry for each path | Go away, because no field has a tag. The page id of decision 12 stays |
 | M5b, 14 and 15 | An action over HTTP starts from the stored fields and `Mount` | It starts from `Mount` only. The copy of the tree for each tab stays |
 | M5b, 16 | `IsReconnect` is true if core found stored fields | The rule stays. No field is stored, so each socket has `IsNewConnect`, and `IsReconnect` is never true |
@@ -48,7 +47,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 | Decisions | What occurs | Because |
 |---|---|---|
 | 1 to 8, 10 to 16, 25 to 30 | They go, for example the versions, the marks and the rule for a visit to a different page | There is no record of a page |
-| 9 | Stays: the three parts of a page name | The owner of a page needs it (decision 5) |
+| 9 | Stays: the three parts of a page name | The copy of a page over HTTP and a form with a file need it ([M5b](m5b.md), decisions 13 and 14) |
 | 17, 18, 21 | They stay without records and marks: `ctx.EndSession()` and its message | Decision 22 has the new rule |
 | 19, 20, 22, 23 | Stay: when the other tabs close, code 4001, calls in `Mount` and calls that come late | They need no record. The close after a refused save goes |
 | 24 | Goes: the addresses of direct uploads are a sealed text in the browser | Decision 11 of [M5f](m5f.md) |
@@ -62,31 +61,14 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
      - The same rule put a user without the right back on the forbidden tab, after `Mount` had moved the user away (ran)
 2. Goes away, because decision 1 needs no value from before `Mount`.
 
-**A page after a break (Phase A, the last one before the end)**
+**A page after a break**
 
-3. A page goes on only after a break of its socket, on the same server and within 3 minutes. An action of the user must have run on it. The rule has four steps:
-   - First, the owner of the new request is equal (decision 5). Core compares it before it touches the old socket
-   - Second, core runs `Mount` and `OnConnect` on an empty state with the new request, as v0.39.12 does
-   - Third, if the state after this `Mount` is equal to the state after the last `Mount` of the page, the page goes on. Its own topics, streams and works stay
-   - Fourth, in each other case the new state is the page, and it gets a new page name. The old page ends, but only if the owner was equal
-   - because: each doubt gives the behavior of v0.39.12. A larger form of this rule passed the tests of the attack three times (ran, larger form). This exact rule is open
-   - A state that core cannot compare safely is not equal: a map, a function, a channel, or a pointer that core followed too deep. Core must not read a map that a different goroutine writes
-   - `IsNewConnect` is true in this `Mount` | because: a `Mount` that loads only `if ctx.IsNewConnect()` otherwise gives an empty list (ran)
-   - alternative: the page goes on without `Mount`, as in Blazor | because: a page then keeps the old person if the server changes the person behind an equal cookie. An app without a signal shows old data
-   - alternative: `Mount` on the old state | because: rows came two times, topics and streams ended, and rows of a lost right stayed (ran)
-4. The page object itself waits in the memory of the server, with its private fields, pointers, topics and works. Core encodes nothing, and Redis never gets a field.
-   - alternative: a record of the page in a store | because: after a break, a page came back with half of its state, for example with step 3 and the price 0 (ran)
-   - A new socket waits at most 2 seconds for a method that still runs, for an action and for news. Then the page starts again
-   - A page on which only news of the server ran does not wait | because: after one `Publish`, 100 of 100 viewers waited (ran)
-   - If the memory gets low, the largest page goes first | alternative: the oldest one | because: one browser then pushed out the page of a different user in 5 seconds (ran)
-   - The limit is for the process and looks at its real memory | because: core counted 16 MB for pages that held 1.5 GB behind pointers (ran)
-   - `Shutdown`, a restart and a second server start the page again. The new page name stops an old page on the first server from coming back (ran, larger form). A tab that the user closes sends the code 1001, and its page ends at once. Each other end is a break (ran)
-5. The owner of a page is a hash of the user, the group, the page name, all cookies, all headers and the client certificate. Core leaves out only its own flash cookie, the headers of the transport and the cookies of known statistics scripts.
-   - because: a name that core does not know must start a page again, and not leak. So each name that core leaves out must be safe
-   - alternative: a list of headers that name a user | because: a second person got the data through a header that was not in the list (ran)
-   - Only whole names of statistics scripts are on the list, and each has a test | because: `__Host-`, `_gallery_session` and `ph_session` can be login cookies (ran). `loginOf` on the branch `m5b-page` already has these names
-   - If an answer sets a new cookie, it becomes a part of the owner. If an answer changes a cookie, the page starts again after a break | because: this can be a new person (ran)
-   - A cookie or a header that is new in each request starts the page again at each break. The log names it, without its value (open)
+3. Decisions 3 to 5 and Phase A move to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). In M5, each page starts again after a break, and core keeps no page without a socket.
+   - because: M5 is ready earlier, and no other phase needs them
+   - The cost: an opened row closes, also in an app that keeps it open today with a tag. Text in this row that is not saved is lost (ran, client `9d13da0`). A field that must stay goes into the address
+   - If a record or a right went away during the break, the page still loads again and shows 404 or 403. The mark `~back` does this ([M5d](m5d.md), decision 20). It does not need this part
+   - The check of the cookies stays where M5 uses it: a form with a file, the copy of a page over HTTP, and the sign-out (`loginOf`, `sameLogin`)
+
 6. Goes away, because core puts no field into a store.
 
 **The session store goes away (Phase F)**
@@ -166,10 +148,12 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 
 **The tags go away (Phase F)**
 
-19. An app with a tag `lvt:"persist"` does not start. The compiler does not check tags, so the start is the first moment. The error names each field and the four new places: `Mount`, the address, the database, or a plain field. For `sync` it also names `Publish`, because the tab sync goes with the tags.
+19. An app with a tag `lvt:"persist"` does not start. The compiler does not check tags, so the start is the first moment. The error names each field and the four new places: `Mount`, the address, the database, or a plain field. It says that a plain field goes away at a reload and at each break, and that the address keeps a field after both. For `sync` it also names `Publish`, because the tab sync goes with the tags.
     - because: a tag that does nothing loses data, and nobody sees it
     - alternative: a line in the log | because: nobody reads it
-20. lvtpb moves the number of rows shown (`.More`) into the address. "Show more" is a link with the number, and works without JavaScript (open). This is a part of Phase C, because the tag of `.More` goes with it.
+20. "Show more" in the address moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). In M5, the number of rows shown (`.Shown` in `lvtpb.State`) is a plain field, and Phase F removes its tag.
+    - because: with the tag, an app does not start (decision 19)
+    - The cost: after a reload or a break, the list has its first rows only. A second tab does not follow. Without a WebSocket, each click starts from the first rows, so "Show more" never shows a third part (read, `lvtpb/live.go :: window`). Today all three work
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
@@ -194,10 +178,12 @@ A script counted the fields with a tag, without tests (ran). I gave each field i
 | The login cookie | 0 | 2 | 4 | 0 |
 | All, 117 | 50 | 36 | 30 | 1 |
 
+This count was made when a page still went on after a break. Of the 31 plain fields, those that must stay after a break now need the address. The audit of Phase F reads them again.
+
 An existing app takes these steps:
 
 1. It starts with the new version, and the error lists its fields.
-2. It removes the tag of the fields in the first two lines. A plain field goes away at a reload, at each click over HTTP, and at a break that decision 3 does not cover.
+2. It removes the tag of the fields in the first two lines. A plain field goes away at a reload, at each click over HTTP, and at each break. If the field opens a row with a form, it goes into the address, because its typed text is otherwise lost at a break.
 3. It reads the fields for the address with `ctx.GetString` in `Mount`, and changes the buttons to links.
 4. It moves the rest to its database, and loads it in `Mount`.
 5. For a field with `sync`, an app with SQL calls `Publish` after the write. With PocketBase, the signal does this.
@@ -210,7 +196,6 @@ An existing app takes these steps:
 | core | `reads.go` (new), `run.go`, `context.go`, `connection.go`, `mount.go`, `mount_work.go`, `template.go`, `pubsub/redis.go` | 1, 8 to 11a |
 | core | `state.go`, `stored_fields.go`, `stored_save.go`, `stored_record.go`, `session_stores.go`, `session_redis.go`, `check_store.go`, `opened_pages.go`, `health.go`, `template.go` | 7, 19 |
 | core | `direct_uploads.go`, `end_session.go`, `inspect_record.go` | 7, 21, 22 |
-| core | `kept_page.go` (new), `connection.go`, `mount.go`, `page_id.go`, `takeover.go`, `end_session.go` | 3 to 5 |
 | client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
 | lvt | `lvtpb/typed.go`, `lvtpb/gen_store.go` (new), `lvtpb/hooks.go`, `lvtpb/register.go`, `lvtpb/pagecmd.go`, `lvtpb/live.go`, `internal/starters/pocketbase/files/` | 12 to 15, 20 |
@@ -220,7 +205,6 @@ An existing app takes these steps:
 
 - An older client works with the new core (open). It never says that it is hidden, so its page refreshes also while hidden (read). The client of today needs up to 20 seconds in Chrome to connect again (ran), and M5d makes this fast.
 - A list rule of PocketBase that reads a second collection wakes the page. `EXPLAIN` of the query can name each collection, as lvtpb does for views (open).
-- No usual proxy names the user in a header that decision 5 leaves out (read). No real proxy ran.
 
 ## Phases
 
@@ -265,11 +249,10 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `BenchmarkLive_ManyLists` is not slower than on the commit before.
 - [ ] `TestNewWithoutDatabase` (new): an app from `lvt new` compiles, and its `go.mod` names no database.
 - [ ] `TestAddPocketBase` (new): `lvt gen store` adds PocketBase to this app, and it compiles. With a changed `main.go`, the command changes no file and shows the lines.
-- [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.
 - Learn:
 
 ### Phase F: the tags go away
-- Audit: count the fields again with the script, and read each one. Before the store goes, two things must be in: the sealed text for direct uploads ([M5f](m5f.md), first commit of Phase D), and `Mount` after the body of a request with a file ([M5b](m5b.md), Phase E).
+- Audit: count the fields again with the script, and read each one. Decide for each plain field if it opens a row with a form, because such a field needs the address. Before the store goes, two things must be in: the sealed text for direct uploads ([M5f](m5f.md), first commit of Phase D), and `Mount` after the body of a request with a file ([M5b](m5b.md), Phase E).
 - Implementation: decisions 7, 18, 19, 21 and 22, and the examples.
 - [ ] `/simplify` on the diff.
 - [ ] `TestTagStopsTheStart` (new): the error has each field of the state and its type, and `Publish` for a field with `sync`.
@@ -277,13 +260,140 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `TestDirectUploadsOnTwoServersAtTheSameMoment` (today) passes with the new place. A wrong address is refused, as today.
 - [ ] `TestEndSession` and `TestEndSession_OtherServer` (today) pass without their lines about records. `TestEndSession_OtherApp` (today): two apps in one process, and two apps with one Redis for messages, do not close pages of each other.
 - [ ] `TestFormSteps` (new) in Chrome, without JavaScript: the example with hidden fields has three steps, Back, a reload, an error of a field, and two tabs at the same time.
+- [ ] `TestRowInTheAddress` (new) in Chrome: a row with its number in the address stays open after a break, and the typed text in it stays. A row in a plain field closes.
+- [ ] The tests of "Show more" in lvtpb pass without the tag of `.Shown`. The tests for a reload and for a second tab have their new result, and the changelog names it.
 - [ ] `TestInspectPlainField` (new): the tool marks the action over HTTP of decision 21, and not the same action over a WebSocket.
 - [ ] Each example of docs passes its browser tests. The counter uses a database.
 - Learn:
 
+### Phase G: the end
+- [ ] `/simplify` on the diff.
+- [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
+- [ ] A click, a page load and an idle viewer are not worse than on v0.39.12.
+- [ ] `defaults.md` names the test of each line that this plan changes.
+
+## Constraints
+
+- Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
+- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`. A state can have `BeforeMount`.
+- M5i comes out together with M5. Nothing is pushed or released.
+
+## Known gaps
+
+- Data that an action loads into the state gets no refresh, until the page starts again (ran).
+- After a break, a row in a plain field closes, and the text in it that is not saved is lost. The app can put the row into the address. The release after M5 repairs the case that nothing else changed.
+- "Show more" of lvtpb has the three gaps of decision 20. The release after M5 repairs them.
+- A refresh writes over text that is not saved, if `Mount` sets the same field (ran). A `Remount` does this today, but a signal comes more often. The browser keeps the text of the field that has the cursor.
+- A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
+- Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
+- An app with PocketBase cannot have its data on several servers.
+- A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
+- A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. The mark `~back` closes this gap ([M5d](m5d.md), decision 20).
+- An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.
+- A program without a LiveTemplate handler cannot send a signal.
+- A `Mount` that writes at each run stops after three refreshes. A page can then stay old, and core logs a warning.
+- A refresh keeps a running `Stream` with the same key, also if `Mount` now gives it a different source. [M5g](m5g.md) repairs it in the release after M5.
+- An upload over HTTP that writes does not have its change in the answer. The page gets it at the next load.
+
+## Contract
+
+```go
+// BeforeMount of a state runs before each Mount, on the same state. A library puts it on
+// a type that an app embeds in its state. Its error is handled as an error of Mount.
+func (s *T) BeforeMount(ctx *livetemplate.Context) error
+```
+
+What a page shows after a refresh, a link or a `Remount`:
+
+| What `Mount` does with a field | The field after it |
+|---|---|
+| Always sets it | what `Mount` gives, also if the user changed it |
+| Sets it only sometimes, and this time it does not | stays as it was |
+| Sets it only if it is empty: a start value, a key, a version, a list | stays as it was, so a list gets old |
+| Changes what is there, for example the tab of a user without the right | what `Mount` makes of it |
+| Adds rows to what is there | has the rows two times, as with `Remount` today |
+| Never sets it: only an action or news does, or it has `json:"-"` | stays |
+
+```go
+// Reads says that the page of ctx shows rows of set. where are pairs of a field and its
+// value. A store calls it before its query. In a ctx that is of no page, it does nothing.
+// where must have an even number of strings, else the page reads the whole set.
+// Only equal values filter. For each other filter, leave the field out.
+func Reads(ctx context.Context, set string, where ...string)
+
+// Changed says that rows of set changed. A store calls it after the commit, with each row as
+// it was and as it is. Without rows, it concerns each page that reads set.
+// A row without a filtered field concerns each page that filters by that field.
+// Call Changed after the commit. A change that a Mount cannot read yet gets lost.
+func Changed(ctx context.Context, set string, rows ...map[string]string)
+```
+
+## Risks to act on
+
+- **High: a person gets the page of a different person.** Act: the tests in `internal/twopeople` (decision 23), and `TestEndSession` with `TestEndSession_OtherServer`. No page waits without a socket in M5.
+- **High: a page stays old, and nobody sees it.** Act: `TestReadsOrder`, `TestReadsTwoServers` and `TestReadsAfterAnError`. The tool shows a query without the `ctx` of the page (open).
+- **High: an app that used `sync` forgets `Publish`.** Act: the error of decision 19 names `Publish` for each field with `sync`.
+- **Medium: an app puts an opened row into a plain field, and its user loses typed text at a break.** Act: the error of decision 19 and the changelog name the address.
+- **Medium: PocketBase stops an app in production.** Act: the generator pins its version.
+
+## For the release after M5
+
+The owner moved this out of M5 on 2026-12-30. The design stays here for the next plan.
+
+A page that **waits** has no socket at this time. It is in the memory of its server.
+
+### Decisions 3 to 5: a page after a break
+
+3. A page goes on only after a break of its socket, on the same server and within 3 minutes. An action of the user must have run on it. The rule has four steps:
+   - First, the owner of the new request is equal (decision 5). Core compares it before it touches the old socket
+   - Second, core runs `Mount` and `OnConnect` on an empty state with the new request, as v0.39.12 does
+   - Third, if the state after this `Mount` is equal to the state after the last `Mount` of the page, the page goes on. Its own topics, streams and works stay
+   - Fourth, in each other case the new state is the page, and it gets a new page name. The old page ends, but only if the owner was equal
+   - because: each doubt gives the behavior of v0.39.12. A larger form of this rule passed the tests of the attack three times (ran, larger form). This exact rule is open
+   - A state that core cannot compare safely is not equal: a map, a function, a channel, or a pointer that core followed too deep. Core must not read a map that a different goroutine writes
+   - `IsNewConnect` is true in this `Mount` | because: a `Mount` that loads only `if ctx.IsNewConnect()` otherwise gives an empty list (ran)
+   - alternative: the page goes on without `Mount`, as in Blazor | because: a page then keeps the old person if the server changes the person behind an equal cookie. An app without a signal shows old data
+   - alternative: `Mount` on the old state | because: rows came two times, topics and streams ended, and rows of a lost right stayed (ran)
+4. The page object itself waits in the memory of the server, with its private fields, pointers, topics and works. Core encodes nothing, and Redis never gets a field.
+   - alternative: a record of the page in a store | because: after a break, a page came back with half of its state, for example with step 3 and the price 0 (ran)
+   - A new socket waits at most 2 seconds for a method that still runs, for an action and for news. Then the page starts again
+   - A page on which only news of the server ran does not wait | because: after one `Publish`, 100 of 100 viewers waited (ran)
+   - If the memory gets low, the largest page goes first | alternative: the oldest one | because: one browser then pushed out the page of a different user in 5 seconds (ran)
+   - The limit is for the process and looks at its real memory | because: core counted 16 MB for pages that held 1.5 GB behind pointers (ran)
+   - `Shutdown`, a restart and a second server start the page again. The new page name stops an old page on the first server from coming back (ran, larger form). A tab that the user closes sends the code 1001, and its page ends at once. Each other end is a break (ran)
+5. The owner of a page is a hash of the user, the group, the page name, all cookies, all headers and the client certificate. Core leaves out only its own flash cookie, the headers of the transport and the cookies of known statistics scripts.
+   - because: a name that core does not know must start a page again, and not leak. So each name that core leaves out must be safe
+   - alternative: a list of headers that name a user | because: a second person got the data through a header that was not in the list (ran)
+   - Only whole names of statistics scripts are on the list, and each has a test | because: `__Host-`, `_gallery_session` and `ph_session` can be login cookies (ran). `loginOf` on the branch `m5b-page` already has these names
+   - If an answer sets a new cookie, it becomes a part of the owner. If an answer changes a cookie, the page starts again after a break | because: this can be a new person (ran)
+   - A cookie or a header that is new in each request starts the page again at each break. The log names it, without its value (open)
+
+What a page shows after a break. "Goes on" means that all fields stay. "Starts again" means that all fields come from the new `Mount`:
+
+| What occurred | The page |
+|---|---|
+| The user opened a row, and `Mount` gives the same data | goes on |
+| `Mount` adds rows to its list, or subscribes behind a private flag | goes on, with each row one time and with its topics |
+| `Mount` gives different data: a changed row, less after a lost right, a new key, the time or a random value | starts again |
+| `Mount` returns an error, or a refused topic | starts again with this error. [M5h](m5h.md), decision 16, has the refused topic |
+| No action of the user ran on the page | starts again |
+| A cookie, the user or a header changed | starts again. Core does not touch the page of the other owner |
+| More than 3 minutes, a restart, a different server, or a socket that waited 2 seconds for a method | starts again |
+| A signal, a link or a `Remount` ran `Mount` on the page before the break | open, see the audit of [Phase A](#phase-a-a-page-after-a-break) below |
+| The page works over HTTP | no page waits. Each click starts from `Mount` |
+
+Files: `kept_page.go` (new), `connection.go`, `mount.go`, `page_id.go`, `takeover.go` and `end_session.go` in core.
+
+Make sure before the build that no usual proxy names the user in a header that decision 5 leaves out (read). No real proxy ran.
+
+Two gaps come with this part. The owner accepted both on 2026-12-27:
+
+- Data that an action loads is old after a break too (ran). If the user loses the right to it during a break, it can stay on the page. v0.39.12 removes it.
+- The server can change the person behind an equal cookie. If `Mount` gives the same data for both persons, the next person sees the open page. An app with an `Authenticator` does not have this gap.
+
 ### Phase A: a page after a break
 
-A new attack tests the finished phase before it goes into a branch. This is the stop rule. If the attack finds data of a different person, lost data or wrong data, decisions 3 to 5 go away. Each page then starts again after a break, as today.
+A new attack tests the finished phase before it goes into a branch. This is the stop rule. If the attack finds data of a different person, lost data or wrong data, decisions 3 to 5 go away. Each page then starts again after a break, as in M5.
 
 - Audit, before any code:
   - A signal, a link and a `Remount` run `Mount` on the page as it is. The state after it also has the open row, so a `Mount` on an empty state cannot give an equal one (read). Such a page starts again, for example after the user added a task. Find a safe compare, or tell the owner
@@ -306,84 +416,8 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - [ ] The full suite of core passes with `-race` on this rule. The new attack found nothing, or the stop rule applied.
 - Learn:
 
-### Phase G: the end
-- [ ] `/simplify` on the diff.
-- [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
-- [ ] A click, a page load and an idle viewer are not worse than on v0.39.12.
-- [ ] `defaults.md` names the test of each line that this plan changes.
+### Decision 20: "Show more" in the address
 
-## Constraints
+lvtpb moves the number of rows shown (`.Shown`) into the address. "Show more" is a link with the number, and works without JavaScript (open).
 
-- Core has no database, and no name of one. Only `Reads` and `Changed` are new for a store.
-- No option, no new attribute, no new method for an app on `Context` other than the standard `Value`. A state can have `BeforeMount`.
-- M5i comes out together with M5. Nothing is pushed or released.
-
-## Known gaps
-
-- Data that an action loads into the state gets no refresh, and it is old after a break too (ran). If the user loses the right to it during a break, it can stay on the page. v0.39.12 removes it. The owner accepted this on 2026-12-27.
-- The server can change the person behind an equal cookie. If `Mount` gives the same data for both persons, the next person sees the open page. An app with an `Authenticator` does not have this gap. The owner accepted this on 2026-12-27.
-- A refresh writes over text that is not saved, if `Mount` sets the same field (ran). A `Remount` does this today, but a signal comes more often. The browser keeps the text of the field that has the cursor.
-- A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
-- Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
-- An app with PocketBase cannot have its data on several servers.
-- A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
-- A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. A mark from the client for a reconnect would close this gap.
-- An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.
-- A program without a LiveTemplate handler cannot send a signal.
-- A `Mount` that writes at each run stops after three refreshes. A page can then stay old, and core logs a warning.
-- A refresh keeps a running `Stream` with the same key, also if `Mount` now gives it a different source.
-- An upload over HTTP that writes does not have its change in the answer. The page gets it at the next load.
-
-## Contract
-
-```go
-// BeforeMount of a state runs before each Mount, on the same state. A library puts it on
-// a type that an app embeds in its state. Its error is handled as an error of Mount.
-func (s *T) BeforeMount(ctx *livetemplate.Context) error
-```
-
-What a page shows after a refresh, a link or a `Remount`:
-
-| What `Mount` does with a field | The field after it |
-|---|---|
-| Always sets it | what `Mount` gives, also if the user changed it |
-| Sets it only sometimes, and this time it does not | stays as it was |
-| Sets it only if it is empty: a start value, a key, a version, a list | stays as it was, so a list gets old |
-| Changes what is there, for example the tab of a user without the right | what `Mount` makes of it |
-| Adds rows to what is there | has the rows two times, as with `Remount` today |
-| Never sets it: only an action or news does, or it has `json:"-"` | stays |
-
-What a page shows after a break. "Goes on" means that all fields stay. "Starts again" means that all fields come from the new `Mount`:
-
-| What occurred | The page |
-|---|---|
-| The user opened a row, and `Mount` gives the same data | goes on |
-| `Mount` adds rows to its list, or subscribes behind a private flag | goes on, with each row one time and with its topics |
-| `Mount` gives different data: a changed row, less after a lost right, a new key, the time or a random value | starts again |
-| `Mount` returns an error, or a refused topic | starts again with this error. [M5h](m5h.md), decision 16, has the refused topic |
-| No action of the user ran on the page | starts again |
-| A cookie, the user or a header changed | starts again. Core does not touch the page of the other owner |
-| More than 3 minutes, a restart, a different server, or a socket that waited 2 seconds for a method | starts again |
-| A signal, a link or a `Remount` ran `Mount` on the page before the break | open, see the audit of [Phase A](#phase-a-a-page-after-a-break) |
-| The page works over HTTP | no page waits. Each click starts from `Mount` |
-
-```go
-// Reads says that the page of ctx shows rows of set. where are pairs of a field and its
-// value. A store calls it before its query. In a ctx that is of no page, it does nothing.
-// where must have an even number of strings, else the page reads the whole set.
-// Only equal values filter. For each other filter, leave the field out.
-func Reads(ctx context.Context, set string, where ...string)
-
-// Changed says that rows of set changed. A store calls it after the commit, with each row as
-// it was and as it is. Without rows, it concerns each page that reads set.
-// A row without a filtered field concerns each page that filters by that field.
-// Call Changed after the commit. A change that a Mount cannot read yet gets lost.
-func Changed(ctx context.Context, set string, rows ...map[string]string)
-```
-
-## Risks to act on
-
-- **High: a person gets the page of a different person.** Act: `TestNextPerson`, `TestSignOutWhileAPageWaits` and the new attack. The stop rule of Phase A applies.
-- **High: a page stays old, and nobody sees it.** Act: `TestReadsOrder`, `TestReadsTwoServers` and `TestReadsAfterAnError`. The tool shows a query without the `ctx` of the page (open).
-- **High: an app that used `sync` forgets `Publish`.** Act: the error of decision 19 names `Publish` for each field with `sync`.
-- **Medium: PocketBase stops an app in production.** Act: the generator pins its version.
+- [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.

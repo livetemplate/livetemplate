@@ -43,6 +43,39 @@ The steps are in this sequence. They change six projects:
 
 In each step, I examine your apps for these problems and fix them.
 
+## The release after M5
+
+Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then comes out about two days earlier, and the repairs of the leaks do not need these parts. The faster way to run a page comes first in that release.
+
+| Part | What the user or the developer gets | More |
+|---|---|---|
+| 1. Core runs the page itself | An update takes about a third of the time or less, and no app changes its code | [Plan](../template-runner.md) |
+| 2. One source of events, `Feed` | An open page needs no goroutine (a small thread of Go) for its events. After a link from room 1 to room 2, no event of room 1 comes | [M5g](m5g.md) |
+| 3. A page goes on after a short break | An opened row stays open after a tunnel | [Design](details/m5i.md#for-the-release-after-m5) |
+| 4. "Loading" at once without a WebSocket | The user can click on while a slow report runs | [Design](details/m5d.md#for-the-release-after-m5) |
+| 5. Two extras in apps from lvt | "Show more" stays after a reload. The app knows the memory limit of its container | ["Show more"](details/m5i.md#for-the-release-after-m5), [memory limit](details/m5h.md#for-the-release-after-m5) |
+| Possibly later: shared lists | A change for many viewers of the same list is faster | [The last part below](#after-m5-core-runs-the-page-itself) |
+
+[M5](m5.md#what-moves-to-the-release-after-m5) says what a user sees until then.
+
+### After M5: core runs the page itself
+
+This is the first change of that release. Today, the template package of Go runs the page for each update, and this takes 94% of the time. In a trial, core ran the prepared page itself. The page and its messages did not change.
+
+| One update, 100 rows | Today | Trial |
+|---|---|---|
+| A page with fields and one condition in each row | 0.67 ms | 0.11 ms |
+| A page that also calls functions and methods | 2.58 ms | 0.92 ms |
+| A push of the second page to 100 viewers | 282 ms | 105 ms |
+
+These numbers are from the Go version of today. Go 1.28 is not released yet, and it makes the second page itself faster. There, the trial was only 1.7 times faster than today's code. My limit was 2 for the part that runs the template, so the trial missed it for this page.
+
+It comes after M5 because each page of each app goes through this code. The tests found five faults in the trial in one day. In a release of its own, a new fault is easy to find.
+
+The [plan](../template-runner.md) has the open points, the phases and the tests.
+
+**Shared lists can come back on it later.** The idea is that core builds an equal list one time for all its viewers. It left M5, because an attack stopped the server and put a row of one viewer into the page of a different one. With the trial above, these two attacks did not work, because each viewer runs the list on its own data. A push of equal lists took 6.4 ms, and not 70 ms. I recommend it only after this change was in a release, and after a new attack.
+
 ## The parts of each stage
 
 An update goes through stages, for example "find the changes" or "write the message". Today, the code of most stages is one block of conditions. On 2026-12-20, we agreed to divide each stage into seven kinds of part:
@@ -219,24 +252,6 @@ A key is the name of a row in a list.
 - Docs site: show the tool on a page.
 
 After each step, I add what we learned to the notes for your blog. After M6, I write a draft of the post.
-
-### After M5: core runs the page itself
-
-This is the first change of the release after M5, and it does not go into M5. Today, the template package of Go runs the page for each update, and this takes 94% of the time. In a trial, core ran the prepared page itself. The page and its messages did not change.
-
-| One update, 100 rows | Today | Trial |
-|---|---|---|
-| A page with fields and one condition in each row | 0.67 ms | 0.11 ms |
-| A page that also calls functions and methods | 2.58 ms | 0.92 ms |
-| A push of the second page to 100 viewers | 282 ms | 105 ms |
-
-These numbers are from the Go version of today. Go 1.28 is not released yet, and it makes the second page itself faster. There, the trial was only 1.7 times faster than today's code. My limit was 2 for the part that runs the template, so the trial missed it for this page.
-
-It comes after M5 because each page of each app goes through this code. The tests found five faults in the trial in one day. In a release of its own, a new fault is easy to find.
-
-The [plan](../template-runner.md) has the open points, the phases and the tests.
-
-**Shared lists can come back on it later.** The idea is that core builds an equal list one time for all its viewers. It left M5, because an attack stopped the server and put a row of one viewer into the page of a different one. With the trial above, these two attacks did not work, because each viewer runs the list on its own data. A push of equal lists took 6.4 ms, and not 70 ms. I recommend it only after this change was in a release, and after a new attack.
 
 ## Details
 

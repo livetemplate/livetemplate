@@ -1,6 +1,6 @@
 # Plan: M5h, good defaults for the first page
 
-After M5h, `Async` works in `Mount`, so slow data does not hold the first page. A refused topic gives 403, and the tool shows which actions have no check. A restart sends the pages away in groups, and a new app knows its memory limit. The owner's short page is [m5i.md](../m5i.md).
+After M5h, `Async` works in `Mount`, so slow data does not hold the first page. A refused topic gives 403, and the tool shows which actions have no check. A restart sends the pages away in groups. The owner's short page is [m5i.md](../m5i.md).
 
 `Mount` runs for the page and for the connection, as today.
 
@@ -26,7 +26,7 @@ The owner approved the corrected plan on 2026-12-27. Four attacks found faults, 
 | B | Goes away with decision 1 | | | |
 | C | `Async` in `Mount` | core, docs | nothing | ☑ |
 | D | The tool shows actions and a slow `Mount` | core | C | ☑ |
-| E | The restart and the memory limit | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
+| E | The restart. The memory limit moves to [the release after M5](#for-the-release-after-m5) | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
 | F | All suites, the docs, the changelog | all | A, C, D, E, G | ☐ |
 | G | A topic of `Mount` follows `Mount` | core | A | ☑ |
 
@@ -159,14 +159,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - alternative: core calls `RegisterOnShutdown` by itself | because: `Shutdown` does not wait for these functions. The result was the same as without it: 200 pages cut and 0 of 10 actions (ran 3 times, 2026-12-30). Core does not know another way to hold the program
     - An app from an older lvt needs this one line in `main.go`. The changelog has it
 
-**The memory limit of a container (Phase E)**
-
-21. The generated `main.go` reads the memory limit at its start, and gives 90% of it to Go. The limit is the smaller one of two numbers: the limit of the container, and the memory of the computer. If `GOMEMLIMIT` is set, it changes nothing.
-    - The limit of the container is in `/sys/fs/cgroup/memory.max`, or for the older cgroup v1 in `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Docker with 512 MB gives 536870912, and without a limit the word `max` (ran, 2026-12-30)
-    - The memory of the computer is in `/proc/meminfo` | because: Fly gives each app a small computer and not a container. There the first file says `max`, also if the computer has only 512 MB (ran on a computer of this kind)
-    - because: the templates for Kubernetes and Fly set a limit (read), and Go does not read it. A user who makes the container larger then needs no second change
-    - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
-    - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
+21. The memory limit of a container moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). The `kill_timeout` of decision 19 stays in M5.
 
 ## Files to modify
 
@@ -182,7 +175,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | client | `livetemplate-client.ts` | 16 |
 | core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
 | docs | the same pages, and `examples/slow-page/` | all, 9 |
-| lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20, 21 |
+| lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20 |
 
 ## Assumptions to verify before building
 
@@ -191,7 +184,6 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 - A Content Security Policy does not stop the refresh, and a cache obeys `Vary` (open).
 - A page that the browser fetched before the click connects when it shows, and its work starts then (open).
 - `RegisterOnShutdown` works for a server that already has requests, and two handlers in one server do not disturb each other (open).
-- The file with the memory limit is the same in Docker, Kubernetes and Fly (open).
 - M5f gives the code that takes the write limit away. A page load that waits for its work needs it too (open).
 
 ## Phases
@@ -249,22 +241,21 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [x] `TestInspectMount`: a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
 - [x] The examples of docs give no line with the word "warning". The log of `cmd/site` during its full browser suite has 403 lines, and none of them is one. The log of all example tests also has none. No line has the level WARN (2026-12-30).
 
-### Phase E: the restart and the memory limit
+### Phase E: the restart
 
-- Audit: done on 2026-12-30, see decisions 20 and 21. A container with cgroup v1 did not run.
-- Implementation: decisions 19 to 21.
+- Audit: done on 2026-12-30, see decision 20.
+- Implementation: decisions 19 and 20.
 - [ ] `/simplify` on the diff.
 - [ ] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 50 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today.
 - [ ] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs. The action ends, and the open page gets the close code 1001. The same for an app with PocketBase.
 - [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
-- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
 - Learn:
 
 ### Phase F: the end
 
 - [ ] `/simplify` on the diff.
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
-- [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The first two are done. The line "`Mount` runs two times" stays open.
+- [ ] Three lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe` and the restart. The first two are done. The line "`Mount` runs two times" stays open.
 
 ### Phase G: the topics of a page
 
@@ -315,5 +306,23 @@ What a page load gives if `Mount` calls `Async`:
 - **High: a page shows "Loading" for ever.** Act: `TestAsyncInMount` and `TestSlowPage` have each line of the [Contract](#contract).
 - **Medium: an old result replaces a new one.** Act: `TestAsyncOldResult` has this case, and it passes.
 - **Medium: work that never ends holds the requests of robots.** Act: the audit of Phase C tries it, and compares it with a slow `Mount` of today.
-- **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.
 - **Medium: M5b, M5c, M5d and M5g change the same files.** Act: Phases A and C start on a branch from the current code of M5b.
+
+## For the release after M5
+
+The owner moved this out of M5 on 2026-12-30. The design stays here for the next plan.
+
+### Decision 21: the memory limit of a container
+
+21. The generated `main.go` reads the memory limit at its start, and gives 90% of it to Go. The limit is the smaller one of two numbers: the limit of the container, and the memory of the computer. If `GOMEMLIMIT` is set, it changes nothing.
+    - The limit of the container is in `/sys/fs/cgroup/memory.max`, or for the older cgroup v1 in `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Docker with 512 MB gives 536870912, and without a limit the word `max` (ran, 2026-12-30)
+    - The memory of the computer is in `/proc/meminfo` | because: Fly gives each app a small computer and not a container. There the first file says `max`, also if the computer has only 512 MB (ran on a computer of this kind)
+    - because: the templates for Kubernetes and Fly set a limit (read), and Go does not read it. A user who makes the container larger then needs no second change
+    - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
+    - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
+
+Files: the four `main.go.tmpl` of lvt, the same as for decision 20. A container with cgroup v1 did not run.
+
+- The file with the memory limit is the same in Docker, Kubernetes and Fly (open).
+- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
+- **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.

@@ -85,7 +85,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
      - alternative: compare the address with the page itself | because: two pages that send the user to each other then load for ever
    - `BeforeMount` has the same rule as `Mount`, and so has a run that a signal of [M5i](m5i.md) starts
    - because: today such a `Mount` returns an error, and the connection closes without a reason (ran before). The client then tries again and again (read)
-5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. The second piece of an HTTP answer (decision 18 of [M5d](m5d.md)) does the same, because its headers are already gone.
+5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. Over HTTP, the result of an `Async` is in the same answer ([M5b](m5b.md), decision 15), so its redirect sets the cookie in the usual way.
     - The client writes the cookie when it opens the address, and not when the message arrives. Otherwise a redirect that waits (decision 22) loses its flash after 10 seconds
    - On a WebSocket, only a flash that this method set goes along. The connection also keeps old ones, such as a "Saved" that nobody cleared (read). A redirect in place of a first tree also takes the flash that the page load brought
    - The cookie also has the seconds that `FlashExpiry` has left, as a second value of the same name. Today a redirect loses it (read), so on a WebSocket a flash for 5 seconds then stays
