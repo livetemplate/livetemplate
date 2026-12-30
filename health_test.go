@@ -172,7 +172,7 @@ func TestHealthHandler_Ready_Timeout(t *testing.T) {
 
 	// Register a slow checker that should timeout
 	handler.RegisterChecker("slow-service", &mockHealthChecker{
-		delay: 200 * time.Millisecond,
+		delay: time.Hour,
 	})
 
 	req := httptest.NewRequest("GET", "/health/ready", nil)

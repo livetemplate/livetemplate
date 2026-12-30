@@ -265,7 +265,7 @@ func TestResetFieldInMountWarns(t *testing.T) {
 	if _, err := callMount(&severalResets{}, resetState{}, ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := logs.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "ResetField() calls in Mount are ignored") || !strings.Contains(got, `names="[a b c]"`) {
+	if got := ownLogs(logs.String()); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "ResetField() calls in Mount are ignored") || !strings.Contains(got, `names="[a b c]"`) {
 		t.Errorf("want one warning with the names, got %q", got)
 	}
 	if left := ctx.fieldResets().take(); left != nil {

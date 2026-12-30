@@ -372,7 +372,7 @@ func TestPersistTagWords(t *testing.T) {
 			if persist != tc.persist || sync != tc.sync {
 				t.Errorf("persist, sync = %v, %v, want %v, %v", persist, sync, tc.persist, tc.sync)
 			}
-			if got := logs.String(); !strings.Contains(got, tc.logs) || (tc.logs == "") != (got == "") {
+			if got := ownLogs(logs.String()); !strings.Contains(got, tc.logs) || (tc.logs == "") != (got == "") {
 				t.Errorf("logged %q, want %q", got, tc.logs)
 			}
 		})

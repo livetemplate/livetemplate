@@ -428,6 +428,19 @@ func (c *tabSyncPublishController) Sync(s tabSyncState, ctx *Context) (tabSyncSt
 	return s, nil
 }
 
+// ownLogs is logs without the lines that servers of earlier tests write: a server with a shared
+// store writes to it again 30 s after a broken connection, see brokenTabTime. The test must use
+// the memory store, whose server never writes such a line.
+func ownLogs(logs string) string {
+	var own strings.Builder
+	for line := range strings.Lines(logs) {
+		if !strings.Contains(line, "Failed to store which page is open") {
+			own.WriteString(line)
+		}
+	}
+	return own.String()
+}
+
 func TestTabSync_WithExplicitPublish(t *testing.T) {
 	var logs syncBuffer
 	previous := slog.Default()
@@ -451,7 +464,7 @@ func TestTabSync_WithExplicitPublish(t *testing.T) {
 		}
 	}
 	a.expectNothing(t, "tab A gets nothing back")
-	if out := logs.String(); out != "" {
+	if out := ownLogs(logs.String()); out != "" {
 		t.Errorf("the server logged at WARN or above:\n%s", out)
 	}
 }
