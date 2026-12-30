@@ -30,7 +30,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 |---|---|---|---|
 | `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** for a fast query. A slow query in `Async` runs one time | Open, not in M5 (owner, 2026-12-27) |
 | A slow query holds the first page | Uses `assign_async` | The app puts the query into `Async` in `Mount`. The page shows at once, and the data comes as an update. On plain `http`, the page waits ([M5h](details/m5h.md), decision 11). Without `Async` the query still holds the page, and the tool marks a `Mount` over 100 ms | Done: `TestAsyncInMount`, and `TestSlowPage` in Chrome |
-| After one change, each viewer runs the same query | Adds a cache, and must clear it at each change | **The same trap**, if the method after `Publish` reads the database. With PocketBase, the open pages of one user share the query | M5i for one user. For different users, a measurement comes first ([M5g](details/m5g.md#known-gaps)) |
+| After one change, each viewer runs the same query | Adds a cache, and must clear it at each change | **The same trap**, if `Mount` or the method after `Publish` reads the database. Only in a live list of the PocketBase module, the open pages of one user share the query | Done for live lists: `TestLiveList_PagesShareOneRead`. For `Mount` with PocketBase: the [release of lvt after M5](details/m5i.md#pocketbase-with-go-types-after-m5). For different users, a measurement comes first ([M5g](details/m5g.md#known-gaps)) |
 | After a restart of the server, all viewers load at the same moment | Sets `drainer`, and changes the wait times | The client waits at most 1 second, a time of chance. With a PubSub broadcaster, the server closes 100 pages or more in groups. With one server, all pages load at the same moment, within 1 second | M5d for the client. The server is done: `TestShutdownInGroups` |
 | A small mistake in the template sends too much | Follows rules for the use of `assigns` | No rules, because core compares the results. The price: each update runs the whole template | [After M5](roadmap.md#after-m5-core-runs-the-page-itself): in a trial, core ran the page itself, and an update was 2.8 to 6 times faster |
 | One changed row sends the whole list | Gives each row a component or a `:key` | Only the changed values go. An `id` or `data-key` makes it cheaper, but it is not necessary | Done |
@@ -44,15 +44,15 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 | Data of the page goes away after a break | Moves it to the address, to the database or to a library | **The same trap.** Today, only fields with an `lvt` tag stay. After M5i, only what is in the address or in the database stays | Open in M5. In the [release after M5](roadmap.md#the-release-after-m5), the page goes on if `Mount` gives the same data as before (owner, 2026-12-30) |
 | `subscribe` runs two times | Asks `connected?` first | No check is necessary. A refused topic at the first page load gives "Forbidden" with the status 403 | Done: `TestRefusedTopic`, and `TestRefusedTopicAfterABreak` in Chrome |
 | The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
-| After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
+| After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them. **The sign-out of the PocketBase module does not call it yet** | M5b, and M5k for this module |
 | A person sends an action without a button for it | Checks the rights in each method | `WithActionGuard` checks all actions in one place. **No warning reminds a developer who forgets it**, but the page of `WithInspect` lists each action and says if there is a guard | Built in M5h, Phase D |
 | Rows appear two times or in the wrong place | Follows a contract of `id` and `phx-update` | No contract. A list without keys works | M4b |
 | A menu or a dialog asks the server | Uses `Phoenix.LiveView.JS` | HTML and `lvt-el` do this in the browser | Done |
 
 ## What core cannot decide
 
-- **Rights.** Only the app knows who can do what. Core can show which actions have no check.
-- **Old data.** If core loads data one time for two uses, the data can be some seconds older. M5 does this only for the open pages of one user, and it reads again if a record changed in the meantime ([M5i](details/m5i.md), decision 12).
+- **Rights.** Only the app knows who can do what. Core can show which actions have no check. A page that is already open can keep data after a lost right, until `Mount` runs again. [M5](m5.md#what-stays-open) names the open case with PocketBase.
+- **Old data.** If core loads data one time for two uses, the data can be some seconds older. Only the live lists of the PocketBase module do this, for the open pages of one user. If a page joins an old list, the list reads again (`TestLiveList_StaleListIsCorrectedOnJoin`).
 - **The memory limit of the program.** A library must not change it for a full program without a sign. So the generator will do it for new apps, in the release after M5. The docs then show the lines for other apps.
 
 ## How this page is used

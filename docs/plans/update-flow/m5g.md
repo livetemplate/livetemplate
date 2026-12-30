@@ -90,7 +90,7 @@ The cost: old lines that only the events had are lost, for example the lines of 
 
 ## What M5g does not have
 
-- **One query for many people.** After a change, 100 signed-in people who see the same list make 100 queries, as today. I measure this after M5. If one shared query saves less than 10% of the time of a push, I leave it out. The pages of one user already share a query with [M5i](m5i.md).
+- **One query for many people.** After a change, 100 signed-in people who see the same list make 100 queries, as today. I measure this after M5. If one shared query saves less than 10% of the time of a push, I leave it out. In a live list of the PocketBase module, the pages of one user already share a query.
 - **One stream for all rooms.** A page can follow some rooms by name, but not `room/*`. The app can send to a second feed for such a page.
 - **Less memory for long lists.** Each viewer still has its own copy of the rows. No step of M5 changes this.
 
