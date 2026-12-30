@@ -132,7 +132,7 @@ It is for a library that an app embeds in its state: the library loads its own d
 
 ### Mount
 
-Called on every HTTP request (GET and POST) and every WebSocket connect (new and reconnect):
+Called on every page load, on a form post without an open page, and on every WebSocket connect (new and reconnect):
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
@@ -151,9 +151,20 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 - Set up computed fields
 - Initialize state based on user context
 
+**Check rights in the action.** A click on an open page can run its action without `Mount` and `BeforeMount`. The same applies to a form with a file. So check in each action, and in `OnUpload`, that the user can do this. A check in `Mount` protects only what the page shows:
+
+```go
+func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
+    if !c.DB.Owns(ctx.UserID(), ctx.GetString("id")) {
+        return state, errors.New("This is not your todo.")
+    }
+    // ...
+}
+```
+
 **Slow data:** the browser waits for `Mount`, so a slow call there keeps the page empty. Put this call into [`Async`](api-reference.md#async-in-mount). The browser then shows the page at once, and the data comes as an update.
 
-**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
+**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions without an open page, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {

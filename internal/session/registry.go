@@ -61,9 +61,6 @@ type Connection struct {
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
 
-	// EndedSession is true if a Mount of this page ended the session, or if nobody knows it.
-	EndedSession atomic.Bool
-
 	// Replaced is true after the same tab opened a new WebSocket. The server can see the
 	// break of this one much later.
 	Replaced atomic.Bool

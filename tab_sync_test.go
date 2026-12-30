@@ -95,7 +95,7 @@ type tab struct {
 	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
 	closed  chan int     // the close code, or 0
-	page    *browserPage // set by openedWorld.connect, as conn
+	page    *browserPage // gets each new name, as in the client
 	conn    *session.Connection
 }
 
@@ -146,6 +146,9 @@ func (tb *tab) next(t *testing.T, what string) map[string]interface{} {
 	case update, ok := <-tb.updates:
 		if !ok {
 			t.Fatalf("the connection closed while waiting for %s", what)
+		}
+		if token, ok := update["page"].(string); ok && tb.page != nil {
+			tb.page.token = token
 		}
 		return update
 	case <-time.After(3 * time.Second):

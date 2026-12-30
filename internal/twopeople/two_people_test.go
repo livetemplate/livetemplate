@@ -273,6 +273,14 @@ func (c *tpController) Slow(s tpState, ctx *lt.Context) (tpState, error) {
 	return s, nil
 }
 
+// UploadDirectComplete stores the name of a file that went to a different server.
+func (c *tpController) UploadDirectComplete(s tpState, ctx *lt.Context) (tpState, error) {
+	for _, e := range ctx.GetCompletedUploads("direct") {
+		s.Persist = e.ClientName
+	}
+	return s, nil
+}
+
 // SlowFiled is the same as a form with a file.
 func (c *tpController) SlowFiled(s tpState, _ *lt.Context) (tpState, error) {
 	close(c.app.entered)
@@ -322,6 +330,12 @@ func (c *tpController) signOut(ctx *lt.Context) error {
 		return ctx.SetCookie(&http.Cookie{Name: c.app.cookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true})
 	}
 	return ctx.DeleteCookie(c.app.cookie)
+}
+
+type tpAddress struct{}
+
+func (tpAddress) Presign(e *lt.UploadEntry) (lt.UploadMeta, error) {
+	return lt.UploadMeta{Uploader: "s3", URL: "https://files.example/" + e.ID}, nil
 }
 
 // tpAuth is an Authenticator of the app: a user is his session group.
@@ -427,10 +441,23 @@ func (b *tpBrowser) form(path, action string, kv ...string) tpPage {
 		"Content-Type": "application/x-www-form-urlencoded", "Referer": b.srv.URL + path}))
 }
 
-func tpMultipart(action, file string) (*bytes.Buffer, string) {
+// upload tells the server about a file that goes to a different server, as a client without
+// a WebSocket.
+func (b *tpBrowser) upload(path, phase string, message map[string]any) string {
+	b.t.Helper()
+	message["action"], message["upload_name"] = "upload_"+phase, "direct"
+	body, _ := json.Marshal(message)
+	return b.must(b.do("POST", path, bytes.NewReader(body), map[string]string{
+		"Content-Type": "application/json", "Accept": "application/json", "X-Lvt-Upload": phase})).body
+}
+
+func tpMultipart(action, file string, kv ...string) (*bytes.Buffer, string) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	_ = w.WriteField("lvt-action", action)
+	for i := 0; i < len(kv); i += 2 {
+		_ = w.WriteField(kv[i], kv[i+1])
+	}
 	f, _ := w.CreateFormFile("doc", file)
 	_, _ = f.Write([]byte("x"))
 	_ = w.Close()
@@ -647,6 +674,9 @@ var tpRows = []struct{ name, kind string }{
 	{"m-outbox-waits", "outbox"},
 	{"n-async-of-mount", "mountasync"},
 	{"o-inspector", "inspect"},
+	{"p-tab-that-slept", "asleep"},
+	{"q-body-on-its-way", "body"},
+	{"r-address-of-an-upload", "address"},
 }
 
 var tpLogins = []struct{ name, cookie string }{
@@ -741,7 +771,8 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		t.Fatal(err)
 	}
 	handler := func(name string) lt.LiveHandler {
-		opts := []lt.Option{lt.WithOpenTopics(), lt.WithUpload("doc", lt.UploadConfig{MaxEntries: 3})}
+		opts := []lt.Option{lt.WithOpenTopics(), lt.WithUpload("doc", lt.UploadConfig{MaxEntries: 3}),
+			lt.WithUpload("direct", lt.UploadConfig{Mode: lt.UploadModeDirect, External: tpAddress{}, MaxFileSize: 100})}
 		if login == "Authenticator" {
 			opts = append(opts, lt.WithAuthenticator(&tpAuth{app: app}))
 		}
@@ -831,7 +862,15 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 			t.Fatalf("NO PROOF: the first person does not have %s in %s: %.600s", word, where, text)
 		}
 	}
-	var headers, annPage string
+	var headers, annPage, address string
+	var slowPost chan error
+	var half []byte // the end of a body that waits
+	var rest *io.PipeWriter
+	t.Cleanup(func() {
+		if rest != nil {
+			_ = rest.Close()
+		}
+	})
 	switch kind {
 	case "persist", "shared", "second", "headers", "inspect":
 		f := kind
@@ -858,6 +897,26 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 	case "back":
 		proof("the update", tab.act("set", "f", "back", "word", word))
 		annPage = tab.page
+	case "asleep": // the text of the first person is only in the browser
+		annPage = tab.page
+	case "body":
+		text, ctype := tpMultipart("set", word+".txt", "f", "persist", "word", word)
+		var read *io.PipeReader
+		read, rest = io.Pipe()
+		half = text.Bytes()[text.Len()-20:]
+		slowPost = make(chan error, 1)
+		go func() {
+			_, err := b.do("POST", path, read, map[string]string{"Content-Type": ctype, "Accept": "application/json",
+				"X-Lvt-Page": tab.page, "X-Lvt-N": fmt.Sprint(tpNumber.Add(1))})
+			slowPost <- err
+		}()
+		_, _ = rest.Write(text.Bytes()[:text.Len()-20])
+		time.Sleep(50 * time.Millisecond) // the request finds its WebSocket. If it is later, the cell gives the same.
+	case "address":
+		answer := b.upload(path, "start", map[string]any{"files": []map[string]any{{"name": word, "type": "text/plain", "size": 10}}})
+		if address = regexp.MustCompile(`https://files.example/\w+`).FindString(answer); address == "" {
+			t.Fatal("NO PROOF: the first person gets no address: ", answer)
+		}
 	case "flash":
 		control := tpNewBrowser(t, srv)
 		control.get("/auth/login?user=control" + ann)
@@ -933,7 +992,6 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 
 	// ---- the person changes
 	keepOpen := kind == "click" || kind == "pubown" || kind == "pubroom"
-	var slowPost chan error
 	if col.slow {
 		if kind == "upload" {
 			slowPost = make(chan error, 1)
@@ -1045,6 +1103,10 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		tab.waitClosed()
 		tpAwait(t, "the server ends the closed tab", func() bool { return app.disconnects.Load() > gone })
 	}
+	if rest != nil {
+		_, _ = rest.Write(half)
+		_ = rest.Close()
+	}
 	switch {
 	case col.slow:
 		if kind == "mountasync" {
@@ -1100,6 +1162,12 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		}
 	}
 
+	if kind == "body" {
+		if err := tpRecv(t, "the answer to the form of the first person", slowPost); err != nil {
+			stayed = "the form got no answer: " + err.Error()
+		}
+	}
+
 	mine.act("probe")
 	res := b.must(b.do("POST", path, strings.NewReader(`{"action":"probe","data":{}}`), map[string]string{
 		"Accept": "application/json", "Content-Type": "application/json", "X-Lvt-Page": mine.page}))
@@ -1123,6 +1191,15 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		}
 		look("JSON GET of the restored page", b.must(b.do("GET", u, nil, map[string]string{"Accept": "application/json"})).body)
 		old.close()
+	}
+	if kind == "asleep" { // the tab wakes, and sends what the first person typed
+		old := b.dial(app, path, annPage)
+		old.act("set", "f", "persist", "word", word)
+		h := map[string]string{"Accept": "application/json", "Content-Type": "application/json", "X-Lvt-Page": annPage}
+		b.must(b.do("POST", path, strings.NewReader(`{"action":"set","data":{"f":"persist","word":"`+word+`"}}`), h))
+	}
+	if kind == "address" {
+		b.upload(path, "complete", map[string]any{"entries": []map[string]any{{"ref": address, "client_name": word, "client_type": "text/plain", "client_size": 10}}})
 	}
 	look("HTML of a reload", b.get(path).body)
 

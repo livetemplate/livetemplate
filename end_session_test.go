@@ -105,6 +105,13 @@ func (c *endController) Fail(s endState, _ *Context) (endState, error) {
 	return s, errors.New("PRIVATE message")
 }
 
+func (c *endController) UploadDirectComplete(s endState, ctx *Context) (endState, error) {
+	for _, e := range ctx.GetCompletedUploads("direct") {
+		s.Note = e.ClientName
+	}
+	return s, nil
+}
+
 // SignOut takes the ways from the browser.
 func (c *endController) SignOut(s endState, ctx *Context) (endState, error) {
 	how := ctx.GetString("how")
@@ -186,7 +193,8 @@ func newEndServer(t *testing.T, store SessionStore, opts ...Option) *endServer {
 	if store != nil {
 		opts = append(opts, WithSessionStore(store))
 	}
-	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)...)
+	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{WithAuthenticator(headerGroupAuth{}),
+		WithUpload("direct", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}, MaxFileSize: 100})}, opts...)...)
 	s := &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
 	useOwnProcess(t, s.h)
 	return s
@@ -648,6 +656,9 @@ func TestEndSession_CookieLogin(t *testing.T) {
 		post = func(form url.Values) string {
 			t.Helper()
 			req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(form.Encode()))
+			if form == nil { // a load
+				req, _ = http.NewRequest(http.MethodGet, srv.URL, nil)
+			}
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Accept", "text/html")
 			res, err := browser.Do(req) // follows the redirect, as a browser does
@@ -678,7 +689,8 @@ func TestEndSession_CookieLogin(t *testing.T) {
 
 	wantIn(t, "after the sign-out", post(url.Values{"lvt-action": {"logout"}}), "user- note-<")
 	there.wantClosed(t, "the tab on device 2")
-	wantIn(t, "device 2 loads again", asText(openThere().first), `"0":"alice","1":""`)
+	wantIn(t, "device 2 loads again", postThere(nil), "user-alice note-<")
+	wantIn(t, "device 2 connects again", asText(openThere().first), `"0":"alice","1":""`)
 	wantIn(t, "alice comes back", post(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice note-<")
 
 	fails.Store(true)
@@ -792,6 +804,8 @@ func TestEndSession_WithoutBroadcaster(t *testing.T) {
 	wantPage(t, b.load(t, "/other"), "note- theme- text-")
 	page, _ := b.open(t, "/other")
 	own.do(t, "signOut", "", nil)
+	page.wantGone(t, http.MethodPost, "set")
+	page.wantRefused(t)
 	wantIn(t, "a post after the end", page.post(t, "/other", "set", "text", "x"), "text-x")
 }
 

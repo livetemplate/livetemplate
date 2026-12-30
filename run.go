@@ -547,6 +547,11 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	}
 	p.page.pending = p.page.isLoading() || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
+	if p.renewed {
+		page := p.token
+		page.hasEnded, p.renewed = p.ended, false
+		cause.Page = page.String()
+	}
 	if t.msg.Reads && res.reply != nil {
 		if cause.Read = t.reads.take(); cause.Read == nil {
 			cause.Read = []string{} // no method ran, so the app read no field

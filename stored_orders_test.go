@@ -533,7 +533,7 @@ func TestEndMark_NamesOfSessions(t *testing.T) {
 	seen := map[string]string{}
 	for _, group := range []string{"alice", "lvt-end:alice", "lvt-name:lvt-end:alice", long, long + "b", "lvt-long:x"} {
 		name := app.session(group)
-		for _, name := range []string{name, app.short(endSessions + name)} {
+		for _, name := range []string{name, endSessions + sessionHash(name)} {
 			if len(name) > maxSessionName {
 				t.Errorf("%.20s has a name of %d bytes", group, len(name))
 			}

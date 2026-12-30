@@ -232,7 +232,7 @@ func TestEndSession_Browser(t *testing.T) {
 	if how := eval[string](t, posted, `document.querySelector("i").textContent`); how != "" {
 		t.Errorf("the page from a form shows %q", how)
 	}
-	waitFor(t, embed, "the embed without the old user", `document.querySelector("p").textContent===""&&`+showsNobody+`&&`+widgetReady)
+	waitFor(t, embed, "the embed without the old user", noOldText+`&&document.querySelector("p").textContent===""&&`+showsNobody+`&&`+widgetReady)
 	if got := eval[string](t, embed, "window.marker+document.title"); got != "first loadHost" {
 		t.Errorf("the page around the embed has %q", got)
 	}
