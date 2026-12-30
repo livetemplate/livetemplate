@@ -161,28 +161,38 @@ func TestPageDoesNotGrow(t *testing.T) {
 // TestSmallListFreesItsRows: a list of 5,000 rows that gets small again needs no more
 // memory than before.
 func TestSmallListFreesItsRows(t *testing.T) {
-	_, address, h := setupTopicServerH(t, newMemoryController(), AsState(&memoryState{}), memoryPage,
-		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
-	frames := wsFrameReader(t, connectWS(t, address))
-	n := 0
-	size := func(rows int) int64 {
-		for range 2 {
-			n++
-			if err := h.Publish("news", "size", map[string]any{"size": rows, "n": n}); err != nil {
-				t.Fatal(err)
+	measure := func() (need, left int64) {
+		_, address, h := setupTopicServerH(t, newMemoryController(), AsState(&memoryState{}), memoryPage,
+			WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
+		frames := wsFrameReader(t, connectWS(t, address))
+		n := 0
+		size := func(rows int) int64 {
+			for range 2 {
+				n++
+				if err := h.Publish("news", "size", map[string]any{"size": rows, "n": n}); err != nil {
+					t.Fatal(err)
+				}
+				if frame := waitFrame(t, frames); !strings.Contains(frame, fmt.Sprintf("update %d", n)) {
+					t.Fatalf("update %d brought %.200s", n, frame)
+				}
 			}
-			if frame := waitFrame(t, frames); !strings.Contains(frame, fmt.Sprintf("update %d", n)) {
-				t.Fatalf("update %d brought %.200s", n, frame)
-			}
+			time.Sleep(50 * time.Millisecond)
+			return heapNow()
 		}
-		time.Sleep(50 * time.Millisecond)
-		return heapNow()
+		before, large, after := size(5), size(5000), size(5)
+		return large - before, after - before
 	}
-	before, large, after := size(5), size(5000), size(5)
-	if large-before < 300_000 {
-		t.Fatalf("5,000 rows need only %d bytes, so this test shows nothing", large-before)
+	// An earlier test can free its memory during a measurement. Such a measurement shows
+	// nothing, so a new page starts again.
+	for range 10 {
+		need, left := measure()
+		if left > 50_000 {
+			t.Fatalf("%d of the %d bytes for 5,000 rows are still in use", left, need)
+		}
+		if need >= 300_000 && left > -50_000 {
+			return
+		}
+		t.Logf("not a clean measurement: 5,000 rows need %d bytes, and %d are left", need, left)
 	}
-	if left := after - before; left > 50_000 {
-		t.Errorf("%d of the %d bytes for 5,000 rows are still in use", left, large-before)
-	}
+	t.Fatal("no clean measurement")
 }

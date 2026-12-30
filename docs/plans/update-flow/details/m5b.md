@@ -227,7 +227,12 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
     - If core refuses the request before the turn, HTTP answers with the status of today, and the form shows the error
     - The sequence is: the guard, the body, the turn. Core looks for the page before the body and again after it, because the client can connect again during a long upload
       - Core reads the body before it takes the turn. `OnUpload` runs while the bytes arrive, so it is also outside the turn, and it has no state, as today | because: otherwise each click waits for the bytes. In a trial with a slow line, a click waited 7.8 seconds
-      - If core finds the page, `Mount` does not run, as for each click over a WebSocket. If core does not find it, `Mount` runs before the body, as today, so it can still refuse the file
+      - `Mount` runs before the body for each request, as in v0.39.12, so it can refuse the file. If core finds the page, only the error of `Mount` counts, and the action runs on the data of the page | because: an app can check a right only in `Mount`, and a person who lost it could still send files from an open page
+        - This `Mount` gets a state of its own with the stored fields | because: with an empty state, a `Mount` that looks at a stored field refuses a person with the right
+        - Its state, messages, Publish, `Async` and streams go away. `EndSession` does nothing and `SetCookie` returns an error. `TriggerAction` of its `Session` works | because: an app can keep this `Session` for later
+        - The answer to a refusal is the one of a page load: 403, 404, 500 or a redirect. The same is true for each other action over HTTP | because: with two servers, the form can come to the one without the page
+        - A redirect is a reason to refuse only if `Mount` returns its error | because: v0.39.12 ran the method of an app that ignores this error
+        - alternative: `Mount` does not run, as for each click over a WebSocket | because: this was the plan before, and it took away a protection of v0.39.12
       - If the page is gone after the body, core loads the stored fields and runs `Mount`. The action then runs as an HTTP action without a page
     - If the queue is full, the request waits. If the WebSocket closes during the wait, the action runs as an HTTP action without a page. If the app ended the connection, for example at a sign-out, the action does not run, and the browser gets the status 503. If the action already runs, the request waits for its end, because the method can write a cookie
       - alternative: an error also if the WebSocket closes, as this plan said before | because: the server already has the file, and the user would have to send it again
@@ -639,6 +644,8 @@ Criteria:
 - [x] `TestPlaceOfAPostedUpdate` (new): the answer has the changes and its place, and the WebSocket gets the marker. A click after it counts one more. A client without the id of its page gets no place.
 - [x] `TestFormOnANewSocket` (new): the page connects again before the end of the body, during the method, after it, and two times. The new connection shows the fields without a tag, the errors, the flash and the file. A later action counts. A different user and a closed page get nothing.
 - [x] `TestFileFormInChrome` (new, in `e2e/inspect`): a dead WebSocket, a new one during the method, a stopped request, a reload, a slow answer, and three redirects. Before the repairs, six of its eight parts failed.
+- [x] `TestRightInMount` (new), with one and two servers: `Mount` or `BeforeMount` refuses a form with a file, a form with `Dir`, a Proxied form and the end of a Direct upload. Nothing runs, no file stays, and the answer is the one of a page load. It failed before the repair. `TestRightInMount_Allowed`: a person with the right sends the form, and nothing of this `Mount` comes to the page.
+- [x] `TestRefusedFileFormInChrome` (new, in `e2e/inspect`): a small file and one of 3 MB. The form opens again with its text and without `lvt:success`, or the browser loads the page of the redirect.
 - [x] `TestPostedRequestEnds` (new): the request ends before the method. The update comes over the WebSocket, one time.
 - [x] `TestPingAsksForAPost` and `TestPostedFullPage` (new): the pong says if the server has the action. The full page comes over a POST, and says so if the page has no WebSocket.
 - [x] `TestChangedPlaces` (new): the places that a marker names, for a text, a list, a full page, a title and a reset.
