@@ -84,8 +84,8 @@ Question 2 gives one rule for M5c and [M5d](m5d.md): a page change that the user
 
 ## The next step
 
-The message types, the code for the new value `added` and the link "Cancel" on the edit page of lvt are built. No app uses the first two yet.
+Three parts are built: types for all messages to the browser, the code for the new value `added`, and the link "Cancel" on the edit page of lvt. No app uses the code for `added` yet.
 
-The other parts come after the core part of [M5b](m5.md#m5b-one-way-through-the-server) for pages without a WebSocket. One rule is new since your answers. If an action opens the path of its own page and the page has a WebSocket, no page loads. The server sends the page again with its new query. Without a WebSocket, the browser loads the page.
+The other parts come after the core part of [M5b](m5.md#m5b-one-way-through-the-server) for pages without a WebSocket. You decided one more rule on 2026-12-30. If an action opens the path of its own page and the page has a WebSocket, no page loads. The server sends the page again with its new query. Scripts that the app runs at a page load do not run again. Without a WebSocket, the browser loads the page.
 
 [Details for the agent](details/m5c.md)

@@ -13,19 +13,19 @@ Marks: (ran) is a test of 2026-12-25, (read) is only read in the code, (open) wa
 
 ## State
 
-The owner answered the five questions on 2026-12-26, each as recommended (a). The owner approved the page on 2026-12-26. Done: the code of Phases A and C, and `file-request.ts` on the branch `m5-transport` of the client. No app uses the code of Phase A yet, because `handleHTTP` still has the old readers. A second audit on 2026-12-30 corrected decisions 1, 3, 5, 8, 10, 11 and 14, mostly because no field is stored after [M5i](m5i.md). Next: `form-files.ts`, `file-rule.ts` and `progress.ts`, and then Phase D.
+The owner answered the five questions on 2026-12-26, each as recommended (a). The owner approved the page on 2026-12-26. Done: the code of Phases A to C. `form-files.ts`, `file-rule.ts` and `progress.ts` are from 2026-12-30 (client `5b808fa`). No app uses the code of Phase A yet, because `handleHTTP` still has the old readers. A second audit on 2026-12-30 corrected decisions 1, 3, 5, 8, 10, 11 and 14, mostly because no field is stored after [M5i](m5i.md). Next: Phase D.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
 | A | One reader for all requests with files | core, only new files in `internal/upload/` | nothing | ☐ built, `/simplify` is open |
-| B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | nothing | ☐ `file-request.ts` is built |
+| B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | nothing | ☐ built. The four modules wait for a page that uses them. `/simplify` is open for `file-request.ts` |
 | C | The generator and lvtpb | lvt | nothing | ☐ built, `/simplify` is open |
 | D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core, client | A, and the core part of M5b Phase E. The sealed record waits for nothing | ☐ |
 | E | The client sends all files over HTTP. The old way goes | client, core, lvt, docs | B, D, M5d Phases C and E, [M5e](m5e.md) Phase C, because both change the code for a submit | ☐ |
 | F | The rule for the input | client | E | ☐ |
 | G | All suites, the speed, the docs | all | F | ☐ |
 
-The rest of Phase B can start now, because it has only new files, and M4b already gives the causes and the pairs. Today core answers a refused start on both transports, and M5f deletes the WebSocket half.
+Today core answers a refused start on both transports, and M5f deletes the WebSocket half.
 
 ## What the audit found
 
@@ -156,15 +156,15 @@ The progress moves, the page stays usable, and an error names its file:
     | k7 | A sent value changes in a different way, for example from nothing to a value. Or the update answers a different action of this user, and it changes anything in the form | empty |
     | k8 | None of these | stays |
 
-    - k3 and k4 changed on 2026-12-30. Before, each answer to a submit kept a later file. If "Save and next" saved Ann and opened Bob, a photo that the user chose during the save went to Bob. A program compared the two tables with 576 cases. With the old one, a file went into a wrong record in 18 cases that the client can see. With the new one, in none (ran, the table only)
-      - The cost: 21 more cases now empty the input, because nobody can be sure that the record is the same. An example is a form without `data-key` that gets its first id, and the user chose the next photo during the save. This is also so with `lvt-form:preserve`. With `data-key` the photo stays (open, owner)
+    - k3 and k4 changed on 2026-12-30. Before, each answer to a submit kept a later file. If "Save and next" saved Ann and opened Bob, a photo that the user chose during the save went to Bob. A program compared the two tables with 576 cases. With the old one, a file went into a wrong record in 18 cases that the client can see. With the new one, in none (ran). The code gives the same result as the table in all 576 cases (ran, client `5b808fa`)
+      - The cost: 21 more cases now empty the input, because nobody can be sure that the record is the same. An example is a form without `data-key` that gets its first id, and the user chose the next photo during the save. This is also so with `lvt-form:preserve`. With `data-key` the photo stays (owner, 2026-12-30)
     - In the answer to an automatic save, a visible field that the user changed does not count for k5. Otherwise the first save of a new name removes the photo. A hidden field, the `id` of the form and a button do count
     - A `data-key` around the form is not sufficient for k4, because one panel with a fixed key can show each record in turn
     - A form that saves a new record while the user types gets its own random `data-key`. It stays after the first save, and each new record gets a different one. Then the text and the photo stay in the form, and a form that opens a different record is empty (ran, with the client of today)
       - The random text is in the address: the button "New" is a link to `/?new=x81k`, and `Mount` reads it. An app can also make the record at the click on "New", and use its id
       - because: a key that `Mount` makes, without the address, changes each time `Mount` runs on an empty state. In Chrome, the typed text went away at each break of the WebSocket, and without a WebSocket at each click. With the key in the address it stayed (ran, 2026-12-30)
       - A fixed key such as `new` is wrong here: after "New", the old text stood in the form of the next record (ran, 2026-12-30)
-      - A form that saves only with its button needs no random key, because k3 empties it. The generator writes only such forms (read). So the edit form gets the id of its record, and the form for a new record needs no key. The answer to question 6 of [m5f.md](../m5f.md) says that lvt writes the random key. The owner decides if it goes out (open)
+      - A form that saves only with its button needs no random key, because k3 empties it. The generator writes only such forms (read). So the edit form gets the id of its record, and the form for a new record needs no key. So lvt writes no random key, and the docs show it. The lead told the owner (2026-12-30)
     - If the key goes from `new`, `0` or an empty one to an id, it is a different record, as for each other change of a key. The console gives a warning if text or a file went away. The owner decided it on 2026-12-26
       - because: the client cannot know if the save made the record or opened an existing one. In a test with 17 pages in Chrome, a rule that always keeps the text put it into a wrong record on 9 of 9 pages. The best rule that compares values was wrong on 1 page, and lost text on 2 (ran)
     - k6 is after k5, because a `<select>` in the form can save by itself and open a different record
@@ -172,6 +172,8 @@ The progress moves, the page stays usable, and an error names its file:
     - An Async result counts as the answer to its action, because it has the same number (M4b, decision 3). For this, `OpenActions` also remembers the form of an action that ended, and if core refused it. Today it remembers only if the action was automatic (read)
     - because: the attack broke each rule that compares only the page (ran). After a refused submit, core keeps the old data, so the record is the same
     - A sent value is a hidden field, or the value from the server in a different field. The name, value and `data-*` of a submit button count too. A value that the user typed does not count
+      - The `data-*` and the address of the form count too, and the `formaction` of a button
+      - A visible field that already shows the new value does not count | because: otherwise `lvt-form:preserve` loses the photo at each Save of a typed name
     - k5 and k7 do not read rows in which the input is not, for example a list of attachments. A new or a removed row there empties nothing
     - A doubtful case empties the input, because the user sees an empty input but not a wrong record. `data-key` on the form repairs each of these cases, and the docs show it first:
       - A new CSRF token, or a form `id` that goes from `step-0` to `step-1` (ran)
@@ -183,7 +185,7 @@ The progress moves, the page stays usable, and an error names its file:
 
 **What the page shows**
 
-17. The client shows the progress itself. The template has `{{.lvt.UploadProgress "doc"}}`, or its own element with `data-lvt-upload-progress="doc"`. A `<progress>` gets its `value`, and each other element gets the CSS variable `--lvt-upload-progress`.
+17. The client shows the progress itself. The template has `{{.lvt.UploadProgress "doc"}}`, or its own element with `data-lvt-upload-progress="doc"`. A `<progress>` gets its `value`, and each other element gets the CSS variable `--lvt-upload-progress`. The variable is a percent value, for example `40%`. The client writes it again after each update.
     - because: for a direct upload, and behind a proxy that collects the request, only the browser knows the progress (read). It also costs the server nothing, and it works without a WebSocket
     - `Progress` and `BytesRecv` of `UploadEntry` go. Today a bar with `{{.Progress}}` shows 0% and then 100% (ran)
     - The client owns the value, as it owns a class of `lvt-el:`, so an update does not take it away
@@ -221,7 +223,7 @@ The progress moves, the page stays usable, and an error names its file:
 | core | `kept_files.go` (new?), `direct_uploads.go`, `posted.go`, `run.go`, `mount.go`, `connection.go`, `page_id.go`, `upload.go`, `template.go`, `context.go`, `pubsub/types.go`, `pubsub/redis.go` | 3 to 13, 19 |
 | core | `internal/upload/protocol.go`, `testdata/wire.ts` (made by `TestWireTypes`), `internal/send/message.go`, `internal/uploadtypes/`, `internal/context/context.go` | 1, 3, 4, 17 |
 | core | `inspect/stages.json` (the rules for a part and a reply of an upload), `docs/references/uploads.md`, `docs/references/client-attributes.md`, `docs/design/update-flow-details.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
-| client | `upload/form-files.ts` (new?), `upload/file-request.ts` (branch `m5-transport`), `upload/file-rule.ts` (new?), `upload/progress.ts` (new?) | 2, 7 to 9, 14 to 17 |
+| client | `upload/form-files.ts`, `upload/file-request.ts`, `upload/file-rule.ts`, `upload/progress.ts` | 2, 7 to 9, 14 to 17 |
 | client | `upload/upload-handler.ts`, `upload/types.ts`, `utils/chosen-files.ts` (deleted), `events/collect.ts` and `events/attach.ts` (from M5e), `dom/form-methods.ts`, `dom/client-owned-state.ts`, `livetemplate-client.ts`, `state/wire.ts`, `state/decode.ts`, `state/open-actions.ts`, `state/patch.ts`, `CHANGELOG.md` | 1, 4, 7 to 9, 12, 14 to 18 |
 | lvt | the `main.go.tmpl` of the kits `multi` and `single`, `internal/serve/server.go`, the resource templates of the kits, `lvtpb/records.go`, `lvtpb/register.go`, `e2e/files_test.go` (new?) | 4, 6, 10, 20 |
 | docs | `e2e/files_test.go` (new?), `examples/patterns`, `examples/avatar-upload`, `examples/upload-modes`, `examples/upload-autoupload`, `examples/upload-limits`, `content/reference/uploads.md`, `content/recipes/ui-patterns/forms/file-upload.md`, `content/recipes/apps/` | 4, 14, 17, 18 |
@@ -254,12 +256,12 @@ Built in `internal/upload/request.go`. The tests of this phase passed on 2026-12
 
 ### Phase B: the client modules
 
-`file-request.ts` and its test are on the branch `m5-transport`. The other three can start now, each with only new files.
+Built. The four modules wait for a page that uses them. The rule and the progress also ran in Chrome, in a scratch copy of the client with real files (23 checks, client `5b808fa`).
 
-- [ ] `/simplify` on the diff.
+- [ ] `/simplify` on the diff. Done for the three modules of 2026-12-30, open for `file-request.ts`.
 - [ ] `file-request.test.ts` (new): two at once and the third waits, progress, stop, and the status 413. Also a text in place of JSON, a redirect to a different page, and a file that the browser cannot read.
-- [ ] `form-files.test.ts` (new): kept, running, not sent, failed, replaced and Preview. An input with `form="…"`, an input in no form, an input of a different form.
-- [ ] `file-rule.test.ts` (new): one case for each line k1 to k8, the "Save and next" case of decision 14, and all cases of the table below that name decision 14.
+- [x] `form-files.test.ts` (ran, client `5b808fa`): kept, running, not sent, failed, replaced and Preview. An input with `form="…"`, an input in no form, an input of a different form.
+- [x] `file-rule.test.ts` (ran, client `5b808fa`): one case for each line k1 to k8, the "Save and next" case of decision 14, and all cases of the table below that name decision 14.
 
 ### Phase C: the generator and lvtpb
 
@@ -300,7 +302,7 @@ This phase also changes the generated code: the templates of a resource have `Au
 - [ ] `git grep -n 'until M5f' -- '*_test.go' '*.test.ts'` finds nothing in all four repos. The commit names the new value of each of these tests.
 - [ ] All cases of the table with decision 14 pass in Chrome with Go templates.
 - [ ] The random test of the attack runs with 3,000 pages. An input never shows a file in a row or a form with a different key.
-- [ ] An update beside 2,000 rows with 0, 1 and 20 chosen files is not slower than in M4b Phase E.
+- [ ] An update beside 2,000 rows with 0, 1 and 20 chosen files is not slower than in M4b Phase E. The scratch copy of Phase B needed up to 0.4 ms more if 100 rows went or came. The update takes about 7 ms with layout (ran).
 
 ### Phase G: end
 
@@ -346,7 +348,7 @@ This phase also changes the generated code: the templates of a resource have `Au
 | Several forms or inline edits, and only one is open. The user opens Bob, also in a list without keys | The input of Bob is empty | 14 (k2), M5a |
 | Cards without a form, and a new card comes in front | Each file stays in its own card, or goes away | 14 (k2), M5a |
 | The user removes an old attachment, or a different person adds one | The new file stays | 14 (k8), M5a |
-| An automatic save makes the record, so the form gets its first id and a different name | With a key that stays, the file and the text stay | 14 (k6), M5a |
+| An automatic save makes the record, so the form gets its first id and a different name | With a key that stays, the file and the text stay. Without a key, the file stays | 14 (k4 with a key, k6 without), M5a |
 | A `<select>` in the form for a new record saves by itself and opens Bob | The input and the text of Bob are his own | 14 (k2) |
 
 ## Constraints
@@ -368,6 +370,7 @@ This phase also changes the generated code: the templates of a resource have `Au
 - For a file, a hidden id also names the record. For a typed text, only `data-key` does (M4b). So a form without `data-key` can protect the photo and not the comment.
 - `.lvt.UploadError` belongs to the field. If each row of a list has the same field, each row shows the error. This is as today.
 - If a click opens Bob and a goroutine of the app brings his data later, the update has no number. k5 still works, and k7 does so only for a sent value.
+- A `<select>` opens Bob while an automatic save of the typed name runs. If no hidden id changes, the photo stays. `data-key` prevents it.
 - A file in `Dir` or in a storage stays there if the user leaves before the save. It also stays if a second server gets it again. The app must remove it, as today.
 - Without a WebSocket, a file reaches no action if its input is in no form and its field has no `Dir` and no `Upload<Field>Complete`. This is as today. The log has a warning.
 - `http.TimeoutHandler` around the app stops a long upload, and core cannot change this. The docs say it.
@@ -391,7 +394,7 @@ The markup of the app:
 | Answer to it | status 200 | For each file: `mode`, `now` (send it at the choice, or with the submit), and the `error`, or the address and `sealed` |
 | One file at the choice | multipart | `lvt-action`, the fields with `lvt-upload-with`, and then the file |
 | End of a direct upload | JSON, header `X-Lvt-Upload: complete` | `sealed` for each file, its name for an error, and the fields with `lvt-upload-with` |
-| Submit | As each action. Multipart only if a file must go with it | `files`: for each input the field and its ids, and for a Preview its name, type and size. In a multipart request, this is the first part, `lvt-files` |
+| Submit | As each action. Multipart only if a file must go with it | `files`: for each input the field and its ids, and for a Preview its name, type and size. An id can also be the sealed record. An empty id stands for the next file of this field in the body. In a multipart request, this is the first part, `lvt-files` |
 | Answer to an action | As in M5b | `kept` and `ended` with ids in the `meta` of the update, so status 204 of M5b stays. `missing` with ids in the answer to the request itself, because then nothing ran |
 
 The page id is in the header `X-Lvt-Page` of each of these requests.
@@ -400,5 +403,5 @@ The page id is in the header `X-Lvt-Page` of each of these requests.
 
 - High: an app behind a proxy or on two servers loses uploads that work today.
   The default limit of nginx is 1 MB for one request. A part of today has 256 KB. Two servers without fixed sessions send the file to a server that does not have the page. The action then sees only what `Mount` loads. Act: decisions 8 and 18, question 5, and a line at the top of the changelog.
-- High: the rule for the input still has a case that puts a file into a wrong record. Only a program ran against the table, and no page.
+- High: the rule for the input still has a case that puts a file into a wrong record. The code of the rule passed its tests, but no page uses it yet.
   Act: a second agent attacks Phase F with the 24 old findings and new pages before the phase ends.

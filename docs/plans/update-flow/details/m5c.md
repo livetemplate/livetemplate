@@ -20,16 +20,16 @@ These words have one meaning in this plan:
 
 ## State
 
-The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Next: Phases A and B.
+The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Next: Phase C.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | The TypeScript types come from the Go types | core, client | nothing | Built. Open: the missing types, `/simplify` |
-| B | Two parts that nothing uses yet: the client code for decisions 10, 20 and 21, and "Cancel" as a link | client, lvt | nothing | Built. Open: `/simplify`, the test of "Cancel" in Chrome |
+| A | The TypeScript types come from the Go types | core, client | nothing | Built. Open: one run of `check-pair.sh` with a missing file |
+| B | Two parts that nothing uses yet: the client code for decisions 10, 20 and 21, and "Cancel" as a link | client, lvt | nothing | Built. Open: `/simplify` in lvt, the test of "Cancel" in Chrome |
 | C | Redirect, `ctx.Push`, the scroll and the cursor work | core, client | The core part of M5b Phase E, Phase C of [M5e](m5e.md) | ☐ |
 | D | A page with an old client loads again | client | Phase C of [M5d](m5d.md) | ☐ |
 | E | The pages that lvt generates | lvt, client | C | ☐ |
-| F | One contract file, the tool, the docs and all suites | all | C to E | ☐ |
+| F | The tool, the docs and all suites | all | C to E | ☐ |
 
 M5c turns no line of the tool green. The number stays 49 of 52. Work is on local branches.
 
@@ -43,7 +43,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
 
 | Part | State |
 |---|---|
-| The types from Go (Phase A) | `testdata/wire.ts` and `state/wire.ts` are equal, and the tests pass (ran). Four messages have no type: `send.Result`, the pong with `n` and `has`, and the texts and the answers of an error (read) |
+| The types from Go (Phase A) | `testdata/wire.ts` and `state/wire.ts` are equal, and the tests pass (ran). All messages for the browser have a type. `testdata/messages.json` has one of each (ran, core `b0924c99`, client `da3f587`) |
 | The client code for decisions 10, 20 and 21 | `dom/after-update.ts` is there, and nothing calls it (ran with its tests). The value `added` is there, and `bottom`, `top` and `into-view` are missing (read) |
 | "Cancel" in page mode | It is a link, in both kits of lvt (read) |
 | One place for what a method asked for | `outcome` and `takeWork` in `run.go` (read). So a redirect and the events need one call there |
@@ -68,8 +68,9 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
    - The client keeps its code for a 303 that arrives. A sign-in proxy in front of the app still sends one
 3. The client opens the address in the usual way of the browser, and not as an update of the page. It resolves a relative address against the address of the app.
    - because: an action can change who the user is. The open WebSocket still has the old user
-   - If an action with a WebSocket opens the path of its own page, no page loads. Core renews the page in the same turn, as M5b does for a form with a file: it runs `Mount` as for a new page load, and sends the full page. The update has the new query and the part after `#` in the field `address`, and over HTTP in the header `X-Lvt-Address`. The client writes it into the address line and scrolls to the part after `#`
+   - If an action with a WebSocket opens the path of its own page, no page loads (owner, 2026-12-30). Core renews the page in the same turn, as M5b does for a form with a file: it runs `Mount` as for a new page load, and sends the full page. The update has the new query and the part after `#` in the field `address`, and over HTTP in the header `X-Lvt-Address`. The client writes it into the address line and scrolls to the part after `#`
      - because: M5b built this for one of the two transports. With a second rule for the WebSocket, one method has two results
+     - The cost: scripts that the app runs at a page load do not run again
      - The browser loads the page in the four cases of M5b: a cookie, a different user, an error of `Mount`, and an app with `OnConnect`
    - For a page load to the same path and query, the browser only scrolls, and the old data stays (ran, Chrome). So the client first writes a different query into the address of the page (`replaceState`), and then calls `location.replace` with the new address. The server gets one GET, and the page opens at the note (ran, Chrome)
      - alternative: `location.reload()` | because: Chrome then keeps the old scroll position, and the note is not in view. On a page that came from a form POST, it sends the POST again (both ran, Chrome)
@@ -149,19 +150,20 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
     - A text in an element with `contenteditable` counts from the first input until its form is sent, because the client cannot see if a script saved it (open)
     - The client looks again after each input, each answer and each update
     - A page change that the user starts does not wait: a link, or an action of this tab that redirects. If a second address comes during the wait, the last one wins
-    - During the wait after a push or a new format number, the page can send the text. After a new format number, its lists can be wrong, as today. The page shows a note with a link: "A new page is ready. Send or copy your text, and then open it." The app can replace its text with `data-lvt-lost="waits"` (the owner decided it on 2026-12-26)
+    - During the wait after a push or a new format number, the page can send the text. After a new format number, its lists can be wrong, as today. The page shows a note with a link: "A new page is ready. Send or copy your text, and then open it." The owner decided it on 2026-12-26. The app controls it with the state `waits` ([M5d](m5d.md), decision 14)
       - because: without it, a password or a forgotten draft holds an old page without an end, and the user does not know why (ran)
     - If the app must hide data at once, it sends an update without this data, because updates do not wait
-    - After a refused page there is no connection, so the text cannot go out. The page then shows a third note, beside the two of M5d: "This page is not available any more. Copy your text, and then open the new page.", with a link to the address. The app can replace its text with `data-lvt-lost="moved"`
+    - After a refused page there is no connection, so the text cannot go out. The page then shows a third note, beside the two of M5d: "This page is not available any more. Copy your text, and then open the new page.", with a link to the address. Its state is `moved`
       - because: without the note, the user types on and does not know that nothing can be saved
     - alternative: open the page at once for a person who lost the rights | because: the most frequent cause is a sign-in that ended during a long text, and this text is then lost
     - The cost: a person who lost the rights sees the old page until then, without a limit
 
 **The contract**
 
-16. One Go file has all messages: `internal/wire/wire.go`. A test makes the TypeScript types from it with `go test -run TestWireTypes -update`, and fails if the file in the repo is different. The client has a copy of the file, and its own test compares the two.
-    - because: the owner decided on one Go file and a command. The older trial needed 172 lines for the command. Reading the types with `reflect` needs approximately 60, and no comment in a special form (ran)
-    - The types fit all 93 recorded messages, and `tsc` refuses a wrong field (ran). In Phase C, 84 lines of the client go, and with them a type that no server sends
+16. The Go types of the messages are in `internal/send`, `internal/upload` and the root package. The list `serverMessages` in `wire_types_test.go` names each message for the browser and the functions that send it. A test makes the TypeScript types from it with `go test -run TestWireTypes . -update`, and fails if the file in the repo is different. The client has a copy of the file, and its own test compares the two.
+    - alternative: one Go file, `internal/wire/wire.go`, as this plan said before. The owner decided on one Go file and a command | because: a move of the types gives no new check, and it conflicts with the other steps (decided during Phase A, 2026-12-30)
+    - because: the older trial needed 172 lines for the command. Reading the types with `reflect` needs approximately 60, and no comment in a special form (ran)
+    - The types fit all 93 recorded messages, and `tsc` refuses a wrong field (ran). In Phase C, 84 lines of the client go
     - alternative: types by hand, with the recorded messages as the test | because: no recorded message has an upload, an error or a pong, so a new field there stays unseen
     - alternative: a tool from outside | because: it cannot make the types of a tree, and each developer has to install it
 17. M5c does not change the form of the older messages. It adds `location`, `address`, `flash` and `push`.
@@ -213,7 +215,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
 | Repo | Files | Decisions |
 |---|---|---|
 | core | `context.go`, `action.go`, `run.go`, `mount.go`, `http_page.go` (new? from M5b Phase E), `connection.go`, `async.go`, `stream.go`, `auth.go` (only the comment) | 1 to 13 |
-| core | `internal/wire/wire.go` (new?), `wire_types_test.go`, `testdata/wire.ts`, `internal/send/response.go`, `encode.go`, `message.go`, `internal/upload/protocol.go`, `topic_runtime.go` | 2, 11, 15 to 17 |
+| core | `wire_types_test.go`, `wire_messages_test.go`, `testdata/wire.ts`, `testdata/messages.json`, `internal/send/response.go`, `encode.go`, `message.go`, `internal/upload/protocol.go`, `topic_runtime.go` | 2, 11, 15 to 17 |
 | core | `redirect_test.go` (new?), `push_test.go` (new?), `each_cause_test.go`, `update_reply_test.go`, `json_answer_test.go`, `handle_test.go`, `internal/send/response_test.go` | 1 to 13 |
 | core | `inspect/stages.json`, `inspect/exampleapp/data/`, `e2e/inspect/`, `.github/workflows/cross-repo-test.yml`, `scripts/check-pair.sh` | 2, 16 |
 | core | `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `CLAUDE.md`, `CHANGELOG.md` | all |
@@ -236,15 +238,16 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ### Phase A: the types
 
-- [ ] `/simplify` on the diff.
-- [ ] `go test -run TestWireTypes .` makes the same text as `testdata/wire.ts`. It fails after a field gets a new name in Go. `TestWireTypesOfFields`: the generator skips a field that is not in the JSON, and stops for one that it cannot describe.
-- [ ] `npx jest wire-types` in the client compares `state/wire.ts` with the file of core. `scripts/check-pair.sh <client> --no-chrome` runs it, and fails with a planted field and with a missing file.
-- [ ] `npx tsc --noEmit` passes with the recorded messages, and with a pong, an error and each step of an upload that the test writes by hand.
-- [ ] The generator covers `send.Result`, the pong with `n` and `has`, and an error with `message` and `answers`. The test fails if one of them goes out of its list. Then `state/decode.ts` needs no type of its own for them.
+- [x] `/simplify` on the diff. One pass in core and the client, for Phases A and B (2026-12-30).
+- [x] `go test -run TestWireTypes .` makes the same text as `testdata/wire.ts`. It fails after a field gets a new name in Go: six fields, one after the other (ran). `TestWireTypesOfFields`: the generator skips a field that is not in the JSON, and stops for one that it cannot describe.
+- [ ] `npx jest wire-types` in the client compares `state/wire.ts` with the file of core. `scripts/check-pair.sh <client> --no-chrome` runs it, and fails with a planted field and with a missing file. The script passed on core `b0924c99` with client `da3f587`, and `wire-types` fails with a new name of a field (ran). A missing file is open.
+- [x] `npx tsc --noEmit` passes, and the compiler accepts all recorded messages and the 15 of `testdata/messages.json` (ran).
+- [x] The generator covers `send.Result`, the pong with `n` and `has`, both errors and the redirect in the body of an answer. `TestServerMessagesHasEachSender` fails for a function that sends JSON to a browser and is not in the list. It cannot see a second message of a function in the list. `state/decode.ts` has no type of its own for them (ran, core `b0924c99`, client `da3f587`).
+- [x] `TestWireMessages` compares 15 messages of a live handler with `testdata/messages.json`, and `npx jest wire-types` reads them (ran).
 
 ### Phase B: two parts that nothing uses yet
 
-- [ ] `/simplify` on the diff.
+- [ ] `/simplify` on the diff. Done in the client (2026-12-30), open in lvt.
 - [ ] `tests/after-update.test.ts`: an event reaches its element. A missing element gives one warning, and the next event goes out. Each name that decision 10 refuses gives one warning and no event.
 - [ ] `tests/after-update.test.ts`: the scroll takes the first new row, and nothing for a moved row, a visible row or a list without a new row. The cursor takes the first field with an error, and skips a hidden one.
 - [ ] In Chrome with a generated app: in page mode, "Cancel" opens the page of the record, and the record shows. In modal mode, it closes the edit window. The first case fails before the change.
@@ -254,7 +257,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `/simplify` on the diff.
 - [ ] `tests/decode.test.ts` has a redirect with and without a flash. A redirect with an empty address is an error.
 - [ ] `TestRedirectToOwnPath` (new): with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the address line changes, and a later update is correct. An app with `OnConnect` loads the page.
-- [ ] `npx tsc --noEmit` passes with the types of `state/wire.ts` in the client, and with new recorded messages for a redirect and an event. `git grep UploadCompleteResponse` finds nothing in the client.
+- [ ] `npx tsc --noEmit` passes with the types of `state/wire.ts` in the client, and with new recorded messages for a redirect and an event.
 - [ ] `TestEncodeRandom` passes with the new field, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
 - [ ] `TestEachCause` has the columns Redirect and Events of the [contract](#contract). Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.
 - [ ] Only these older tests change: `TestRedirectKeepsThePage`, `TestRedirect_RelativeBranch`, "a page that redirects" of `TestBackGetsNoJSONFromTheCache`, and `TestUpdateResponse_JSONStructure` for the field `push`. In `Mount` before a POST, `IsHTTP` stays false, so `TestPageLoadMount_PostUnchanged` passes. In a trial with only the redirect, no other test failed (ran, without the fuzz tests and the tests that need the client).
@@ -295,9 +298,9 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 ### Phase F: end
 
 - [ ] `/simplify` on the diff.
-- [ ] `git grep -nE '__(ping|full|navigate|inspect)__|"pong"|X-Lvt-|"lvt-flash"|upload_(start|chunk|complete)' -- '*.go' ':!*_test.go'` finds a definition only in `internal/wire/wire.go`. `git grep -n 'json:"' -- internal/send internal/upload topic_runtime.go` finds no message type.
+- [ ] `git grep -nE '__(ping|full|navigate|inspect)__|"pong"|X-Lvt-|"lvt-flash"|upload_(start|chunk|complete)' -- '*.go' ':!*_test.go'` finds one definition for each name. `serverMessages` has the redirect of a WebSocket and the events.
 - [ ] `cross-repo-test.yml` takes the client branch with the same name, as it does for lvt, and sets `LIVETEMPLATE_FIXTURES_DIR` for `npx jest wire-types`. Today it does neither (read). It runs only for a pull request and on `main`, so its first run comes at the release.
-- [ ] `TestCodeNamesInDocs` passes with `internal/wire/wire.go`.
+- [ ] `TestCodeNamesInDocs` passes.
 - [ ] `go test ./inspect -run TestRoadmapTable` passes with the new text of rule `r4` and the new rule of list `o`. A record of an action that redirects shows `r4`.
 - [ ] A new example of docs has three parts: a save that opens the list, a scroll to a new row, and the cursor in a wrong field. Its Chrome test runs with and without a WebSocket.
 - [ ] `git grep -n ErrNoHTTPContext -- content` in docs names only the cookie methods and the sign-in.
@@ -330,11 +333,11 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ## Contract
 
-`internal/wire/wire.go` has these parts. Each is one Go type or one constant:
+The messages have these parts. Each is one Go type or one constant:
 
 | Part | Members |
 |---|---|
-| From the server | update with `meta` and `tags`, redirect, pong, error with a code, start of an upload, progress, cancelled upload |
+| From the server | update with `meta` and `tags`, result of an action over HTTP, redirect, pong, error with a code, start of an upload, progress, cancelled upload |
 | Codes of an error | `topic_forbidden` today, `render` from M5b (open) |
 | From the browser | action, start of an upload, part, end, cancel, end of a direct upload over HTTP, record for the tool |
 | Reserved names | `__navigate__`, `__ping__`, `__full__`, `__inspect__`, `upload_start`, `upload_chunk`, `upload_complete`, `cancel_upload` |

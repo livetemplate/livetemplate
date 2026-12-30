@@ -712,7 +712,7 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 This phase has two parts, so that core does not wait for the client:
 
-- **E1, core, can start now:** the copy for each tab with its limit, lock and numbers. Also `Mount` after the body, the status 103, and an answer in two pieces. Tests in Go send the requests.
+- **E1, core, can start now:** the copy for each tab with its limit, lock and numbers. Also `Mount` after the body, the status 103, and an answer in two pieces. Tests in Go send the requests. The page with "Loading" on plain `http` is a part of it, with its trial first ([M5h](m5h.md), decision 11).
 - **E2, after M5d Phase C:** the client sends `X-Lvt-Shows`, reads the two pieces with `AnswerReader`, and asks for the full page after a gap. The tests in Chrome belong here. M5d Phase E needs both parts.
 
 - [ ] `/simplify` on the diff.
@@ -727,6 +727,7 @@ This phase has two parts, so that core does not wait for the client:
 - [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
 - [ ] 100,000 browsers without a cookie keep at most 64 MB of copies. A tab without a copy gets a full page, and then small answers again.
 - [ ] A person who loses the rights in `Mount` gets no more data with the next action.
+- [ ] The trial for plain `http`: what Firefox, the engine of Safari and known robots send with a page load. If a known robot then gets "Loading" in place of the data, core stays as it is. If not, `TestSlowPageOnPlainHTTP` (new) in Chrome: the page shows at once, and the work runs one time. The page then also has `Upgrade-Insecure-Requests` in `Vary`.
 - [ ] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both.
 - [ ] One list of actions gives the same errors and the same `success` on both transports. The test does not compare the number or the fields, because without a WebSocket each action starts from `Mount`. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
@@ -789,7 +790,7 @@ What a page does over time:
 - **A list that grows and gets small.** From 20 to 5,000 rows and back, a page needs 24.8, 851 and then 27.0 KB. `TestSmallListFreesItsRows` checks it.
 - **Many updates and then quiet.** A page needs 22.4 KB before 100 updates, and 23.2 KB after them and 20 quiet seconds. Until Go collects by itself, after approximately 2 minutes, the process keeps more.
 - **Long work.** `Async` and `Stream` hold no old state while they run. `TestLongWorkHoldsNoOldState` checks it.
-- **A browser that reads nothing.** Its queue has 50 messages. With small messages, the page needs 42 KB until the connection closes. With messages of 100 KB it needs 5.6 MB, because the limit counts messages and not bytes. After the end, the memory is free. In v0.39.12 it was 5.7 MB.
+- **A browser that reads nothing.** Its queue has 50 messages. With small messages, the page needs 42 KB until the connection closes. With messages of 100 KB it needs 5.6 MB, because the limit counts messages and not bytes. Decision 24 of [M5d](m5d.md) adds a limit in bytes. After the end, the memory is free. In v0.39.12 it was 5.7 MB.
 
 How long the server keeps the page of a browser that vanished without a word:
 
@@ -800,7 +801,7 @@ How long the server keeps the page of a browser that vanished without a word:
 | nginx with its defaults | 56 s | 943 s |
 | A proxy that does not test them | More than 1,500 s | 943 s |
 
-The operating system finds these browsers, and core does nothing. The client sends a ping each 20 seconds, so core can see the silence. Whether core closes such a page is a question for the owner, and the work belongs to M5d.
+The operating system finds these browsers, and core does nothing. The client sends a ping each 20 seconds, so core can see the silence. Decision 23 of [M5d](m5d.md) closes such a page.
 
 Open:
 
