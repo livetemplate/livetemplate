@@ -4,18 +4,29 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 func shutdownMessage() []byte { return WSFormatCloseMessage(WSCloseGoingAway, "Server shutting down") }
 
-// closeAnswerWait is how long a browser can take to answer the close message of
-// Shutdown. A laptop that sleeps never answers.
-const closeAnswerWait = 5 * time.Second
+const (
+	// closeAnswerWait is how long a browser can take to answer the close message of
+	// Shutdown. A laptop that sleeps never answers.
+	closeAnswerWait = 5 * time.Second
+
+	// Shutdown closes the pages in groups, because each one connects again and runs Mount. All
+	// at once, they would do this in the same second.
+	maxClosing   = 5 * time.Second        // from the first group to the last one
+	closingPause = 100 * time.Millisecond // between two groups
+	minForGroups = 100                    // with fewer pages, one group
+)
 
 // Shutdown gracefully shuts down the LiveHandler.
 //
-// It stops accepting new WebSocket connections, sends a close message to all
-// active connections, and waits until they end and no action runs. If ctx ends
+// It refuses new WebSocket connections and sends a close message to the open ones. With 100
+// or more, it does this in groups, over 5 seconds or half of its time limit. A page works
+// until its turn. Shutdown waits until all have ended and no action runs. If ctx ends
 // before that, it closes the connections and returns the error of ctx.
 //
 // Each call waits until the shutdown is complete or its own ctx ends.
@@ -26,7 +37,7 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 		defer cancel()
 	}
 
-	h.shutdownOnce.Do(h.startShutdown)
+	h.startShutdown(ctx)
 
 	select {
 	case <-h.shutdownDone:
@@ -36,45 +47,90 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		slog.Warn("Shutdown timeout reached, forcing close of remaining connections",
 			slog.String("component", "live_handler"))
-		h.closeSockets()
+		closeSockets(h.registry.GetAll())
 		return ctx.Err()
 	}
 }
 
-// startShutdown refuses new connections and tells the open ones to close. It
-// closes shutdownDone when all have ended.
-func (h *liveHandler) startShutdown() {
-	h.shutdownMu.Lock()
-	h.isShutdown.Store(true)
-	h.shutdownMu.Unlock()
-	close(h.shutdownChan)
-
-	connections := h.registry.GetAll()
-	slog.Info("Starting graceful shutdown",
-		slog.String("component", "live_handler"),
-		slog.Int("count", len(connections)))
-	closeMessage := shutdownMessage()
-	for _, conn := range connections {
-		if conn.Conn != nil {
-			_ = conn.Send(WSCloseMessage, closeMessage)
-		}
+// startShutdown refuses new connections and closes the open ones. A later call can only make
+// this faster.
+func (h *liveHandler) startShutdown(ctx context.Context) {
+	limit := maxClosing
+	if end, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(end)/2)
 	}
-
+	if ctx.Err() != nil {
+		limit = 0
+	}
+	h.shutdownMu.Lock()
+	defer h.shutdownMu.Unlock()
+	if by := time.Now().Add(limit); h.closeBy.IsZero() || by.Before(h.closeBy) {
+		h.closeBy = by
+	}
+	if h.isShutdown.Swap(true) {
+		return
+	}
+	go h.closePages(time.Now())
 	go func() {
-		noAnswer := time.AfterFunc(closeAnswerWait, h.closeSockets)
-		defer noAnswer.Stop()
 		h.shutdownWg.Wait()
+		close(h.shutdownChan)
 		h.outbox.wait()
+		h.isDown.Store(true)
 		close(h.shutdownDone)
 	}()
 }
 
+// closePages tells the open connections to close, group after group.
+func (h *liveHandler) closePages(start time.Time) {
+	pages := h.registry.GetAll()
+	slog.Info("Starting graceful shutdown",
+		slog.String("component", "live_handler"),
+		slog.Int("count", len(pages)))
+	for told := 0; told < len(pages); {
+		h.shutdownMu.Lock()
+		limit := h.closeBy.Sub(start)
+		h.shutdownMu.Unlock()
+
+		due := len(pages)
+		if past := time.Since(start) + closingPause; due >= minForGroups && past < limit {
+			due = max(told, int(float64(due)*past.Seconds()/limit.Seconds()))
+		}
+		group := pages[told:due]
+		told = due
+		for _, conn := range group {
+			sayShutdown(conn)
+		}
+		time.AfterFunc(min(closeAnswerWait, limit), func() { closeSockets(group) })
+
+		select {
+		case <-time.After(closingPause):
+		case <-h.shutdownDone:
+			return
+		}
+	}
+}
+
+// sayShutdown sends the close message, one time.
+func sayShutdown(conn *session.Connection) {
+	if conn.Conn != nil && !conn.IsClosing.Swap(true) {
+		_ = conn.Send(WSCloseMessage, shutdownMessage())
+	}
+}
+
 // closeSockets closes the WebSocket of each connection. An action that runs goes on,
 // and its connection ends after it.
-func (h *liveHandler) closeSockets() {
-	for _, conn := range h.registry.GetAll() {
+func closeSockets(conns []*session.Connection) {
+	for _, conn := range conns { // first all, so that the messages have time to go out
+		sayShutdown(conn)
+	}
+	for _, conn := range conns {
 		if conn.Conn == nil {
 			continue
+		}
+		select {
+		case <-conn.Done(): // it closes itself
+			continue
+		default:
 		}
 		if err := conn.Conn.Close(); err != nil {
 			slog.Debug("Failed to force close connection",

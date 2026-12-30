@@ -111,7 +111,7 @@ The session registry (`internal/session/`) implements channel-based async messag
 - Each connection has a dedicated `writePump` goroutine that drains a buffered `sendChan`
 - `Send()` queues messages to the channel (lock-free), the pump writes to the WebSocket
 - Backpressure: slow clients are closed when buffer is full (fail-fast)
-- Graceful shutdown: 5-second drain timeout with `sync.Once` protection
+- Closing one connection: the writer has 5 seconds for the waiting messages, with `sync.Once` protection
 
 **Configuration:**
 - Buffer size: `LVT_WS_BUFFER_SIZE` env var (default: 50)

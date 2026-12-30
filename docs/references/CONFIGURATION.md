@@ -220,7 +220,22 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
-A browser has 5 seconds to answer the close message. Then `Shutdown` closes its connection. `Shutdown` waits longer only for an action that still runs.
+With 100 open pages or more, `Shutdown` closes them in groups, because each page connects again and runs `Mount`. The groups go over 5 seconds, or over half of the time limit if that is shorter. A page works until its turn. New WebSockets are refused from the start.
+
+A browser has 5 seconds to answer the close message, or half of the time limit if that is shorter. Then `Shutdown` closes its connection. So `Shutdown` needs 10 seconds at most, and longer only for an action that still runs.
+
+Call `Shutdown` of the handler before `Shutdown` of the `http.Server`, because the server does not wait for WebSockets. With several handlers, call it for all of them at the same time:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+defer cancel()
+var all sync.WaitGroup
+for _, h := range []livetemplate.LiveHandler{shop, account} {
+    all.Go(func() { _ = h.Shutdown(ctx) })
+}
+all.Wait()
+_ = server.Shutdown(ctx)
+```
 
 **Recommended values**:
 - Development: `10s`

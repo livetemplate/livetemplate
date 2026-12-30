@@ -181,7 +181,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// Shutdown closes the connections in the registry. It did not see this one if it
 	// looked before register, for example while the upgrade was slow.
 	if s.h.isShutdown.Load() {
-		_ = s.connection.Send(WSCloseMessage, shutdownMessage())
+		sayShutdown(s.connection)
 		return false
 	}
 	s.limit = s.h.newMessageLimit()

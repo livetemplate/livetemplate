@@ -120,11 +120,11 @@ const keptEnds = 32
 // secret, so the page must also be of the same user. The older one of two connections can
 // be dead already, and nobody saw it yet.
 func (h *liveHandler) connectionOf(token pageToken, userID, groupID string) (newest *session.Connection) {
-	if token.id == "" || h.isShutdown.Load() {
+	if token.id == "" {
 		return nil
 	}
 	for _, c := range h.registry.GetByGroup(groupID) {
-		if c.PageID == token.id && c.PageName == token.name && c.UserID == userID && !c.HasLeft() &&
+		if c.PageID == token.id && c.PageName == token.name && c.UserID == userID && !c.HasLeft() && !c.IsClosing.Load() &&
 			(newest == nil || c.Serial > newest.Serial) {
 			newest = c
 		}
@@ -316,7 +316,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		p.over = s.connSt.over
 		close(p.ended)
 	}()
-	if s.connection.ClosedByApp.Load() || s.h.isShutdown.Load() {
+	if s.connection.ClosedByApp.Load() || s.connection.IsClosing.Load() {
 		p.notRun = true
 		return true
 	}

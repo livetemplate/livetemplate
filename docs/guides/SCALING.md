@@ -503,7 +503,7 @@ spec:
             memory: "8Gi"
             cpu: "4000m"
 
-        # Graceful shutdown: allow connections to drain
+        # The load balancer stops sending new pages before the app ends
         lifecycle:
           preStop:
             exec:
@@ -1112,17 +1112,20 @@ readinessProbe:
 
 ❌ **DON'T: Forget graceful shutdown**
 ```yaml
-# No preStop hook = immediate termination
+# No preStop hook = the load balancer still sends pages to a server that ends
 ```
-**Why:** WebSocket connections get abruptly closed → bad user experience
+**Why:** New pages arrive at a server that refuses them
 
 ✅ **DO: Drain connections before shutdown**
 ```yaml
+terminationGracePeriodSeconds: 60  # longer than the sleep and the time limit of Shutdown together
 lifecycle:
   preStop:
     exec:
-      command: ["/bin/sh", "-c", "sleep 15"]  # Give connections time to close
+      command: ["/bin/sh", "-c", "sleep 15"]  # The load balancer stops sending new pages
 ```
+
+The sleep closes no WebSocket. After it, the app gets `SIGTERM` and must call `Shutdown` of its handler before `Shutdown` of its `http.Server`. See [Graceful Shutdown](../references/CONFIGURATION.md#graceful-shutdown).
 
 **Testing Health Checks:**
 

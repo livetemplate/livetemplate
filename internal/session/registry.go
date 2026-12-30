@@ -60,6 +60,8 @@ type Connection struct {
 	// ClosedByApp is true after LiveHandler.Close. Then no waiting message runs,
 	// because the user can be signed out.
 	ClosedByApp atomic.Bool
+	// IsClosing is true when Shutdown told the browser to close.
+	IsClosing atomic.Bool
 
 	// Replaced is true after the same tab opened a new WebSocket. The server can see the
 	// break of this one much later.

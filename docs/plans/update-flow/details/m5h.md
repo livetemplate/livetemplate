@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Next: Phase E, then Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
+Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Of Phase E, the half in core is done, and the half in lvt is next. Then comes Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
 
 The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
@@ -152,7 +152,11 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - LiveView has the option `drainer` for this (read). Here it is the default, and there is no option
     - alternative: a longer wait in the client | because: after a short break of one user, this user then waits for nothing
     - alternative: a limit for the number of `Mount` at the same time | because: it also holds usual page loads
-    - The groups help only if a new server already runs. If the old one stops first, all pages wait and connect together, and only the random wait of the client spreads them. The test measures both cases
+    - Each 100 ms, an equal part of the pages gets the close message. A page works until its turn: a click runs on its state, a sign-out closes it, and its changes go to the other servers (ran)
+    - A second call can only make the first one faster (ran). A browser has 5 seconds to answer the close message, or half of the time of the app if that is shorter. So a laptop that sleeps does not use up the time of the app. Decided by the session of 2026-12-30
+    - If the new server runs already, 1,000 pages gave at most 217 `Mount` in one second, and 1,000 without groups (ran 3 times with a real process, and with the wait of [M5d](m5d.md), decision 6, in a Go program)
+    - If the new server starts after the end of the old one, the most was 487 and 1,000 (ran 3 times). But a page was then without a WebSocket for 4.4 seconds, and the slowest for 12.6 seconds. Without groups it was 0.8 and 1 second
+      - because: the old server refuses a page that connects again, and each refusal makes the next wait longer. In the meantime, clicks go over HTTP (ran in Chrome)
     - Fly ends a program after 5 seconds if `fly.toml` has no `kill_timeout` (not checked). The template of lvt gets `kill_timeout = "30s"`
 20. The app must call `Shutdown` of the handler before `Shutdown` of its HTTP server. The generated `main.go` of all kits does it, and lvtpb does it when PocketBase ends.
     - because: Go does not close a WebSocket in `Shutdown` of the HTTP server. With 200 open pages and 10 running actions, it returned at once. All 200 pages were cut, and 0 of 10 actions ended. With the handler first, 200 of 200 pages got the close code 1001, and 10 of 10 actions ended (ran 3 times, 2026-12-30)
@@ -171,7 +175,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | core | `page_topics.go` (new), `topic_runtime.go`, `topic_context.go`, `run.go`, `connection.go`, `mount.go`, `internal/session/registry.go` | 22 to 26 |
 | core | `pubsub/redis.go` | 27 |
 | core | `inspect_record.go`, `inspect/stages.json` | 17, 18 |
-| core | `shutdown.go`, `shutdown_test.go` | 19, 20 |
+| core | `shutdown.go`, `posted.go`, `end_session.go`, `shutdown_groups_test.go`, `e2e/inspect/restart_test.go` | 19, 20 |
 | client | `livetemplate-client.ts` | 16 |
 | core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
 | docs | the same pages, and `examples/slow-page/` | all, 9 |
@@ -245,11 +249,15 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 - Audit: done on 2026-12-30, see decision 20.
 - Implementation: decisions 19 and 20.
-- [ ] `/simplify` on the diff.
-- [ ] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 50 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today.
+- [ ] `/simplify` on the diff, core and lvt.
+- [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep.
+- [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
+- [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
 - [ ] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs. The action ends, and the open page gets the close code 1001. The same for an app with PocketBase.
 - [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
 - Learn:
+  - "The handler shuts down" was one mark for "refuse new pages" and "all pages are closed". With groups these are two moments, and a sign-out missed the pages between them.
+  - A click that meets the close message on its way can get lost. This was seen one time in about 30 restarts in Chrome. The cause and the old code were not checked (open).
 
 ### Phase F: the end
 
@@ -283,6 +291,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ## Known gaps
 
+- After a refused WebSocket, the client loses a click until the JSON of the page is there ("No transport available" in the console, ran in Chrome). A restart in groups makes this more frequent, because the old server refuses for up to 5 seconds. Phase C of [M5d](m5d.md) must repair it, before a release has the groups.
 - A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
 - `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
 - A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.
