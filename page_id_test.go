@@ -327,6 +327,7 @@ func TestPageName_BeforeFirstPageLoad(t *testing.T) {
 }
 
 func TestPageName_Sync(t *testing.T) {
+	t.Parallel()
 	srv := newTabSyncServer(t, &tabSyncController{})
 	a, b, other := loadPageOf(t, srv, "/a", "g1"), loadPageOf(t, srv, "/a", "g1"), loadPageOf(t, srv, "/b", "g1")
 	tabA, tabB, tabOther := a.connect(t, "/ws"), b.connect(t, "/ws"), other.connect(t, "/ws")

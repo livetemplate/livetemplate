@@ -99,6 +99,7 @@ const (
 
 // The stored fields survive a reload, and not a visit to a different page.
 func TestOpenedPages(t *testing.T) {
+	t.Parallel()
 	draft := func(t *testing.T, w *openedWorld) *tab {
 		t.Helper()
 		tb := w.open(t, "/edit")

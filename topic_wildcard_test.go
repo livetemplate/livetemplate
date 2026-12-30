@@ -86,6 +86,7 @@ func subscribeWS(t *testing.T, ws *websocket.Conn, topic string) {
 // and each publish targets a DISJOINT namespace so no cross-talk forces a
 // connection out of its role.
 func TestTopic_V17_SingleInstance_MultiSegmentFanoutAndDedup(t *testing.T) {
+	t.Parallel()
 	server, wsURL := setupTopicServer(t, &wildcardController{}, AsState(&wcState{}), wcTmpl,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
 	defer server.Close()

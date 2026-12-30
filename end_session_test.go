@@ -11,11 +11,13 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/livetemplate/livetemplate/pubsub"
@@ -202,10 +204,11 @@ func useOwnProcess(t *testing.T, h *liveHandler) {
 // other handlers, and those of a different test can be closed.
 var endProcesses sync.Map
 
-// alone makes the handler a server of its own. In a test, all are in one process.
+// alone makes the handler a server of its own. In a test, all are in one process. The other
+// handlers stay there, because they can belong to a parallel test.
 func (s *endServer) alone(name string) *endServer {
 	s.h.process.mu.Lock()
-	s.h.process.handlers = nil
+	s.h.process.handlers = slices.DeleteFunc(s.h.process.handlers, func(h weak.Pointer[liveHandler]) bool { return h.Value() == s.h })
 	s.h.process.mu.Unlock()
 	(&process{name: name}).add(s.h)
 	return s
@@ -256,12 +259,13 @@ func (tb *tab) wantOpen(t *testing.T, what string) {
 // The sign-out over each transport and with each end of the method. The next person sees
 // nothing, the other tabs load again, and the page of the action works on.
 func TestEndSession(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
 	hows := []string{"cookie first", "cookie last", "publish", "error", "panic", "keep"}
 	for _, over := range []string{"WebSocket", "file beside a WebSocket", "JSON", "form without JavaScript"} {
 		for _, how := range hows {
 			t.Run(over+"/"+how, func(t *testing.T) {
+				t.Parallel()
 				withEachStore(t, func(t *testing.T, store SessionStore) {
-					t.Chdir(t.TempDir()) // for .uploads
 					s := newEndServer(t, store, WithUpload("doc", UploadConfig{MaxFileSize: 1000}))
 					_, other := s.open(t, "/other")
 					other.do(t, "set", "note", "PRIVATE-other")
@@ -499,6 +503,7 @@ func (s *failingEnd) Delete(ctx context.Context, session string) error {
 
 // If the store fails, the session is not over: the page says it, and no tab closes.
 func TestEndSession_StoreFails(t *testing.T) {
+	t.Parallel()
 	for _, call := range []string{"Set", "Delete"} {
 		t.Run(call, func(t *testing.T) {
 			store := &failingEnd{SessionStore: newTableStore()}
@@ -525,6 +530,7 @@ func TestEndSession_StoreFails(t *testing.T) {
 
 // A sign-out in one handler reaches the pages of the other one, if both are of one session.
 func TestEndSession_OtherHandler(t *testing.T) {
+	t.Parallel()
 	cookies := func(name string) *CookieAuthenticator {
 		return NewCookieAuthenticator(name, func(context.Context, string) (string, error) { return "alice", nil })
 	}
@@ -809,6 +815,7 @@ func TestEndSession_SaveOnItsWay(t *testing.T) {
 
 // In Mount, EndSession closes no tab: two tabs could make each other load again without end.
 func TestEndSession_Mount(t *testing.T) {
+	t.Parallel()
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		s := newEndServer(t, store)
 		_, other := s.open(t, "/other")
@@ -883,6 +890,7 @@ func TestEndSession_InOnUpload(t *testing.T) {
 
 // The Async and the Stream of the page have the data of the old user, so they stop.
 func TestEndSession_StopsWork(t *testing.T) {
+	t.Parallel()
 	s := newEndServer(t, nil)
 	_, own := s.open(t, "/")
 	own.do(t, "set", "note", "PRIVATE")
@@ -907,6 +915,7 @@ func TestEndSession_StopsWork(t *testing.T) {
 
 // A result that waits for the end of the sign-out also has the data of the old user.
 func TestEndSession_ResultWaits(t *testing.T) {
+	t.Parallel()
 	s := newEndServer(t, nil)
 	_, own := s.open(t, "/")
 	own.do(t, "set", "note", "PRIVATE")
@@ -1009,6 +1018,7 @@ type otherAuth struct{ headerGroupAuth }
 // Two handlers of one process have two stores and one login. After a call without an error,
 // no stored field of this login is left, and no tab shows one.
 func TestEndSession_StoresThatDiffer(t *testing.T) {
+	t.Parallel()
 	for name, stores := range map[string]func() [2]SessionStore{
 		"a store for one handler":  func() [2]SessionStore { return [2]SessionStore{nil, NewMemorySessionStore()} },
 		"a store for each handler": func() [2]SessionStore { return [2]SessionStore{NewMemorySessionStore(), NewMemorySessionStore()} },

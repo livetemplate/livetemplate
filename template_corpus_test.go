@@ -135,6 +135,7 @@ func TestSameLive(t *testing.T) {
 // the HTML of the live part of the page that html/template makes from the same
 // data.
 func TestTemplateCorpus(t *testing.T) {
+	t.Parallel()
 	files, err := fs.Glob(corpusFiles, componentPattern)
 	if err != nil || len(files) != 43 {
 		t.Fatalf("%d component files, want 43: %v", len(files), err)

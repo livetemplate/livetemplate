@@ -69,6 +69,7 @@ func (c *lateController) Out(s lateState, ctx *Context) (lateState, error) {
 // A slow action that ends after the sign-out sends nothing to the session, over a socket
 // and over HTTP. The sign-out keeps its own flash and drops one from before.
 func TestEndSession_LateNews(t *testing.T) {
+	t.Parallel()
 	for _, over := range []string{"socket", "http"} {
 		t.Run(over, func(t *testing.T) {
 			c := &lateController{entered: make(chan struct{}), release: make(chan struct{}),

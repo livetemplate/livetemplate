@@ -256,6 +256,7 @@ func newTasks(t *testing.T) (*tasksApp, string) {
 // The second page of a list wakes, and the page of a different list does not. A row that
 // moves wakes both lists.
 func TestReads(t *testing.T) {
+	t.Parallel()
 	app, address := newTasks(t)
 	ctx := context.Background()
 	first := openTestPage(t, address+"?list=home")
@@ -356,6 +357,7 @@ func TestReadsFilters(t *testing.T) {
 // A change during Mount, during an action and between the page load and the socket leaves no
 // page old.
 func TestReadsOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, during := range []int32{1, 2} { // the Mount of the connect, and of a refresh
 		t.Run("Mount "+strconv.Itoa(int(during)), func(t *testing.T) {
@@ -456,6 +458,7 @@ func (a *onConnectApp) Note(s tasksState, ctx *Context) (tasksState, error) {
 }
 
 func TestReadsOnlyInMount(t *testing.T) {
+	t.Parallel()
 	app := &onConnectApp{tasksApp{db: &tasksDB{set: t.Name()}}}
 	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
 	p := openTestPage(t, address)
@@ -748,6 +751,7 @@ func write(app *scriptApp, name string) { app.db.add(context.Background(), "home
 // Signals that come together are one refresh, with a pause, and a click does not wait for a
 // refresh that did not start.
 func TestReadsSlowMount(t *testing.T) {
+	t.Parallel()
 	const slow = 300 * time.Millisecond
 	app, address := newScript(t, func(_ int32, s tasksState, _ *Context) (tasksState, error) {
 		time.Sleep(slow)
@@ -822,6 +826,7 @@ func TestReadsSlowAsync(t *testing.T) {
 // Two refreshes fail, and then the page is right without a new write. The same for a link
 // whose Mount failed with a change that waits.
 func TestReadsAfterAnError(t *testing.T) {
+	t.Parallel()
 	var fails atomic.Int32
 	app, address := newScript(t, func(_ int32, s tasksState, _ *Context) (tasksState, error) {
 		if fails.Add(-1) >= 0 {
@@ -844,6 +849,7 @@ func TestReadsAfterAnError(t *testing.T) {
 
 // The work of a refresh fails, and core tries again.
 func TestReadsAfterAFailedWork(t *testing.T) {
+	t.Parallel()
 	var fails atomic.Int32
 	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
 		rows := len(s.Rows)
@@ -869,6 +875,7 @@ func TestReadsAfterAFailedWork(t *testing.T) {
 
 // The work of a refresh gets too old, the Mount that replaces it fails, and core tries again.
 func TestReadsAfterAFailedReplacement(t *testing.T) {
+	t.Parallel()
 	for name, replace := range map[string]func(h LiveHandler, p *testPage){
 		"an action": func(_ LiveHandler, p *testPage) { p.send("note", map[string]any{"text": "typed"}) },
 		"a remount": func(h LiveHandler, p *testPage) {
@@ -920,6 +927,7 @@ func TestReadsAfterAFailedReplacement(t *testing.T) {
 
 // A link that runs Mount for a change that waits takes over its retry.
 func TestReadsAfterAFailedWorkOfALink(t *testing.T) {
+	t.Parallel()
 	var fails atomic.Int32
 	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
 		rows := len(s.Rows)
@@ -1200,8 +1208,10 @@ func TestReadsGoneOverHTTP(t *testing.T) {
 
 // Pages whose Mount writes what it reads stop after three signals in a row.
 func TestReadsLoop(t *testing.T) {
+	t.Parallel()
 	for _, inWork := range []bool{false, true} {
 		t.Run(fmt.Sprintf("in the work %t", inWork), func(t *testing.T) {
+			t.Parallel()
 			var set string
 			app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
 				if !inWork {
@@ -1236,6 +1246,7 @@ func TestReadsLoop(t *testing.T) {
 
 // A signal keeps a running Stream of Mount with the same key. A link starts it again.
 func TestReadsStream(t *testing.T) {
+	t.Parallel()
 	var streams atomic.Int32
 	app, address := newScript(t, func(_ int32, s tasksState, ctx *Context) (tasksState, error) {
 		Stream(ctx, "ticks", func(context.Context) (<-chan int, error) {
@@ -1366,7 +1377,6 @@ func (c *cable) cut() {
 // row. Changed does not wait while Redis is away, and no page stays old after it. Two
 // servers in one process would share the index, so the second one is its own process.
 func TestReadsTwoServers(t *testing.T) {
-	t.Parallel()
 	const second = "LVT_TEST_SECOND_SERVER"
 	if redisAddress := os.Getenv(second); redisAddress != "" {
 		_, address := serveRedisApp(t, redisAddress)

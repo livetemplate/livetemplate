@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var categoryCounter int
+var categoryCounter atomic.Int64 // parallel tests share it
 
 // ApplyNestedRangeMutation applies a mutation to the NestedRangeState.
 // Returns an error if the mutation cannot be applied.
@@ -410,9 +411,9 @@ func findCategoryWithMultipleItems(rng *rand.Rand, state *NestedRangeState) (cat
 }
 
 func genCategory(rng *rand.Rand) Category {
-	categoryCounter++
+	n := categoryCounter.Add(1)
 	return Category{
-		ID:     fmt.Sprintf("cat-%d", categoryCounter),
+		ID:     fmt.Sprintf("cat-%d", n),
 		Name:   genCategoryName(rng),
 		Items:  nil,
 		IsOpen: rng.Float32() > 0.3, // 70% chance of being open

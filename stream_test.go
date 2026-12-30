@@ -224,6 +224,7 @@ func (c *failingStreamController) Mount(s streamState, ctx *Context) (streamStat
 // A Remount whose Mount fails keeps the running stream: the stream it queued
 // before failing never starts.
 func TestStream_FailedRemountKeepsStream(t *testing.T) {
+	t.Parallel()
 	ctrl := &failingStreamController{streamController: streamController{feed: make(chan string)}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&streamState{}), `<div>last={{.Last}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
 )
 
 // mockHealthChecker is a mock HealthChecker for testing
@@ -351,8 +350,9 @@ func TestHealthResponse_JSONFormat(t *testing.T) {
 }
 
 func TestSessionStoreHealthChecker_Redis(t *testing.T) {
+	t.Parallel()
 	mr := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	client, stop := redisThatStops(mr)
 	store := NewRedisSessionStore(client)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -363,7 +363,7 @@ func TestSessionStoreHealthChecker_Redis(t *testing.T) {
 		t.Errorf("health check left keys behind: %v", keys)
 	}
 
-	mr.Close()
+	stop()
 	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err == nil {
 		t.Error("health check must fail when Redis is down")
 	}

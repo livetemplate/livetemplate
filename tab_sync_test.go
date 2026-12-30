@@ -170,6 +170,7 @@ func TestTabSync_PeerFollows(t *testing.T) {
 }
 
 func TestTabSync_UntaggedFieldStaysLocal(t *testing.T) {
+	t.Parallel()
 	a, b := twoTabs(t, &tabSyncController{})
 
 	b.send(t, "setDraft", map[string]interface{}{"draft": "mine"})
@@ -196,6 +197,7 @@ func TestTabSync_MountRunsOnPeer(t *testing.T) {
 }
 
 func TestTabSync_NoChangeNoSync(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncController{}
 	a, b := twoTabs(t, controller)
 	mounts := controller.mounts.Load()
@@ -210,6 +212,7 @@ func TestTabSync_NoChangeNoSync(t *testing.T) {
 }
 
 func TestTabSync_OneHop(t *testing.T) {
+	t.Parallel()
 	srv := newTabSyncServer(t, &tabSyncController{})
 	a, b, c := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
 
@@ -242,6 +245,7 @@ func TestTabSync_HTTPPostReachesTab(t *testing.T) {
 }
 
 func TestTabSync_OtherSessionAndPath(t *testing.T) {
+	t.Parallel()
 	srv := newTabSyncServer(t, &tabSyncController{})
 	a := openTab(t, srv, "/", "g1")
 	sameSession := openTab(t, srv, "/", "g1")
@@ -257,6 +261,7 @@ func TestTabSync_OtherSessionAndPath(t *testing.T) {
 
 // A field tagged only lvt:"persist" survives a reload and stays in its tab.
 func TestTabSync_PersistOnlyStaysLocal(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncController{}
 	srv := newTabSyncServer(t, controller)
 	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
@@ -502,6 +507,7 @@ func (f *failingStore) Set(ctx context.Context, session, page string, data []byt
 // After a failed save the store holds an older value. The other tabs must not
 // be told to take it.
 func TestTabSync_FailedSaveSendsNoSync(t *testing.T) {
+	t.Parallel()
 	store := &failingStore{SessionStore: NewMemorySessionStore()}
 	a, b := twoTabs(t, &tabSyncController{}, WithSessionStore(store))
 
@@ -539,6 +545,7 @@ func (c *tabSyncFailingMount) Mount(s tabSyncState, ctx *Context) (tabSyncState,
 // A tab whose Mount fails during a sync still holds the stored fields, so its
 // next action builds on them and does not undo the other tab's change.
 func TestTabSync_FailedMountKeepsStoredFields(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncFailingMount{}
 	a, b := twoTabs(t, controller)
 

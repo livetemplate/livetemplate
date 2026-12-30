@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -249,6 +252,7 @@ func getTestRedisClient(t testing.TB) redis.UniversalClient {
 }
 
 func TestRedisSessionStore_SetAndGet(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -266,6 +270,7 @@ func TestRedisSessionStore_SetAndGet(t *testing.T) {
 }
 
 func TestRedisSessionStore_GetNonExistent(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -281,6 +286,7 @@ func TestRedisSessionStore_GetNonExistent(t *testing.T) {
 }
 
 func TestRedisSessionStore_Delete(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -301,6 +307,7 @@ func TestRedisSessionStore_Delete(t *testing.T) {
 }
 
 func TestRedisSessionStore_List(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -343,6 +350,7 @@ func TestRedisSessionStore_List(t *testing.T) {
 }
 
 func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -390,6 +398,7 @@ func TestRedisSessionStore_ConcurrentAccess(t *testing.T) {
 }
 
 func TestRedisSessionStore_Ping(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -406,6 +415,7 @@ func TestRedisSessionStore_Ping(t *testing.T) {
 }
 
 func TestRedisSessionStore_Options(t *testing.T) {
+	t.Parallel()
 	client := getTestRedisClient(t)
 	defer func() {
 		if err := client.Close(); err != nil {
@@ -482,11 +492,29 @@ func TestRedisSessionStore_SetRetriesTheWholeWrite(t *testing.T) {
 	}
 }
 
+// redisThatStops gives a client, and a function that stops its server. After that, the client
+// gets the error of a closed port. The port itself can belong to a different test then.
+func redisThatStops(mr *miniredis.Miniredis) (client *redis.Client, stop func()) {
+	var stopped atomic.Bool
+	client = redis.NewClient(&redis.Options{Addr: mr.Addr(), Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if stopped.Load() {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+		}
+		return new(net.Dialer).DialContext(ctx, network, addr)
+	}})
+	return client, func() {
+		stopped.Store(true)
+		mr.Close()
+	}
+}
+
 func TestRedisSessionStore_SetReportsFailure(t *testing.T) {
+	t.Parallel()
 	mr := miniredis.RunT(t)
-	store := NewRedisSessionStore(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	client, stop := redisThatStops(mr)
+	store := NewRedisSessionStore(client)
 	t.Cleanup(func() { _ = store.Close() })
-	mr.Close()
+	stop()
 	if saved, err := store.Set(context.Background(), "g1", "page", []byte(`{}`), 0, newVersion(0)); saved || err == nil {
 		t.Error("Set returned no error with Redis down")
 	}

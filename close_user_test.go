@@ -43,6 +43,7 @@ func TestClose_UserTopicReachesUnsubscribedPage(t *testing.T) {
 }
 
 func TestClose_UserTopicSkipsOtherUsers(t *testing.T) {
+	t.Parallel()
 	wsURL, h := setupQuietServer(t)
 	alice := connectWSWithAuth(t, wsURL, "alice")
 	defer func() { _ = alice.Close() }()
@@ -59,6 +60,7 @@ func TestClose_UserTopicSkipsOtherUsers(t *testing.T) {
 // A page subscribed to the wildcard "*" also matches a user topic's single
 // segment, but it is not that user's page, so Close leaves it open.
 func TestClose_UserTopicSkipsWildcardSubscriber(t *testing.T) {
+	t.Parallel()
 	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
 		WithAuthenticator(anyUserAuth()), WithOpenTopics())
@@ -77,6 +79,7 @@ func TestClose_UserTopicSkipsWildcardSubscriber(t *testing.T) {
 // Only Close reaches every page of a user. Actions published to the user
 // topic still reach only the pages that subscribed to it.
 func TestClose_PublishToUserTopicStaysOptIn(t *testing.T) {
+	t.Parallel()
 	wsURL, h := setupQuietServer(t)
 	alice := connectWSWithAuth(t, wsURL, "alice")
 	defer func() { _ = alice.Close() }()
