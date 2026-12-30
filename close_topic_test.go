@@ -45,6 +45,7 @@ func wantStillOpen(t *testing.T, name string, ws *websocket.Conn) {
 }
 
 func TestClose_TopicClosesSubscribers(t *testing.T) {
+	t.Parallel()
 	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())
@@ -70,6 +71,7 @@ func TestClose_TopicClosesSubscribers(t *testing.T) {
 // read error whatever the close handler does, so this reads the raw socket
 // after it: the server must drop TCP without the client's reply.
 func TestClose_ForcesCloseWhenClientIgnoresFrame(t *testing.T) {
+	t.Parallel()
 	ctrl := &remountController{store: &remountStore{values: map[string]string{}}}
 	_, wsURL, h := setupTopicServerH(t, ctrl, AsState(&remountState{}), `<div>{{.Msg}}</div>`,
 		WithAuthenticator(&fixedGroupAuth{groupID: "g"}), WithOpenTopics())

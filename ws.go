@@ -69,7 +69,8 @@ const (
 	WSCloseByServer = 4000
 
 	// WSCloseSessionEnded is the close code for the other tabs of a session after
-	// Context.EndSession. The client then loads the page again.
+	// Context.EndSession, and for a tab that connects after it. The client then empties the
+	// page and loads it again. A page whose own Mount calls EndSession only connects again.
 	WSCloseSessionEnded = 4001
 )
 

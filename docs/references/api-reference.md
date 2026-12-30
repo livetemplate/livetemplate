@@ -256,7 +256,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Action` | `() string` | Returns the action name that triggered this context |
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
-| `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and the other tabs load again. See [The end of a session](session.md#the-end-of-a-session) |
+| `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and the other tabs load again. Works in an action and in `Mount`. See [The end of a session](session.md#the-end-of-a-session) |
 | `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load |
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |
@@ -310,7 +310,7 @@ A checkbox can also have the id of a row as its value. If the Go type of the id 
 
 ### HTTP Operations
 
-These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
+These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`. If the `Mount` before an action over HTTP returns this error of `Redirect`, the browser loads that page, and the action does not run.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -572,6 +572,27 @@ so the data comes after at most two runs.
 **To load the data only one time,** call `Async` only if `state.Loaded != month`. `apply` sets
 `Loaded` together with the data. Do not set it in `Mount` itself. A `Remount` during the work then
 does not call `Async`, so the work ends, and the page never gets its result.
+
+**To show a failure with "Try again",** keep it in a field and return `nil`. If `apply` returns the
+error, a robot and a browser without JavaScript get the status 500, as from a slow call directly in
+`Mount`:
+
+```go
+func(s ReportState, report Report, err error) (ReportState, error) {
+    s.Report, s.Failed = report, err != nil
+    return s, nil
+}
+```
+
+```html
+{{else if .Failed}}
+<p role="alert">The report did not load.</p>
+<a href="?month={{.Month}}&amp;try={{.NextTry}}">Try again</a>
+```
+
+`Mount` puts the value `try` of the address into the state, and `NextTry` is one more. A link runs
+`Mount` again, so no second method loads the report. The number makes the address new, because the
+client does nothing after a click on a link to the address that it shows.
 
 **Code and users can be faster than the data.** While `.lvt.Pending` is true, hide or disable each
 button and form that needs the data. `OnConnect` and an action cannot expect it. If `Mount` calls
@@ -835,7 +856,7 @@ Options passed to `New()`:
 | `WithProgressiveEnhancement` | `(enabled bool)` | Non-JS form submission support |
 | `WithShutdownTimeout` | `(timeout time.Duration)` | Longest `Shutdown` waits for connections to close; an earlier context deadline still wins (default: no cap) |
 | `WithMetricsDisabled` | `()` | Record no metrics; `MetricsHandler()` answers 404 |
-| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `Page.Update`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, also the full state before and after each action. The page also lists each action that a browser can send, with its guard and with what the page offered, and the time of `Mount`. The page has no authentication |
+| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `Page.Update`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, also the full state before and after each action. The page also lists each action that a browser can send, with its guard and with what the page offered, and the time of `Mount`. The page has no authentication. With this option, `New` also writes a warning to the log for each form and row that shows a record and has no `data-key` |
 
 ---
 
@@ -928,7 +949,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | `DispatchWithState` found no controller method for the action name |
-| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. From a later `Mount` of an open page, or from the `apply` of its work, the browser loads the page again. This is not so for the `Mount` of a new connection. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
+| `ErrNotFound` | When `Mount` on a page load or before an action over HTTP returns it, wrapped or not, the answer is 404 instead of 500. From a later `Mount` of an open page, or from the `apply` of its work, the browser loads the page again. This is not so for the `Mount` of a new connection. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError
 

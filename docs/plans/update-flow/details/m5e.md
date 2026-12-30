@@ -19,14 +19,14 @@ Done on 2026-12-26: the audit of the client with 61 small tests. Then a second a
 |---|---|---|---|---|---|
 | A | The five stages as new files that no page uses | client | 0 | Nothing | ☐ |
 | B | Values in core | core | 0 | `bind_coerce.go`: nothing. `formvalidation.go`: the merge of the M5b branches. The button without JavaScript: M5b Phase E | ☐ |
-| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G, M5c Phase C, M5d Phase C | ☐ |
+| C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G. Not M5c and M5d: their Phases C come after it, on its code | ☐ |
 | D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | ☐ |
 | E | tinkerdown deletes its copy | tinkerdown, client | 0 | C | ☐ |
 | F | The tool, all suites | all | 2 | B to E, M5d Phases E and F | ☐ |
 
-Phase C can start before the end of M5d, but the two share files. So these parts run one after the other:
+Phase C comes before the new connection of M5d, because it was ready first. The two share files. So these parts run one after the other:
 
-- `state/change-auto-wirer.ts`: M5d Phase D changes it (its decision 16), and Phase C deletes it. That part of M5d comes after Phase C, in `events/line.ts`.
+- `state/change-auto-wirer.ts`: Phase C deletes it. Decision 16 of M5d comes after it, in `events/line.ts`.
 - `dom/redact.ts`: M5d Phase F and Phase C both change it. M5d Phase F comes after Phase C.
 - `livetemplate-client.ts`: only one phase at a time changes it.
 - The code for a submit: M5f Phase E comes after Phase C. In the other sequence, it is written two times.
@@ -321,7 +321,7 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - A click on a text field, a link, a `<summary>` or a popover button in a row also runs the action of the row. It is so today (ran for the text field and the popover button). The app can put the click on a link.
 - If a page script stops an event with `stopPropagation`, the client does not see it, as today.
 - No test ran in Firefox, in Safari, on a phone or with a screen reader. Phase F runs the Chrome tests of Phase A in Firefox. If no Safari is available, the release notes say so.
-- The rows of a list have no `data-key`, and the row above goes while a Delete waits. The Delete then takes the row that the form shows now. A `data-key` on each row closes it.
+- The rows of a list have no `data-key`, and the row above goes while a Delete waits. The Delete then takes the row that the form shows now. A `data-key` on each row closes it. `WithInspect` warns about a row without one, if the row has a field or a hidden `id`. It does not warn about a row that only has a button.
 - A form shows one record without a `data-key`, and a different record opens. The act then has the id of the new record. A `data-key` on the form closes it.
 - A part has a key that never changes, inside a record with a key. The act then has the id of the new record. The id in the key of the part closes it.
 - The user types in a new record, and a second save goes out before the first answer brings the id. The server then makes a second record. The app makes the record when the form opens, which closes it.

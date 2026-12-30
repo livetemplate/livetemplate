@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
 )
 
 // mockHealthChecker is a mock HealthChecker for testing
@@ -173,7 +173,7 @@ func TestHealthHandler_Ready_Timeout(t *testing.T) {
 
 	// Register a slow checker that should timeout
 	handler.RegisterChecker("slow-service", &mockHealthChecker{
-		delay: 200 * time.Millisecond,
+		delay: time.Hour,
 	})
 
 	req := httptest.NewRequest("GET", "/health/ready", nil)
@@ -235,31 +235,37 @@ func TestHealthHandler_RegisterChecker_Concurrent(t *testing.T) {
 	}
 }
 
+// meetingChecker is healthy after all checkers of its meeting run.
+type meetingChecker struct{ all *sync.WaitGroup }
+
+func (m meetingChecker) Check(ctx context.Context) error {
+	m.all.Done()
+	met := make(chan struct{})
+	go func() {
+		m.all.Wait()
+		close(met)
+	}()
+	select {
+	case <-met:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func TestHealthHandler_ConcurrentChecks(t *testing.T) {
-	handler := NewHealthHandler(1 * time.Second)
-
-	// Register multiple checkers with slight delays
-	for i := 0; i < 5; i++ {
-		handler.RegisterChecker("checker", &mockHealthChecker{
-			delay: 50 * time.Millisecond,
-		})
+	handler := NewHealthHandler(10 * time.Second)
+	var all sync.WaitGroup
+	for i := range 5 {
+		all.Add(1)
+		handler.RegisterChecker(fmt.Sprintf("checker %d", i), meetingChecker{&all})
 	}
 
-	start := time.Now()
-
-	req := httptest.NewRequest("GET", "/health/ready", nil)
 	w := httptest.NewRecorder()
-	handler.Ready(w, req)
-
-	elapsed := time.Since(start)
-
-	// Checks should run concurrently, so total time should be ~50ms, not 250ms
-	if elapsed > 150*time.Millisecond {
-		t.Errorf("Checks took too long (%v), should run concurrently", elapsed)
-	}
+	handler.Ready(w, httptest.NewRequest("GET", "/health/ready", nil))
 
 	if w.Code != http.StatusOK {
-		t.Errorf("Expected status 200, got %d", w.Code)
+		t.Errorf("Expected status 200, got %d: %s", w.Code, w.Body)
 	}
 }
 
@@ -351,8 +357,9 @@ func TestHealthResponse_JSONFormat(t *testing.T) {
 }
 
 func TestSessionStoreHealthChecker_Redis(t *testing.T) {
+	t.Parallel()
 	mr := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	client, stop := redisThatStops(mr)
 	store := NewRedisSessionStore(client)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -363,7 +370,7 @@ func TestSessionStoreHealthChecker_Redis(t *testing.T) {
 		t.Errorf("health check left keys behind: %v", keys)
 	}
 
-	mr.Close()
+	stop()
 	if err := NewSessionStoreHealthChecker(store).Check(context.Background()); err == nil {
 		t.Error("health check must fail when Redis is down")
 	}

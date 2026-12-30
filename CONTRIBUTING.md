@@ -325,6 +325,18 @@ func TestNewFeature(t *testing.T) {
 }
 ```
 
+**Tests that wait:**
+
+Start a test of the root package with `t.Parallel()` if it waits for a message, a timeout or a server. The root package has more than 1,000 tests, and the hook stops it after 300 seconds.
+
+Go runs the parallel tests together, after all others. So a test cannot be parallel if it changes something that the whole process shares:
+
+- the default logger, the environment, the working folder, or a variable of the package
+- `thisProcess` or `everyRead`, for example with a Redis broadcaster, which wakes all pages that call `Reads`
+- counts of the process, such as goroutines or memory
+
+A subtest can still be parallel if its parent makes the change one time. See `TestEndSession`.
+
 **E2E browser test example:**
 ```go
 func TestFeature(t *testing.T) {

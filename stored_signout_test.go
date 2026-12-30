@@ -16,6 +16,7 @@ import (
 // Tab b has a private field that tab a keeps for it. Tab b closes and tab a signs out, but one
 // or more calls to Redis fail. The field must not come back, also not with a later save.
 func TestSignOut_LostAnswer(t *testing.T) {
+	t.Parallel()
 	for name, private := range map[string]string{"small": "PRIVATE", "large": "PRIVATE" + strings.Repeat("x", largeData)} {
 		for how, fails := range map[string]func(call, nth int) (sent, fault bool){
 			"no fault":              func(int, int) (bool, bool) { return true, false },
@@ -128,6 +129,7 @@ func TestSignOut_EmptyStateAfterAnError(t *testing.T) {
 // A click on the page a and a sign-out with Delete at the same moment. The field of a closed
 // page never comes back, and also not the one of a closed tab of the page a.
 func TestSignOut_AtTheMomentOfASave(t *testing.T) {
+	t.Parallel()
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
 		for i := range 100 {

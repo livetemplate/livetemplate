@@ -26,6 +26,8 @@ type Program struct {
 	Rules []Decision // the rules of Compile, with Options.Record
 
 	Keyless []Keyless // the lists whose rows only seem to have a key
+	// NoRecordKeys are only there with Options.Record.
+	NoRecordKeys []NoRecordKey
 
 	name     string
 	root     define
@@ -141,6 +143,9 @@ func compile(name string, parts, files []Source, opts Options) (*Program, error)
 		return nil, err
 	}
 	p.Text = composedText(text.list, text.called)
+	if opts.Record && !opts.Static {
+		p.NoRecordKeys = text.noRecordKeys() // compileFor changes the nodes
+	}
 	page, err := p.compileFor(nil, text)
 	if err != nil {
 		return nil, err
@@ -320,7 +325,7 @@ var probe = sync.OnceValue(func() error {
 		first, err = p.first(&out, context.NewData(data, nil))
 	}
 	if err == nil {
-		update, err = p.Update(context.NewData(data, nil), true)
+		update, err = p.Update(context.NewData(data, nil), nil, true)
 	}
 	if err == nil && (out.String() != "<div>"+want+"</div>" || update.HTML != want || valuesOf(first.Tree) != values || valuesOf(update.Tree) != values) {
 		err = fmt.Errorf("a test page gives %q and %q", update.HTML, valuesOf(update.Tree))

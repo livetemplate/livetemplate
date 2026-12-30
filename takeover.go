@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"maps"
@@ -21,6 +22,9 @@ import (
 // takes the fields without a tag, the errors, the flash and the files. The store has the rest,
 // but the slow click saves all fields of its tab again, so then the page also takes the
 // lvt:"persist" fields.
+//
+// Core cannot see a change in the same slice, map or pointer. So Mount also runs again, as after
+// Changed, except if the page after a slow click changes exactly as the one of the form did.
 type leftForm struct {
 	from    *session.Connection // that ran the form, or nil
 	id      string              // of the page
@@ -29,8 +33,15 @@ type leftForm struct {
 	page    string     // its pageName
 	connSt  *connState // has the errors and the flash, also those of later actions
 	uploads uploadRegistry
-	stored  []string          // the lvt:"persist" fields that changed
-	asked   *session.StateAsk // the state of the page at the end of the method, if it ran beside a click
+	stored  []string        // the lvt:"persist" fields that changed
+	request context.Context // of the browser
+	inPlace []int           // the fields that can have changed in place
+
+	// Only of a method that ran beside a click.
+	asked   *session.StateAsk // the state of the page at the end of the method
+	view    *Page             // the page of the request before the method, see viewOf
+	change  viewChange        // that the method made of it
+	touched viewChange        // the part of it that was in place
 
 	mu     sync.Mutex
 	fields map[int]leftField // the other changed fields of the state, by index
@@ -38,7 +49,6 @@ type leftForm struct {
 
 type leftField struct {
 	before, after reflect.Value
-	loaded        bool // the store or Mount of the request of the form gave the value of before
 }
 
 // leftFormTTL is the time in which a new WebSocket takes a form over. The client opens it
@@ -122,24 +132,45 @@ func hasMap(t reflect.Type) bool {
 	return false
 }
 
-// changedBy fills the fields of form. before is the state before the method. start is the
-// one before the Mount of its request, or not valid if this Mount did not run.
-func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
+// refers reports whether a value can change in place, in a slice, a map or behind a pointer.
+func refers(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return true
+	case reflect.Array:
+		return refers(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if refers(t.Field(i).Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// changedBy fills the fields of form. before is the state before the method.
+func (form *leftForm) changedBy(h *liveHandler, before reflect.Value) {
 	after := fieldsOf(form.connSt.state)
 	form.fields = map[int]leftField{}
 	if before.Kind() != reflect.Struct {
 		return
 	}
-	isStored, isOwn := map[int]bool{}, map[int]bool{}
+	isStored := map[int]bool{}
 	if h.persistable != nil {
 		for _, f := range h.persistable.PersistFields() {
 			isStored[f.index] = f.sync || form.from != nil
-			isOwn[f.index] = !isStored[f.index]
 		}
 	}
 	for i := range before.NumField() {
 		old, now := before.Field(i), after.Field(i)
-		if isStored[i] || !before.Type().Field(i).IsExported() || sameValue(old, now) {
+		if isStored[i] || !before.Type().Field(i).IsExported() {
+			continue
+		}
+		if sameValue(old, now) {
+			if !now.IsZero() && refers(now.Type()) {
+				form.inPlace = append(form.inPlace, i)
+			}
 			continue
 		}
 		if form.from != nil {
@@ -148,17 +179,17 @@ func (form *leftForm) changedBy(h *liveHandler, start, before reflect.Value) {
 				continue
 			}
 		}
-		form.fields[i] = leftField{before: old, after: now, loaded: isOwn[i] || start.IsValid() && !sameValue(start.Field(i), old)}
+		form.fields[i] = leftField{before: old, after: now}
 	}
 	form.stored = form.connSt.changed
 }
 
 // leaveForm keeps what a form changed for a newer WebSocket of the page.
-func (h *liveHandler) leaveForm(token pageToken, form *leftForm, start, before reflect.Value) {
+func (h *liveHandler) leaveForm(token pageToken, form *leftForm, before reflect.Value) {
 	if form.connSt.over || isOver(&form.connSt.life) { // the session ended while the form ran, so its data is of the last person
 		return
 	}
-	form.changedBy(h, start, before)
+	form.changedBy(h, before)
 	h.keepLeft(token, form, form.from)
 }
 
@@ -168,6 +199,16 @@ func (h *liveHandler) keepLeft(token pageToken, form *leftForm, own *session.Con
 	if newer := h.connectionOf(token, form.owner.userID, form.owner.groupID); newer != nil && newer != own {
 		newer.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionLeft})
 	}
+}
+
+// afterRequest calls f when the handlers of a request ended. Middleware can commit its
+// transaction only then, and before that, Mount of a WebSocket reads the old data.
+func afterRequest(request context.Context, f func()) {
+	if request.Done() == nil { // not from net/http
+		f()
+		return
+	}
+	context.AfterFunc(request, f)
 }
 
 func (h *liveHandler) keepForm(token pageToken, form *leftForm) {
@@ -209,9 +250,8 @@ func (s *socket) leftForm() *leftForm {
 }
 
 // fitting gives the changed fields that the page takes. all is false if the page has a newer
-// value for some. On a new WebSocket, these are the values that its Mount loaded. A form beside
-// a click ran Mount later than the page, so there its loaded values are the newer ones. But a
-// value that the page got after the end of the method is still newer.
+// value for some. On a new WebSocket, these are the values that its Mount loaded. Beside a click,
+// they are those that the page got after the end of the method.
 func (s *socket) fitting(form *leftForm, isBeside bool) (fields map[int]reflect.Value, all bool) {
 	form.mu.Lock()
 	defer form.mu.Unlock()
@@ -231,7 +271,7 @@ func (s *socket) fitting(form *leftForm, isBeside bool) (fields map[int]reflect.
 		atEnd = fieldsOf(form.asked.State)
 	}
 	for i, field := range form.fields {
-		if isBeside && field.loaded && sameValue(now.Field(i), atEnd.Field(i)) || sameValue(now.Field(i), field.before) || start.IsValid() && sameValue(now.Field(i), start.Field(i)) {
+		if isBeside && sameValue(now.Field(i), atEnd.Field(i)) || sameValue(now.Field(i), field.before) || start.IsValid() && sameValue(now.Field(i), start.Field(i)) {
 			fields[i] = field.after
 		} else {
 			all = false
@@ -248,6 +288,35 @@ func (s *socket) takeLeft() {
 	}
 	fields, _ := s.fitting(form, false)
 	s.takeForm(form, fields)
+	if len(form.inPlace) > 0 {
+		afterRequest(form.request, func() { s.live.reads.signal(1) })
+	}
+}
+
+// takeBeside changes the page as a form did whose method ran beside a click. If this is not the
+// change that the form made of its own page, both changed the same data, or core does not see
+// each change. Then Mount runs again and decides.
+func (s *socket) takeBeside(form *leftForm, n uint64) {
+	view, isOther := s.h.config.Template.viewOf(s.connSt.state), form.view.changeTo(s.connSt.state).overlaps(form.change)
+	fields, _ := s.fitting(form, true)
+	s.takeForm(form, fields)
+	after, inPlace := fieldsOf(form.connSt.state), map[int]reflect.Value{}
+	for _, i := range form.inPlace {
+		field := map[int]reflect.Value{i: after.Field(i)}
+		if view.changeTo(withFields(s.connSt.state, field)).overlaps(form.touched) {
+			maps.Copy(inPlace, field)
+		}
+	}
+	if len(inPlace) > 0 {
+		s.live.keep(withFields(s.connSt.state, inPlace))
+	}
+	if isOther || !bytes.Equal(view.changeTo(s.connSt.state).message, form.change.message) {
+		again := &turn{msg: message{N: n}}
+		defer s.h.closeTabs(&again.end, s.groupID, s.connection)
+		if s.live.refresh(again) != nil {
+			s.live.reads.failed(1) // so Mount runs again later
+		}
+	}
 }
 
 // takeEnded takes over a form whose method ended after this WebSocket opened. If Mount loaded
@@ -266,7 +335,7 @@ func (s *socket) takeEnded() {
 		t.ctx = s.r.Context() // see fromServer
 	}
 	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
-	defer s.h.closeTabs(t, s.groupID, s.connection)
+	defer s.h.closeTabs(&t.end, s.groupID, s.connection)
 	res := s.live.settle(t)
 	if s.connection.ClosedByApp.Load() {
 		return
@@ -295,7 +364,7 @@ func (s *socket) takeForm(form *leftForm, fields map[int]reflect.Value) {
 	s.connSt.takeMessages(form.connSt)
 	s.page.uploads = showPosted(s.page.uploads, s.uploadRegistry, form.uploads)
 	// The browser can lose this WebSocket too.
-	next := &leftForm{from: s.connection, owner: form.owner, login: form.login, page: form.page, connSt: s.connSt, uploads: form.uploads, stored: form.stored,
+	next := &leftForm{from: s.connection, owner: form.owner, login: form.login, page: form.page, connSt: s.connSt, uploads: form.uploads, stored: form.stored, request: form.request,
 		fields: map[int]leftField{}}
 	form.mu.Lock()
 	for i, field := range form.fields {

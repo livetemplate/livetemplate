@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var notificationCounter int
+var notificationCounter atomic.Int64 // parallel tests share it
 
 // ApplyNotificationMutation applies a mutation to the NotificationState.
 // Returns an error if the mutation cannot be applied.
@@ -211,14 +212,14 @@ func genNotificationMutationOfType(rng *rand.Rand, state *NotificationState, mut
 }
 
 func genNotification(rng *rand.Rand) Notification {
-	notificationCounter++
+	n := notificationCounter.Add(1)
 	autoDismiss := rng.Float32() > 0.5
 	timer := 0
 	if autoDismiss {
 		timer = 3 + rng.Intn(5) // 3-7 seconds
 	}
 	return Notification{
-		ID:          fmt.Sprintf("notif-%d", notificationCounter),
+		ID:          fmt.Sprintf("notif-%d", n),
 		Message:     genNotificationMessage(rng),
 		Type:        NotificationTypeValues[rng.Intn(len(NotificationTypeValues))],
 		AutoDismiss: autoDismiss,
@@ -227,9 +228,9 @@ func genNotification(rng *rand.Rand) Notification {
 }
 
 func genAutoDismissNotification(rng *rand.Rand) Notification {
-	notificationCounter++
+	n := notificationCounter.Add(1)
 	return Notification{
-		ID:          fmt.Sprintf("notif-%d", notificationCounter),
+		ID:          fmt.Sprintf("notif-%d", n),
 		Message:     genNotificationMessage(rng),
 		Type:        NotificationTypeValues[rng.Intn(len(NotificationTypeValues))],
 		AutoDismiss: true,

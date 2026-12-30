@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"runtime"
@@ -97,6 +98,7 @@ type appScenario struct {
 	TemplateStr   string
 	InitialState  func() any
 	UpdateState   func(iteration int) any
+	Cycle         int                        // after so many updates, UpdateState makes the same changes again
 	MakeState     func() (State, func() any) // For serialization measurement
 	UpdatesPerSec float64
 }
@@ -145,6 +147,7 @@ func counterDashboardScenario() appScenario {
 			}
 			return AsState(s), func() any { return s }
 		},
+		Cycle:         60,
 		UpdatesPerSec: 0.2,
 	}
 }
@@ -196,6 +199,7 @@ func todoAppScenario() appScenario {
 			s := &todoState{Filter: "all", Items: makeItems(25)}
 			return AsState(s), func() any { return s }
 		},
+		Cycle:         25,
 		UpdatesPerSec: 0.5,
 	}
 }
@@ -257,6 +261,7 @@ func socialFeedScenario() appScenario {
 			s := &feedState{Username: "current_user", PostCount: 50, Posts: makePosts(50)}
 			return AsState(s), func() any { return s }
 		},
+		Cycle:         150,
 		UpdatesPerSec: 1.0,
 	}
 }
@@ -341,6 +346,7 @@ func chatCollabScenario() appScenario {
 			}
 			return AsState(s), func() any { return s }
 		},
+		Cycle:         60,
 		UpdatesPerSec: 2.0,
 	}
 }
@@ -366,14 +372,6 @@ type serializationResult struct {
 	MarshalTimeNs   int64
 	UnmarshalTimeNs int64
 	SerializedBytes int
-}
-
-type throughputResult struct {
-	TotalOps      int64
-	OpsPerSec     float64
-	MeanLatencyNs int64
-	Duration      time.Duration
-	SessionCount  int
 }
 
 type gcResult struct {
@@ -511,130 +509,56 @@ func measureStateSerialization(scenario appScenario) serializationResult {
 	}
 }
 
-func measureUpdateThroughput(scenario appScenario, sessionCount int) throughputResult {
-	// Create sessions
+// cardWindow is how long each app gets updates without a pause. Only its numbers need the
+// time: see "make system-card". Without it, each session gets each update of the app one time.
+var cardWindow = flag.Duration("system-card", 0, "how long TestSystemCard measures each app")
+
+// measureLoad sends updates to all sessions at the same time, for cardWindow and at least one
+// Cycle to each one.
+func measureLoad(scenario appScenario, sessionCount int) gcResult {
 	pages := make([]*Page, sessionCount)
-	for i := 0; i < sessionCount; i++ {
-		tmpl := Must(New("systemcard-throughput", WithParseText(scenario.TemplateStr)))
-		pages[i] = tmpl.NewPage()
+	for i := range pages {
+		pages[i] = Must(New("systemcard-load", WithParseText(scenario.TemplateStr))).NewPage()
 		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
 			panic(fmt.Sprintf("update failed: %v", err))
 		}
 	}
 
-	duration := 2 * time.Second
-	var totalOps atomic.Int64
-	var totalLatencyNs atomic.Int64
-	var wg sync.WaitGroup
-
-	deadline := time.Now().Add(duration)
-
-	var firstErr atomic.Value
-	for idx := 0; idx < sessionCount; idx++ {
-		wg.Add(1)
-		go func(page *Page, session int) {
-			defer wg.Done()
-			var buf bytes.Buffer
-			iteration := 0
-			for time.Now().Before(deadline) {
-				iteration++
-				state := scenario.UpdateState(iteration + session*10000)
-				buf.Reset()
-				start := time.Now()
-				if err := page.Update(&buf, state); err != nil {
-					firstErr.CompareAndSwap(nil, err)
-					return
-				}
-				elapsed := time.Since(start)
-				totalOps.Add(1)
-				totalLatencyNs.Add(elapsed.Nanoseconds())
-			}
-		}(pages[idx], idx)
-	}
-
-	wg.Wait()
-
-	if v := firstErr.Load(); v != nil {
-		panic(fmt.Sprintf("measureUpdateThroughput: Update failed: %v", v))
-	}
-
-	ops := totalOps.Load()
-	meanLatency := int64(0)
-	if ops > 0 {
-		meanLatency = totalLatencyNs.Load() / ops
-	}
-
-	return throughputResult{
-		TotalOps:      ops,
-		OpsPerSec:     float64(ops) / duration.Seconds(),
-		MeanLatencyNs: meanLatency,
-		Duration:      duration,
-		SessionCount:  sessionCount,
-	}
-}
-
-func measureGCPressure(scenario appScenario, sessionCount int) gcResult {
-	// Create sessions
-	pages := make([]*Page, sessionCount)
-	for i := 0; i < sessionCount; i++ {
-		tmpl := Must(New("systemcard-gc", WithParseText(scenario.TemplateStr)))
-		pages[i] = tmpl.NewPage()
-		if err := pages[i].Update(io.Discard, scenario.InitialState()); err != nil {
-			panic(fmt.Sprintf("update failed: %v", err))
-		}
-	}
-
-	// Baseline GC stats
 	runtime.GC()
-	var before runtime.MemStats
+	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 
-	duration := 3 * time.Second
-	var wg sync.WaitGroup
-	deadline := time.Now().Add(duration)
-
 	var firstErr atomic.Value
-	for idx := 0; idx < sessionCount; idx++ {
-		wg.Add(1)
-		go func(page *Page, session int) {
-			defer wg.Done()
+	var wg sync.WaitGroup
+	start := time.Now()
+	for session, page := range pages {
+		wg.Go(func() {
 			var buf bytes.Buffer
-			iteration := 0
-			for time.Now().Before(deadline) {
-				iteration++
-				state := scenario.UpdateState(iteration + session*10000)
+			for n := 1; n <= scenario.Cycle+1 || time.Since(start) < *cardWindow; n++ {
+				state := scenario.UpdateState(n + session*10000)
 				buf.Reset()
 				if err := page.Update(&buf, state); err != nil {
 					firstErr.CompareAndSwap(nil, err)
 					return
 				}
 			}
-		}(pages[idx], idx)
+		})
 	}
-
 	wg.Wait()
-
-	// Surface worker errors: if Update fails, the GC numbers measure
-	// almost no work and would be meaningless. Mirrors measureUpdateThroughput.
-	if v := firstErr.Load(); v != nil {
-		panic(fmt.Sprintf("measureGCPressure: Update failed: %v", v))
-	}
-
-	var after runtime.MemStats
+	took := time.Since(start)
 	runtime.ReadMemStats(&after)
-
 	runtime.KeepAlive(pages)
 
-	secs := duration.Seconds()
-	pauseDelta := float64(after.PauseTotalNs - before.PauseTotalNs)
-	gcDelta := float64(after.NumGC - before.NumGC)
-	allocDelta := float64(after.TotalAlloc - before.TotalAlloc)
+	if v := firstErr.Load(); v != nil {
+		panic(fmt.Sprintf("measureLoad: Update failed: %v", v))
+	}
 
+	secs := took.Seconds()
 	return gcResult{
-		PausePerSecNs: pauseDelta / secs,
-		GCFrequencyHz: gcDelta / secs,
-		AllocRateMBps: allocDelta / secs / (1024 * 1024),
-		Duration:      duration,
+		PausePerSecNs: float64(after.PauseTotalNs-before.PauseTotalNs) / secs,
+		GCFrequencyHz: float64(after.NumGC-before.NumGC) / secs,
+		AllocRateMBps: float64(after.TotalAlloc-before.TotalAlloc) / secs / (1024 * 1024),
+		Duration:      took,
 	}
 }
 
@@ -772,14 +696,13 @@ func padLeft(s string, width int) string {
 
 func printSystemCard(t *testing.T, scenarios []appScenario) {
 	const memSessions = 1000
-	const throughputSessions = 100
+	const loadSessions = 100
 
 	type scenarioResults struct {
 		scenario              appScenario
 		mem                   sessionMemoryResult
 		payload               payloadResult
 		serialization         serializationResult
-		throughput            throughputResult
 		gc                    gcResult
 		singleUpdateLatencyNs int64
 	}
@@ -792,8 +715,7 @@ func printSystemCard(t *testing.T, scenarios []appScenario) {
 			mem:                   measureSessionMemory(sc, memSessions),
 			payload:               measurePayloadSizes(sc),
 			serialization:         measureStateSerialization(sc),
-			throughput:            measureUpdateThroughput(sc, throughputSessions),
-			gc:                    measureGCPressure(sc, throughputSessions),
+			gc:                    measureLoad(sc, loadSessions),
 			singleUpdateLatencyNs: measureSingleUpdateLatency(sc),
 		}
 	}
@@ -861,8 +783,8 @@ func printSystemCard(t *testing.T, scenarios []appScenario) {
 	out.WriteString("\n")
 
 	// Section 4: GC Pressure
-	fmt.Fprintf(&out, "GC Pressure (%ds window, %d sessions with sustained updates)\n",
-		int(results[0].gc.Duration.Seconds()), throughputSessions)
+	fmt.Fprintf(&out, "GC Pressure (%.1fs window, %d sessions with sustained updates)\n",
+		results[0].gc.Duration.Seconds(), loadSessions)
 	fmt.Fprintf(&out, "  %-18s %14s %14s %14s\n",
 		"App Scenario", "GC Pause/s", "GC Freq", "Alloc Rate")
 	fmt.Fprintf(&out, "  %-18s %14s %14s %14s\n",

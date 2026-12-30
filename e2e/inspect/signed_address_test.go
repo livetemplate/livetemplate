@@ -15,9 +15,6 @@ import (
 // the plain address. Without the check, a page load makes the same requests as before.
 func TestSignedAddressInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	const signed = "sig=ok&doc=7"
 	for _, test := range []struct {
 		name     string

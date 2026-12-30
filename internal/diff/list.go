@@ -142,9 +142,11 @@ func updateRows(l *list, ops []interface{}, rec *Recorder) (_ []interface{}, ok 
 			}
 			rec.enterRow(key)
 			if old, row := l.old.Items[at].(*TreeNode), l.new.Items[i].(*TreeNode); !TreeNodeEqual(old, row) {
-				if changes := Compare(old, row, rec); changes.HasDynamics() {
+				if changes := compareInside(old, row, rec); changes != nil {
 					ops = append(ops, []interface{}{"u", key, changes})
 				}
+			} else if rec == nil {
+				l.new.Items[i] = old // as in compareInside
 			}
 			rec.leave()
 		}

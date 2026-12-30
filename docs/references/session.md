@@ -52,7 +52,7 @@ Fields tagged with `lvt:"persist"` follow this persistence schedule. Untagged fi
 | OnConnect() (WS connect) | Not persisted | Not persisted |
 | HTTP POST action | Persisted on success | In-memory only, discarded after response |
 | WebSocket action | Persisted on success | In-memory for connection lifetime |
-| Form with a file, on a page with a WebSocket | Persisted on success | As for a WebSocket action. If the page reconnects while the form runs, it keeps those that the action changed. If a slow action of the page runs, or if the user signed in as a different person, `Mount` runs first and the fields start as for an HTTP POST |
+| Form with a file, on a page with a WebSocket | Persisted on success | As for a WebSocket action. `Mount` runs first and can refuse the form, but its data do not come to the page. If the page reconnects while the form runs, it keeps those that the action changed. If a slow action of the page runs, or if the user signed in as a different person, the fields start as for an HTTP POST |
 | Dispatched action | Persisted on success | In-memory for connection lifetime |
 | Server action | Persisted on success | In-memory for connection lifetime |
 | Page refresh | Restored from store | Zero value, loaded by Mount() |
@@ -143,6 +143,9 @@ It does these things:
 
 - It removes the stored fields of all paths of this session, before it returns.
 - The other open tabs of the session load their page again and start fresh. They close after the answer to this action, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
+- A tab that had no network, or that the browser froze, starts fresh when it wakes. The library refuses its first request and stores nothing of it, also if the next person has signed in by then.
+- The page of the action also drops what the user typed, the files that the user chose, and uploads that are not complete.
+- The values of `data-lvt-redact` fields go away in each tab.
 - It stops each `Async` and `Stream` that this page started before.
 - If a click in a different tab runs at this moment, the library does not store its fields.
 - What still runs for the session sends nothing to it from then on. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. Also, `TriggerAction` returns an error, and its `Async` and `Stream` stop with its tab. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
@@ -156,25 +159,47 @@ It does these things:
 
 **Errors.** If the `SessionStore` fails, the method returns an error, and the session is not over. No tab closes. The user sees "The session did not end. Please try again.", and the log has the cause. If your action fails after a call that worked, the session is still over.
 
-**Where you can call it.** In an action, `Mount` and `OnConnect`. In `Mount` and `OnConnect`, it removes the fields but closes no tab. Else two tabs could make each other load again without end. In `OnUpload`, in the guard of an upload, or after the method ended, it returns an error. In a unit test without a handler, it does nothing.
+**Where you can call it.** In an action, `Mount` and `OnConnect`. In `OnUpload`, in the guard of an upload, or after the method ended, it returns an error. In a unit test without a handler, it does nothing.
+
+**A sign-out page.** A page can sign out in its `Mount`:
+
+```go
+func (c *ByeController) Mount(_ ByeState, ctx *livetemplate.Context) (ByeState, error) {
+	if ctx.IsInitialMount() {
+		if err := c.Auth.SignOut(ctx); err != nil {
+			return ByeState{}, err
+		}
+	}
+	return ByeState{}, ctx.EndSession()
+}
+```
+
+The call does the same as in an action, one time for each visit. A visit is a page load, or a link of the page to its own path. `Mount` also runs again for a page that stays open, for example after `livetemplate.Changed` or for a new WebSocket. If the last `Mount` of this page ended the session, a new call then does nothing. So the next person can work while the sign-out page is still open in a different tab.
+
+- The other tabs load their page again. Two sign-out pages in two tabs would load each other again without end. So a different tab with a sign-out page empties itself after one second and connects again, without a page load.
+- A flash of an action that redirects to this page stays, for example "You are signed out".
+- With client 0.39.8 or older, a call for a new WebSocket removes only the stored fields. The call at the page load does everything.
 
 **Several handlers and servers.**
 
 - Handlers in one process that use one store, or one Redis, end the session together.
 - If two handlers have different stores, or no store from your app, the call still reaches each handler of the process with the same login: the cookie of the library, the same `Authenticator`, or a `CookieAuthenticator` with the same cookie name. Two `Authenticator` values of your own type count as the same login, if they are pointers. If one store fails, the method returns an error.
 - For the tabs on other servers, you need a shared store and a `PubSubBroadcaster`. Without a broadcaster, such a tab stays open until its next click that stores a field. This click is not stored, and the tab loads again.
-- Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back.
+- Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back. A tab that opened shortly before the sign-out can also keep its text, if it was open for less time than the clocks differ.
 
 **What it does not do.**
 
 - A `Session` that your app got before the sign-out stays refused, also for the page of the action. Get a new one in the next action or `Mount`.
+- If a sign-out page signs a user in without a new page load, and the login ends while its WebSocket is broken, the call for the new WebSocket does nothing. The next page load ends the session.
 - A sign-out over a WebSocket cannot remove a flash cookie that the browser has. It ends after 10 seconds.
 - A different server hears of the sign-out only while the session has a WebSocket there. Without one, slow work on that server can still publish, call `TriggerAction` or set a flash cookie.
-- A page without a WebSocket shows the old text until its next click or load.
+- A page without a WebSocket shows the old text until its next click or load. The library refuses this click, and the page loads again.
+- The library remembers a sign-out as long as a stored record, which is 24 hours by default. A tab that sleeps longer keeps its text. If the `SessionStore` does not answer within one second, a tab that wakes in this moment keeps its text too.
+- A form that the browser sends without the client names no page, so the library cannot refuse it.
 - A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
-- An app inside a different page, with `updateDocumentTitle: false` in the client, connects again and does not load that page.
+- An app inside a different page, with `updateDocumentTitle: false` in the client, empties itself and connects again. It does not load that page.
 
-**Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths.
+**Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths. A tab of the first person that wakes later can also show its typed text to the next person, and save it as the next person.
 
 If an action makes all stored fields of its path empty, the library stores all of them. So a field that a different tab changed in the meantime is gone too.
 

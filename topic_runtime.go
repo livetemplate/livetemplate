@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -47,7 +48,7 @@ func (h *liveHandler) sendTopicForbiddenEnvelope(conn *session.Connection, topic
 // liveTopicSubscriber is the handler-bound topicSubscriber the mount handler
 // injects into every Context (mirrors localSession). conn is nil on the HTTP
 // page-render / POST and server-originated paths (no long-lived WebSocket
-// Connection) — registerTopic is then a no-op, but checkTopicACL has already
+// Connection) — asked is then a no-op, but checkTopicACL has already
 // run eagerly. r is the request that established this Context (the WS upgrade
 // request on the WS path; a plain GET/POST on the HTTP path); it may be nil for
 // server-originated contexts (dispatched/server-action/upload) — a developer
@@ -55,15 +56,24 @@ func (h *liveHandler) sendTopicForbiddenEnvelope(conn *session.Connection, topic
 // deny-all default still answers it (SelfTopic(), the common case, is
 // ACL-exempt regardless).
 type liveTopicSubscriber struct {
-	h    *liveHandler
-	conn *session.Connection
-	r    *http.Request
+	h      *liveHandler
+	topics *pageTopics // of a page with a WebSocket, else nil
+	r      *http.Request
+	run    uint32 // of the Mount that has this Context, else 0
 }
 
 // topicSubscriberFor builds the per-Context topic hook. Called at every
-// Context-build site alongside WithUserID/WithGroupID.
-func (h *liveHandler) topicSubscriberFor(conn *session.Connection, r *http.Request) topicSubscriber {
-	return &liveTopicSubscriber{h: h, conn: conn, r: r}
+// Context-build site alongside WithUserID/WithGroupID. If mounts is true, endMount
+// must follow.
+func (h *liveHandler) topicSubscriberFor(topics *pageTopics, r *http.Request, mounts bool) topicSubscriber {
+	s := &liveTopicSubscriber{h: h, r: r}
+	if topics != nil && topics.conn != nil {
+		s.topics = topics
+		if mounts {
+			s.run = topics.begin()
+		}
+	}
+	return s
 }
 
 // checkTopicACL resolves the three ACL configurations (proposal §3):
@@ -91,7 +101,7 @@ func (s *liveTopicSubscriber) checkTopicACL(topic, userID string) error {
 			return &TopicForbiddenError{Topic: topic, Cause: ErrNoRequestContext}
 		}
 		r, call := s.r, called
-		if s.conn == nil {
+		if s.topics == nil {
 			call = calledInRequest
 		} else {
 			// The check can write to its request, as r.FormValue does. A goroutine of the
@@ -112,34 +122,76 @@ func (s *liveTopicSubscriber) checkTopicACL(topic, userID string) error {
 	}
 }
 
-// registerTopic adds the connection to the local topic index and, on the
-// per-connection 0→1 transition, relays an exact Redis SUBSCRIBE so a publish
-// from another instance round-trips here. The broadcaster ref-counts the
-// channel instance-wide (multiple local connections on one topic share one
-// SUBSCRIBE); acting only on the transition keeps that refcount balanced
-// one-to-one with unregisterTopic. Reconnect-replay of the channel is free —
-// it lives in the broadcaster's subscribedChannels map.
-func (s *liveTopicSubscriber) registerTopic(topic string) {
-	if s.conn == nil {
+// asked notes one Subscribe. For a new topic, it adds the connection to the local topic
+// index and, on the per-connection 0→1 transition, relays an exact Redis SUBSCRIBE so a
+// publish from another instance round-trips here. The broadcaster ref-counts the channel
+// instance-wide (multiple local connections on one topic share one SUBSCRIBE); acting only
+// on the transition keeps that refcount balanced one-to-one with relayTopicsOff.
+// Reconnect-replay of the channel is free — it lives in the broadcaster's
+// subscribedChannels map.
+//
+// If TopicACL refuses a topic that the page has, the page loses it, also if the app
+// ignores the error. A check that failed for a different reason takes nothing away.
+func (s *liveTopicSubscriber) asked(topic string, err error) {
+	if s.topics == nil {
 		return // HTTP GET/POST / server-originated: only materializes with a Connection
 	}
-	if s.h.registry.SubscribeConnectionToTopic(s.conn, topic) {
+	t := s.topics
+	t.mu.Lock()
+	var call uint64 // stays 0 for OnConnect, and for work of the app after Mount
+	var depth uint8
+	if s.run == t.run {
+		call, depth = t.subscribeCall()
+	}
+	var off []string
+	isNew := false
+	if _, refused := refusalOf(err); refused {
+		off = s.h.dropTopics(t, func(a topicAsk) bool { return a.topic == topic })
+	}
+	i := t.find(topic, call)
+	if i < 0 && err != nil {
+		topic = "" // the call ran
+		i = t.find(topic, call)
+	}
+	switch {
+	case i >= 0:
+		t.asks[i].last, t.asks[i].left = t.run, false
+	case topic != "" || call != 0:
+		at := len(t.asks)
+		if call != 0 { // the order of the asks is the order of Mount
+			at = min(t.next, at)
+			t.next = at + 1
+		}
+		t.asks = slices.Insert(t.asks, at, topicAsk{topic: topic, call: call, depth: depth, since: t.run, last: t.run})
+		isNew = topic != "" && s.h.registry.SubscribeConnectionToTopic(t.conn, topic)
+	}
+	t.mu.Unlock()
+	s.h.relayTopicsOff(off)
+	if isNew {
 		s.relayTopicSubscribe(topic)
 	}
 }
 
-// unregisterTopic is the explicit ctx.Unsubscribe path: remove from the local
-// index and, on the 1→0 transition, relay the Redis UNSUBSCRIBE. Disconnect
-// teardown is handled separately (releaseRelayedTopics), so a topic explicitly
-// Unsubscribed here is already gone from the connection's set and is not
-// double-released at disconnect.
+// unregisterTopic is the explicit ctx.Unsubscribe path. In Mount, the topic goes only when
+// Mount worked, see endMount. Disconnect teardown is handled separately
+// (releaseRelayedTopics), so a topic explicitly Unsubscribed here is already gone from the
+// connection's set and is not double-released at disconnect.
 func (s *liveTopicSubscriber) unregisterTopic(topic string) {
-	if s.conn == nil {
+	if s.topics == nil {
 		return
 	}
-	if s.h.registry.UnsubscribeConnectionFromTopic(s.conn, topic) {
-		s.relayTopicUnsubscribe(topic)
+	t := s.topics
+	t.mu.Lock()
+	var off []string
+	if s.run == t.run {
+		for i := range t.asks {
+			t.asks[i].left = t.asks[i].left || t.asks[i].topic == topic
+		}
+	} else {
+		off = s.h.dropTopics(t, func(a topicAsk) bool { return a.topic == topic })
 	}
+	t.mu.Unlock()
+	s.h.relayTopicsOff(off)
 }
 
 // relayTopicSubscribeOne is the single source of THE RELAY INVARIANT: a pattern
@@ -185,9 +237,12 @@ func (s *liveTopicSubscriber) relayTopicSubscribe(topic string) {
 		slog.String("topic", topic))
 }
 
-func (s *liveTopicSubscriber) relayTopicUnsubscribe(topic string) {
-	logFailed(slog.LevelWarn, "Failed to relay topic unsubscribe from PubSub", s.h.relayTopicUnsubscribeOne(topic),
-		slog.String("topic", topic))
+// relayTopicsOff relays a Redis UNSUBSCRIBE for each topic that a connection left.
+func (h *liveHandler) relayTopicsOff(topics []string) {
+	for _, topic := range topics {
+		logFailed(slog.LevelWarn, "Failed to relay topic unsubscribe from PubSub", h.relayTopicUnsubscribeOne(topic),
+			slog.String("topic", topic))
+	}
 }
 
 func (s *liveTopicSubscriber) shouldWarnWiredCollision(action string) bool {
@@ -198,12 +253,12 @@ func (s *liveTopicSubscriber) shouldWarnWiredCollision(action string) bool {
 }
 
 // releaseRelayedTopics relays a Redis UNSUBSCRIBE for every topic the
-// connection still holds, balancing the SUBSCRIBEs registerTopic relayed.
+// connection still holds, balancing the SUBSCRIBEs asked relayed.
 // It MUST run before registry.Unregister nils conn.subscribedTopics —
 // socket.register adds this step after the Unregister step, so socket.close
 // runs it first (registry.SubscribedTopics still sees the live set). Topics
-// explicitly ctx.Unsubscribed earlier were already removed from the set and
-// relay-released by unregisterTopic, so they are not double-released here.
+// that the page left earlier were already removed from the set and
+// relay-released, so they are not double-released here.
 // internal/session cannot import pubsub (import cycle), so this teardown is
 // driven from the root package, not from Unregister itself.
 func (h *liveHandler) releaseRelayedTopics(conn *session.Connection) {

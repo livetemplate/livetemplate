@@ -151,8 +151,9 @@ func TestFile_StoreRefusesItsSave(t *testing.T) {
 		own.wantClosed(t, "after the answer")
 		s.wantNothingPrivate(t, "/")
 
-		// An embed connects again with the same page id. It must not get the data of the form.
+		// An embed connects again. It must not get the data of the form.
 		waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 0 })
+		page.wantRefused(t)
 		if first := asText(page.connect(t, "/").first); strings.Contains(first, "PRIVATE") {
 			t.Errorf("the new WebSocket has %s", first)
 		}
@@ -170,6 +171,7 @@ func TestFile_StoreRefusesItsSaveWithoutASocket(t *testing.T) {
 	done := page.startForm(t, "slow", "text", "PRIVATE", "theme", "PRIVATE")
 	receive(t, "the method", s.c.inside)
 	s.endInOtherProcess(t)
+	page.wantRefused(t)
 	next := page.connect(t, "/")
 	close(s.c.release)
 	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusOK)
@@ -227,6 +229,7 @@ func TestEndSession_FileOnANewSocket(t *testing.T) {
 	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusOK)
 	newer.wantClosed(t, "the new WebSocket")
 	s.wantNothingPrivate(t, "/")
+	page.wantRefused(t)
 	if first := asText(page.connect(t, "/").first); strings.Contains(first, "PRIVATE") {
 		t.Errorf("a later WebSocket has %s", first)
 	}
@@ -251,6 +254,7 @@ func TestEndSession_NoTakeover(t *testing.T) {
 				s.breakSocket(t, own)
 				waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 1 })
 				otherWS.do(t, "signOut", "", nil)
+				page.wantRefused(t)
 			case "Mount":
 				s.breakSocket(t, own)
 				waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 1 })
@@ -299,9 +303,12 @@ func TestPostedToOwnPage_AnotherTabSavesMeanwhile(t *testing.T) {
 	s := newEndFileServer(t, nil)
 	page, own := s.open(t, "/")
 	_, other := s.open(t, "/")
+	calls := 0
 	s.c.mount(func(*endState) error {
-		s.c.mount(nil)
-		other.do(t, "set", "theme", "first")
+		if calls++; calls == 2 { // the first Mount only asks for the right
+			s.c.mount(nil)
+			other.do(t, "set", "theme", "first")
+		}
 		return nil
 	})
 	wantIn(t, "the page after the form", asText(own.brought(t, "the form", page.sendForm(t, 5, "setHere", "note", "a"))), "theme-first")
@@ -329,13 +336,13 @@ func TestPostedToOwnPage_AfterAnEndElsewhere(t *testing.T) {
 // If Mount fails after a redirect to its own page, the browser gets the redirect, and the page
 // has its data as before.
 func TestPostedToOwnPage_MountFails(t *testing.T) {
-	for _, load := range []string{"first", "second"} {
+	for i, load := range []string{"first", "second"} {
 		t.Run(load, func(t *testing.T) {
 			s := newEndFileServer(t, nil)
 			page, own := s.open(t, "/")
 			calls := 0
 			s.c.mount(func(*endState) error {
-				if calls++; load == "second" && calls == 1 {
+				if calls++; calls <= i+1 { // one more, because the first Mount only asks for the right
 					return nil
 				}
 				return errors.New("not now")

@@ -165,6 +165,7 @@ func TestAsync_ApplySeesInterleavedState(t *testing.T) {
 // --- Contract test 2: disconnect cancels work and skips apply ---
 
 func TestAsync_DisconnectCancelsWork(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	ctrl := &asyncTestController{workGate: gate}
 
@@ -204,6 +205,7 @@ func TestAsync_DisconnectCancelsWork(t *testing.T) {
 // --- Contract test 3: render scope is originating connection only ---
 
 func TestAsync_RenderScopeIsOriginatingConnectionOnly(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	ctrl := &asyncTestController{workGate: gate}
 	auth := &fixedGroupAuth{groupID: "async-scope-group"}

@@ -1190,6 +1190,18 @@ func (t *Template) compile(components, page []parse.Source, funcs template.FuncM
 			"Use data-key, or else id, on the first tag of the row, with the value in double quotes",
 			slog.String("list", list.Place.String()), slog.String("not_a_key", list.Attribute))
 	}
+	for _, k := range program.NoRecordKeys {
+		key := k.Record
+		if key == "" {
+			key = "{{.ID}}"
+		}
+		if !k.Row {
+			key = "edit-" + key // a row of a list on the page can have the ID alone
+		}
+		slog.Warn("A form or a row does not say which record it shows. If a different record takes its place, the text that the user typed stays, and an action that waits can go to the wrong record. "+
+			"Give the tag a data-key with a value that only this record has, and that no other tag beside it or in a list on the page has",
+			slog.String("at", k.Place.String()), slog.String("tag", k.Tag), slog.String("write", `data-key="`+key+`"`))
+	}
 	if t.config.Inspect != nil {
 		t.recordCompile(slices.Concat(components, page), program.Rules)
 	}

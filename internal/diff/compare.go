@@ -12,29 +12,48 @@ func Compare(oldTree, newTree *TreeNode, rec *Recorder) *TreeNode {
 		rec.noCopy()
 		return newTree
 	}
-	changes := &TreeNode{}
-	changes.GrowDynamics(len(newTree.Dynamics))
-	for i, newValue := range newTree.Dynamics {
-		oldValue, _ := oldTree.GetDynamic(i)
+	if changes := compareInside(oldTree, newTree, rec); changes != nil {
+		return changes
+	}
+	return &TreeNode{}
+}
+
+// compareInside returns the changed slots of a part, or nil without a change. A slot that did
+// not change takes the value of the server copy, so that its long text needs no new sum. A
+// record still shows the new value, so there it stays.
+func compareInside(oldPart, newPart *TreeNode, rec *Recorder) (changes *TreeNode) {
+	for i, newValue := range newPart.Dynamics {
+		oldValue, _ := oldPart.GetDynamic(i)
 		rec.enterSlot(i)
 		if change, ok := compareSlot(oldValue, newValue, rec); ok {
+			if changes == nil {
+				changes = &TreeNode{}
+				changes.GrowDynamics(len(newPart.Dynamics))
+			}
 			changes.SetDynamic(i, change)
+		} else if rec == nil {
+			newPart.Dynamics[i] = oldValue
 		}
 		rec.leave()
 	}
-	changes.TrimDynamics()
+	if changes != nil {
+		changes.TrimDynamics()
+	}
 	return changes
 }
 
 // compareSlot returns what the client needs for one slot, and false when it
 // needs nothing. The first case that fits decides.
 func compareSlot(oldValue, newValue interface{}, rec *Recorder) (change interface{}, changed bool) {
-	if DeepEqual(oldValue, newValue) {
+	oldNode, oldIsNode := oldValue.(*TreeNode)
+	newNode, newIsNode := newValue.(*TreeNode)
+	// Two parts with the same HTML need no look before the look inside, which finds nothing
+	// in equal ones. Only a record needs the rule.
+	sameParts := oldIsNode && newIsNode && newNode.Range == nil && !ownHTMLChanged(oldNode, newNode)
+	if (!sameParts || rec != nil) && DeepEqual(oldValue, newValue) {
 		rec.slot(SlotEqual, oldValue, newValue)
 		return nil, false
 	}
-	oldNode, oldIsNode := oldValue.(*TreeNode)
-	newNode, newIsNode := newValue.(*TreeNode)
 	switch {
 	case !newIsNode:
 		rec.slot(SlotValue, oldValue, newValue)
@@ -49,13 +68,13 @@ func compareSlot(oldValue, newValue interface{}, rec *Recorder) (change interfac
 			return newValue, true
 		}
 		return ops, len(ops) > 0
-	case ownHTMLChanged(oldNode, newNode):
+	case !sameParts:
 		rec.slot(SlotHTML, oldValue, newValue)
 		return newValue, true
 	default:
 		rec.slot(SlotInside, oldValue, newValue)
-		inside := Compare(oldNode, newNode, rec)
-		return inside, inside.HasDynamics()
+		inside := compareInside(oldNode, newNode, rec)
+		return inside, inside != nil
 	}
 }
 

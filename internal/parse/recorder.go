@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/livetemplate/livetemplate/internal/build"
 	"github.com/livetemplate/livetemplate/internal/context"
 	"golang.org/x/net/html"
 )
@@ -43,10 +44,11 @@ func (p *Program) Write(w io.Writer, data *context.Data, name string) error {
 	return err
 }
 
-// Update runs the tags outside the live part, and the live part. record says that the caller wants the
-// parts of Output for a record.
-func (p *Program) Update(data *context.Data, record bool) (Output, error) {
-	r := &recorder{}
+// Update runs the tags outside the live part, and the live part. shown is the server copy, or
+// nil: the new tree has the sum of a long text that did not change, and not the text. record
+// says that the caller wants the parts of Output for a record.
+func (p *Program) Update(data *context.Data, shown *TreeNode, record bool) (Output, error) {
+	r := &recorder{shown: shown}
 	if record {
 		r.notes = &notes{bodies: map[*TreeNode]*shape{}, lists: map[*TreeNode]*Origin{}, rules: map[*TreeNode][]ListRule{}}
 	}
@@ -98,6 +100,7 @@ type recorder struct {
 	page   *page
 	out    io.Writer // for the page, or nil
 	tree   *TreeNode
+	shown  *TreeNode // the server copy, or nil
 	open   []frame
 	depth  int
 	text   *strings.Builder // of the open tag outside the live part, or of the open call in an attribute
@@ -112,6 +115,7 @@ type recorder struct {
 // frame is a body or a list that has started.
 type frame struct {
 	node  *TreeNode // the body, or the {{else}} of a list
+	shown *TreeNode // the same body in the server copy, or nil
 	body  *shape    // of the body
 	row   *shape    // of the rows, or nil for a body
 	block bool      // the body is of an {{if}}, {{with}} or {{else}}, or a template that calls itself
@@ -126,7 +130,7 @@ func (r *recorder) Write(b []byte) (int, error) {
 	if t == nil || t.mark == static {
 		if len(r.open) > 0 {
 			if r.text == nil && t == nil {
-				if err := r.fill(string(b)); err != nil {
+				if err := r.fillText(b); err != nil {
 					return 0, err
 				}
 			}
@@ -297,7 +301,41 @@ func (r *recorder) start(s *shape, block bool) {
 	if r.notes != nil {
 		r.notes.bodies[n] = s
 	}
-	r.open = append(r.open, frame{node: n, body: s, block: block})
+	r.open = append(r.open, frame{node: n, shown: r.shownBody(s), body: s, block: block})
+}
+
+// shownBody gives the body in the server copy for the next slot, if it has the same HTML at
+// each depth above. The update then never sends this body in full, so it needs no text that
+// did not change.
+func (r *recorder) shownBody(s *shape) *TreeNode {
+	n := r.shown
+	if len(r.open) > 0 {
+		n, _ = r.shownSlot().(*TreeNode)
+	}
+	if n == nil || n.Range != nil || len(n.Statics) != len(s.statics) || &n.Statics[0] != &s.statics[0] {
+		return nil
+	}
+	return n
+}
+
+// shownSlot gives the value of the next slot in the server copy, or nil.
+func (r *recorder) shownSlot() any {
+	f := r.top()
+	if f.shown == nil {
+		return nil
+	}
+	v, _ := f.shown.GetDynamic(len(f.node.Dynamics))
+	return v
+}
+
+// fillText puts a text into the next slot, or its sum if the browser shows this text there.
+func (r *recorder) fillText(b []byte) error {
+	if len(b) > build.LongText {
+		if sum, ok := r.shownSlot().(build.TextSum); ok && sum.IsOfBytes(b) {
+			return r.fill(sum)
+		}
+	}
+	return r.fill(string(b))
 }
 
 func (r *recorder) top() *frame { return &r.open[len(r.open)-1] }

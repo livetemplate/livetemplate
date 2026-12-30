@@ -156,7 +156,7 @@ for the user to review — so nothing from the enclosing form travels unless you
 mark it with `lvt-upload-with`:
 
 ```html
-<form>
+<form data-key="scan-{{.Record.ID}}">
   <input type="hidden" name="id" value="{{.Record.ID}}" lvt-upload-with />
   <input type="hidden" name="csrf" value="{{.CSRFToken}}" />
   <input type="file" lvt-upload="scan" />

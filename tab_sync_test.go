@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/session"
 )
 
 // tabSyncState has a field that follows the session's tabs, a field that only
@@ -94,7 +95,8 @@ type tab struct {
 	first   map[string]interface{} // the first render
 	updates chan map[string]interface{}
 	closed  chan int     // the close code, or 0
-	page    *browserPage // set by openedWorld.open
+	page    *browserPage // gets each new name, as in the client
+	conn    *session.Connection
 }
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
@@ -145,6 +147,9 @@ func (tb *tab) next(t *testing.T, what string) map[string]interface{} {
 		if !ok {
 			t.Fatalf("the connection closed while waiting for %s", what)
 		}
+		if token, ok := update["page"].(string); ok && tb.page != nil {
+			tb.page.token = token
+		}
 		return update
 	case <-time.After(3 * time.Second):
 		t.Fatalf("no update arrived for %s", what)
@@ -170,6 +175,7 @@ func TestTabSync_PeerFollows(t *testing.T) {
 }
 
 func TestTabSync_UntaggedFieldStaysLocal(t *testing.T) {
+	t.Parallel()
 	a, b := twoTabs(t, &tabSyncController{})
 
 	b.send(t, "setDraft", map[string]interface{}{"draft": "mine"})
@@ -196,6 +202,7 @@ func TestTabSync_MountRunsOnPeer(t *testing.T) {
 }
 
 func TestTabSync_NoChangeNoSync(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncController{}
 	a, b := twoTabs(t, controller)
 	mounts := controller.mounts.Load()
@@ -210,6 +217,7 @@ func TestTabSync_NoChangeNoSync(t *testing.T) {
 }
 
 func TestTabSync_OneHop(t *testing.T) {
+	t.Parallel()
 	srv := newTabSyncServer(t, &tabSyncController{})
 	a, b, c := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
 
@@ -242,6 +250,7 @@ func TestTabSync_HTTPPostReachesTab(t *testing.T) {
 }
 
 func TestTabSync_OtherSessionAndPath(t *testing.T) {
+	t.Parallel()
 	srv := newTabSyncServer(t, &tabSyncController{})
 	a := openTab(t, srv, "/", "g1")
 	sameSession := openTab(t, srv, "/", "g1")
@@ -257,6 +266,7 @@ func TestTabSync_OtherSessionAndPath(t *testing.T) {
 
 // A field tagged only lvt:"persist" survives a reload and stays in its tab.
 func TestTabSync_PersistOnlyStaysLocal(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncController{}
 	srv := newTabSyncServer(t, controller)
 	a, b := openTab(t, srv, "/", "g1"), openTab(t, srv, "/", "g1")
@@ -421,6 +431,19 @@ func (c *tabSyncPublishController) Sync(s tabSyncState, ctx *Context) (tabSyncSt
 	return s, nil
 }
 
+// ownLogs is logs without the lines that servers of earlier tests write: a server with a shared
+// store writes to it again 30 s after a broken connection, see brokenTabTime. The test must use
+// the memory store, whose server never writes such a line.
+func ownLogs(logs string) string {
+	var own strings.Builder
+	for line := range strings.Lines(logs) {
+		if !strings.Contains(line, "Failed to store which page is open") {
+			own.WriteString(line)
+		}
+	}
+	return own.String()
+}
+
 func TestTabSync_WithExplicitPublish(t *testing.T) {
 	var logs syncBuffer
 	previous := slog.Default()
@@ -444,7 +467,7 @@ func TestTabSync_WithExplicitPublish(t *testing.T) {
 		}
 	}
 	a.expectNothing(t, "tab A gets nothing back")
-	if out := logs.String(); out != "" {
+	if out := ownLogs(logs.String()); out != "" {
 		t.Errorf("the server logged at WARN or above:\n%s", out)
 	}
 }
@@ -502,6 +525,7 @@ func (f *failingStore) Set(ctx context.Context, session, page string, data []byt
 // After a failed save the store holds an older value. The other tabs must not
 // be told to take it.
 func TestTabSync_FailedSaveSendsNoSync(t *testing.T) {
+	t.Parallel()
 	store := &failingStore{SessionStore: NewMemorySessionStore()}
 	a, b := twoTabs(t, &tabSyncController{}, WithSessionStore(store))
 
@@ -539,6 +563,7 @@ func (c *tabSyncFailingMount) Mount(s tabSyncState, ctx *Context) (tabSyncState,
 // A tab whose Mount fails during a sync still holds the stored fields, so its
 // next action builds on them and does not undo the other tab's change.
 func TestTabSync_FailedMountKeepsStoredFields(t *testing.T) {
+	t.Parallel()
 	controller := &tabSyncFailingMount{}
 	a, b := twoTabs(t, controller)
 

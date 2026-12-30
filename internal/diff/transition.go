@@ -5,6 +5,13 @@ import (
 	"github.com/livetemplate/livetemplate/internal/keys"
 )
 
+// Retain gives the server copy of a new tree. It has hashes in place of most rows and of the
+// long texts.
+func Retain(tree *build.TreeNode) *build.TreeNode {
+	TransitionToStreamMode(tree)
+	return tree.WithSums()
+}
+
 // TransitionToStreamMode makes each list that keepRule allows small. It visits
 // the lists of the page, and never the rows, so a list inside a row that stays
 // keeps its rows.

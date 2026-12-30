@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,6 +70,7 @@ func (c *lateController) Out(s lateState, ctx *Context) (lateState, error) {
 // A slow action that ends after the sign-out sends nothing to the session, over a socket
 // and over HTTP. The sign-out keeps its own flash and drops one from before.
 func TestEndSession_LateNews(t *testing.T) {
+	t.Parallel()
 	for _, over := range []string{"socket", "http"} {
 		t.Run(over, func(t *testing.T) {
 			c := &lateController{entered: make(chan struct{}), release: make(chan struct{}),
@@ -124,6 +126,35 @@ func TestEndSession_LateNews(t *testing.T) {
 				t.Error("an Async or a Stream of the late action ran")
 			case <-time.After(200 * time.Millisecond): // a work that was started runs in this time
 			}
+		})
+	}
+}
+
+// annDevices is one user whose devices each have a session of their own.
+type annDevices struct{ headerGroupAuth }
+
+func (annDevices) Identify(*http.Request) (string, error) { return "ann", nil }
+
+// A slow action ends after its session. The other devices of the same user still get its news,
+// because their sessions go on.
+func TestEndSession_LateNewsForAnotherDevice(t *testing.T) {
+	for count := 1; count <= 2; count++ {
+		t.Run(fmt.Sprint(count, " servers"), func(t *testing.T) {
+			s := outServers(t, "each Mount", count, WithAuthenticator(annDevices{}))
+			c := s[0].c
+			old := loadPageOf(t, s[0].Server, "/", "g1").connect(t, "/")
+			device := loadPageOf(t, s[count-1].Server, "/", "g2").connect(t, "/")
+			old.send(t, "slow", nil)
+			receive(t, "the slow action", c.entered)
+			life := s[0].h.life("g1")
+			loadPageOf(t, s[0].Server, "/out", "g1")
+			waitFor(t, "the end of the session", life.over.Load)
+			close(c.release)
+			if err := receive(t, "TriggerAction", c.triggered); err == nil {
+				t.Error("TriggerAction of the ended session gave no error")
+			}
+			device.until(t, "late-publish")
+			device.wantOpen(t, "the other device")
 		})
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -70,6 +70,12 @@ type socket struct {
 	over           chan struct{}      // closed when loop takes no more messages
 	ended          sync.WaitGroup     // done after close
 	started        bool               // only for turn
+	opened         time.Time          // before open read the store
+	life           *sessionLife       // of the time opened
+	subscribed     chan struct{}      // closed after subscribe
+	subscribedAt   time.Time          // zero without a broadcaster
+	isOld          bool               // the session ended after the page began
+	looked         time.Time          // for a sign-out, before the answer of the store
 
 	// Only the reader uses these.
 	pinged bool
@@ -156,9 +162,14 @@ func (h *liveHandler) enter() bool {
 // open makes the connection. If it returns false, the socket cannot be used, and close
 // still has to run.
 func (s *socket) open(w http.ResponseWriter) bool {
-	if !s.accept(w) || !s.upgrade(w) || !s.acquireSlot() {
+	if !s.accept(w) {
 		return false
 	}
+	s.opened, s.life = time.Now(), s.h.life(s.groupID)
+	if !s.upgrade(w) || !s.acquireSlot() {
+		return false
+	}
+	s.subscribe()
 	pageName := s.h.pageName(s.r, s.token)
 	typedState, known, restored, ok := s.loadState(s.r.Context(), pageName)
 	if !ok {
@@ -190,9 +201,17 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		known:       known,
 		values:      s.connection.Values,
 		reads:       pageReads{conn: s.connection},
+		topics:      pageTopics{conn: s.connection},
 		opened:      &openRequest{r: s.r},
+		ended:       s.token.hasEnded,
+		token:       s.token,
 	}
-	s.connSt.life.Store(s.h.life(s.groupID))
+	s.looked = s.opened
+	if !s.connSt.isProven(s.h) {
+		s.looked = time.Now()
+		s.isOld, _ = s.h.isOld(s.r.Context(), s.token.began)
+	}
+	s.connSt.life.Store(s.life)
 	s.atClose(s.connSt.reads.close)
 	// The copy for ConnectRequest must exist before the handler returns.
 	s.atClose(func() { s.connSt.opened.get() })
@@ -204,8 +223,22 @@ func (s *socket) open(w http.ResponseWriter) bool {
 // start runs Mount and sends the first tree. The reader runs beside it, so the browser
 // gets a pong while Mount runs. If it returns false, the connection must end.
 func (s *socket) start() bool {
-	s.subscribe()
-	lifecycleCtx, ok := s.mount()
+	<-s.subscribed
+	// From here on, a sign-out finds this connection. open looked if there was one before. In the
+	// meantime, only the message of a different server can get lost, see endMessageDelay.
+	if s.subscribedAt.Sub(s.looked) >= endMessageDelay {
+		s.isOld, _ = s.h.isOld(s.r.Context(), s.token.began)
+	}
+	if s.isOld || isOver(&s.connSt.life) {
+		closeEnded(s.connection)
+		for range s.messages { //nolint:revive // the network can drop the close code if nobody reads
+		}
+		return false
+	}
+	s.connSt.begin(s.h, s.opened)
+	var end *sessionEnd
+	defer s.h.closeTabs(&end, s.groupID, s.connection)
+	lifecycleCtx, ok := s.mount(&end)
 	if !ok {
 		return false
 	}
@@ -459,34 +492,58 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 
 // subscribe takes the actions that other instances send to this session group
 // and this user.
+//
+// It does not wait, because open reads the store in the meantime. A message that comes before
+// register ends the life of the session, and start looks at it.
 func (s *socket) subscribe() {
+	s.subscribed = make(chan struct{})
+	if s.h.config.PubSubBroadcaster == nil {
+		close(s.subscribed)
+		return
+	}
+	var undo []func()
+	s.atClose(func() {
+		<-s.subscribed
+		for _, f := range undo {
+			defer f()
+		}
+	})
+	go func() {
+		defer close(s.subscribed)
+		undo = s.subscribeAll()
+		s.subscribedAt = time.Now()
+	}()
+}
+
+func (s *socket) subscribeAll() (undo []func()) {
 	// Subscribe to scoped pub/sub channels for cross-instance broadcasting.
 	// Subscribers retry internally; errors here mean retries were exhausted.
 	//
 	// The broadcaster counts the connections of each channel, so each successful
 	// subscribe has one unsubscribe.
 	if gas, ok := s.h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
-		s.subscribeTo("group action channel", slog.String("group_id", s.groupID), gas.SubscribeToGroupAction, gas.UnsubscribeFromGroupAction)
+		undo = subscribeTo(undo, "group action channel", slog.String("group_id", s.groupID), gas.SubscribeToGroupAction, gas.UnsubscribeFromGroupAction)
 	}
 	if ds, ok := s.h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && s.userID != "" {
-		s.subscribeTo("server action channel", slog.String("user_id", s.userID), ds.SubscribeToServerAction, ds.UnsubscribeFromServerAction)
+		undo = subscribeTo(undo, "server action channel", slog.String("user_id", s.userID), ds.SubscribeToServerAction, ds.UnsubscribeFromServerAction)
 	}
+	return undo
 }
 
-// subscribeTo subscribes until the connection closes.
-func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id string) error) {
+// subscribeTo subscribes, and adds to undo what ends it.
+func subscribeTo(undo []func(), channel string, id slog.Attr, start, end func(id string) error) []func() {
 	if err := called(pubSubCall, func() error { return start(id.Value.String()) }); err != nil {
 		logFailed(slog.LevelError, "Failed to subscribe to "+channel, err, id)
-		return
+		return undo
 	}
-	s.atClose(func() {
+	return append(undo, func() {
 		logFailed(slog.LevelWarn, "Failed to unsubscribe from "+channel, called(pubSubCall, func() error { return end(id.Value.String()) }), id)
 	})
 }
 
 // mount runs Mount and OnConnect. It returns their context, which has the
-// streams to start and the work of OnConnect.
-func (s *socket) mount() (*Context, bool) {
+// streams to start and the work of OnConnect. ends gets what EndSession did in them.
+func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	ctx := s.r.Context()
 	// This context ends when the handler returns, after close (#303). So work that
 	// Mount starts in a goroutine ends with the connection. Mount itself does not see
@@ -496,11 +553,16 @@ func (s *socket) mount() (*Context, bool) {
 	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connSt.opened)
 	lifecycleCtx = lifecycleCtx.WithUserID(s.userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
-	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
+	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(&s.connSt.topics, s.r, true))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
-	end := lifecycleCtx.shared.canEnd(s.h, endsInMount)
+	where := s.connSt.mountEnds()
+	if s.token.name == "" {
+		where = endsFields
+	}
+	end := lifecycleCtx.shared.canEnd(s.h, where)
+	*ends = end
 	defer end.take(true)
 
 	// Call Mount on every WebSocket connect (new session AND reconnect).
@@ -511,7 +573,8 @@ func (s *socket) mount() (*Context, bool) {
 	if err == nil && s.token.isFull {
 		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
-	s.h.startOver(s.connSt, before, end.take(false))
+	s.h.endMount(&s.connSt.topics, true) // also after a refused topic, because the page stays open
+	s.h.startOver(s.connSt, before, end, false)
 	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
@@ -549,7 +612,9 @@ func (s *socket) mount() (*Context, bool) {
 	before = s.connSt.state
 	lifecycleCtx.shared.page.mounts.Store(false) // a refresh runs only Mount
 	newState, err = callOnConnect(s.h.config.Controller, before, lifecycleCtx)
-	s.live.startOver(before, end.take(false))
+	s.live.startOver(before, end, false)
+	// The first message brings these to the page.
+	s.token.hasEnded, s.token.began, s.connSt.renewed = s.token.hasEnded || s.connSt.ended, s.connSt.token.began, false
 	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
 		logFailed(slog.LevelWarn, "OnConnect failed", err)
@@ -698,7 +763,10 @@ func (s *socket) ping(data []byte) bool {
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core
-		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
+		has := s.connection.HasPosted(msg.N)
+		if data, err := jsonutil.API.Marshal(send.Pong{Pong: true, N: msg.N, Has: &has}); err == nil {
+			s.connection.SendIfRoom(WSTextMessage, data)
+		}
 		return true
 	}
 	s.pong()
@@ -754,7 +822,7 @@ func (s *socket) loop() bool {
 			}
 			s.connection.WriteNow()
 			if m.err != nil {
-				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded) {
+				if WSIsUnexpectedCloseError(m.err, WSCloseGoingAway, WSCloseAbnormalClosure, WSCloseSessionEnded, WSCloseServiceRestart) {
 					slog.Warn("WebSocket error",
 						slog.String("component", "live_handler"),
 						slog.Any("error", m.err))
@@ -900,6 +968,9 @@ func (s *socket) act(msg message, data []byte) bool {
 // fromServer runs an action of the server, the result of an Async or an event of a
 // Stream. The rate limit does not count it.
 func (s *socket) fromServer(req *session.DispatchRequest) {
+	if req.Topic != "" && !s.connSt.topics.has(req.Topic) {
+		return // the page left the topic while the request waited
+	}
 	if req.Async != nil && req.Async.Stopped != nil {
 		select {
 		case <-req.Async.Stopped:

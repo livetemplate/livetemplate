@@ -53,7 +53,7 @@ bench-quick:
 
 # Generate system card with capacity planning estimates
 system-card:
-	GOWORK=off go test -run TestSystemCard -v -timeout=120s .
+	GOWORK=off go test -run TestSystemCard -v -timeout=120s . -system-card=3s
 
 # Profile CPU (root package only, as -cpuprofile doesn't work with ./...)
 profile-cpu:

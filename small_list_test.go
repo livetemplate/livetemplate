@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -91,19 +92,23 @@ func TestOpenPageMemory(t *testing.T) {
 		{"a table without data-key", wideTableTemplate, []any{seats("R12-7"), seats("R31-4")}, 20 << 10},
 	} {
 		first := newPage(t, c.src)
-		pages := make([]*Page, 17)
-		for i := range pages {
-			pages[i] = first.template.NewPage()
-			for _, state := range c.states {
-				if err := pages[i].Update(io.Discard, state); err != nil {
-					t.Fatal(err)
+		kept := int64(math.MaxInt64)
+		// Memory of earlier tests can become free during a measurement, so the smallest counts.
+		for try := 0; try < 3 && kept > c.limit; try++ {
+			pages := make([]*Page, 17)
+			for i := range pages {
+				pages[i] = first.template.NewPage()
+				for _, state := range c.states {
+					if err := pages[i].Update(io.Discard, state); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
+			all := heap()
+			clear(pages[1:]) // the first page keeps what all pages share
+			kept = min(kept, (all-heap())/int64(len(pages)-1))
+			runtime.KeepAlive(pages)
 		}
-		all := heap()
-		clear(pages[1:]) // the first page keeps what all pages share
-		kept := (all - heap()) / int64(len(pages)-1)
-		runtime.KeepAlive(pages)
 		if t.Logf("%s: %d bytes", c.name, kept); kept > c.limit {
 			t.Errorf("%s: an open page keeps %d bytes, want at most %d", c.name, kept, c.limit)
 		}

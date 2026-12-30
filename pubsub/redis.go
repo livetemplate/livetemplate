@@ -70,6 +70,8 @@ type RedisBroadcaster struct {
 	confirmMu          sync.Mutex
 	confirmWaiters     map[string][]chan struct{} // Callers of trySubscribe waiting for Redis to confirm a (P)SUBSCRIBE, keyed by confirmKey
 	subscribedChannels map[string]int             // Reference counts for dynamic exact-SUBSCRIBE channels (reconnect replay + 0→1 / 1→0 SUBSCRIBE/UNSUBSCRIBE gating)
+	orderMu            sync.Mutex                 // Held from a look at the counts until the (P)SUBSCRIBE or (P)UNSUBSCRIBE is written, so Redis gets them in the order of the counts. Taken before mu
+	coming             map[string]int             // Callers of trySubscribe that are not in the counts yet, keyed by confirmKey
 	subscribedPatterns map[string]int             // Parallel to subscribedChannels for PSUBSCRIBE glob channels — replayed via PSubscribe in reconnect(), same 0→1 / 1→0 gating
 
 	// seenRing dedups the SUBSCRIBE+PSUBSCRIBE double-fire by (instanceID, seq); touched only on the serialized processMessages goroutine ⇒ lock-free. See phase-3.md / the seq field constraints.
@@ -149,6 +151,7 @@ func NewRedisBroadcaster(client redis.UniversalClient, opts ...RedisBroadcasterO
 		confirmWaiters:     make(map[string][]chan struct{}),
 		subscribedChannels: make(map[string]int),
 		subscribedPatterns: make(map[string]int),
+		coming:             make(map[string]int),
 	}
 
 	// Apply options
@@ -693,10 +696,10 @@ func (b *RedisBroadcaster) subscribeTo(channel, label string, kind subKind) erro
 }
 
 // trySubscribe performs one subscribe attempt using a check-lock-check pattern:
-//  1. Read-lock to fast-path closed/pubsub-nil checks; if the channel already
-//     has a non-zero refcount, increment it under the write lock and skip the
-//     network call.
-//  2. Release the lock and perform the Redis SUBSCRIBE outside any lock.
+//  1. Lock to fast-path closed/pubsub-nil checks; if the channel already
+//     has a non-zero refcount, increment it and skip the network call.
+//  2. Release mu and perform the Redis SUBSCRIBE under orderMu only, see
+//     sendSubscribe. Wait for its confirmation outside any lock.
 //  3. Re-acquire the write lock and verify state is still valid (not closed,
 //     pubsub not swapped by a concurrent reconnect) before bumping the refcount.
 //
@@ -711,10 +714,98 @@ func (b *RedisBroadcaster) subscribeTo(channel, label string, kind subKind) erro
 // the network call is treated as a transient failure; the retry loop will
 // re-snapshot and try again against the new pubsub.
 func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) error {
+	pubsub, confirmed, err := b.sendSubscribe(channel, label, kind)
+	if pubsub == nil {
+		return err
+	}
+	if err != nil {
+		err = fmt.Errorf("failed to subscribe to %s channel: %w", label, err)
+	} else {
+		err = b.awaitConfirm(channel, label, confirmed)
+	}
+	b.dropConfirm(kind, channel, confirmed)
+
+	b.mu.Lock()
+	// With the count below in one step, so that unsubscribeFrom sees the caller in one of them.
+	key := confirmKey(kind, channel)
+	if b.coming[key]--; b.coming[key] == 0 {
+		delete(b.coming, key)
+	}
+	switch {
+	case err != nil:
+	case b.closed:
+		err = fmt.Errorf("broadcaster is closed")
+	case b.pubsub != pubsub:
+		err = fmt.Errorf("pubsub connection changed during subscribe to %s channel", label)
+	}
+	if err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	// A racing trySubscribe may have completed its (P)SUBSCRIBE between our
+	// release-lock and re-acquire-lock; either way the count belongs to us.
+	refcounts := b.refcounts(kind)
+	refcounts[channel]++
+	count := refcounts[channel]
+	b.mu.Unlock()
+
+	slog.Info("Subscribed to "+label+" channel",
+		slog.String("component", "redis_broadcaster"),
+		slog.String("channel", channel),
+		slog.Int("refcount", count))
+	return nil
+}
+
+// awaitConfirm waits until Redis confirmed a (P)SUBSCRIBE.
+func (b *RedisBroadcaster) awaitConfirm(channel, label string, confirmed <-chan struct{}) error {
+	timer := time.NewTimer(subscribeConfirmTimeout)
+	defer timer.Stop()
+	select {
+	case <-confirmed:
+	case <-b.ctx.Done():
+		return fmt.Errorf("context cancelled while waiting for %s channel subscribe: %w", label, b.ctx.Err())
+	case <-timer.C:
+		// The SUBSCRIBE was sent and may still land, so keep counting it:
+		// an error here would leave a Redis subscription nobody unsubscribes.
+		slog.Warn("No confirmation from Redis for "+label+" channel subscribe; messages published before it lands are lost",
+			slog.String("component", "redis_broadcaster"),
+			slog.String("channel", channel),
+			slog.Duration("waited", subscribeConfirmTimeout))
+	}
+
+	return nil
+}
+
+// countOnly adds step to the count of a channel if Redis needs no command for it. So a page
+// that joins or leaves a shared channel does not wait for a slow command of another one.
+func (b *RedisBroadcaster) countOnly(kind subKind, channel string, step int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	refcounts := b.refcounts(kind)
+	count := refcounts[channel]
+	if count == 0 {
+		return step < 0 // nothing to leave
+	}
+	if b.closed || b.pubsub == nil || count+step == 0 {
+		return false
+	}
+	refcounts[channel] = count + step
+	return true
+}
+
+// sendSubscribe writes the (P)SUBSCRIBE of a channel without a count, and counts the caller
+// as coming. If pubsub is nil, nothing was written: err says why, or the channel had a count
+// and has the caller in it now.
+func (b *RedisBroadcaster) sendSubscribe(channel, label string, kind subKind) (pubsub *redis.PubSub, confirmed chan struct{}, err error) {
+	if b.countOnly(kind, channel, 1) {
+		return nil, nil, nil
+	}
+	b.orderMu.Lock()
+	defer b.orderMu.Unlock()
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return fmt.Errorf("broadcaster is closed")
+		return nil, nil, fmt.Errorf("broadcaster is closed")
 	}
 	if b.pubsub == nil {
 		// Distinguish two cases for the caller:
@@ -725,9 +816,9 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 		reconnecting := b.reconnecting
 		b.mu.Unlock()
 		if reconnecting {
-			return fmt.Errorf("%s: %w", label, errPubsubNotReady)
+			return nil, nil, fmt.Errorf("%s: %w", label, errPubsubNotReady)
 		}
-		return fmt.Errorf("not started")
+		return nil, nil, fmt.Errorf("not started")
 	}
 	// Already subscribed (refcount > 0): bump the count, skip the network call.
 	// The Redis subscription is shared; the next caller's unsubscribeFrom
@@ -736,9 +827,10 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 	if refcounts[channel] > 0 {
 		refcounts[channel]++
 		b.mu.Unlock()
-		return nil
+		return nil, nil, nil
 	}
-	pubsub := b.pubsub
+	pubsub = b.pubsub
+	b.coming[confirmKey(kind, channel)]++
 	b.mu.Unlock()
 
 	// One hook for both verbs: it asserts b.mu is not held across the network
@@ -750,52 +842,10 @@ func (b *RedisBroadcaster) trySubscribe(channel, label string, kind subKind) err
 
 	// go-redis writes the (P)SUBSCRIBE and returns without waiting for Redis
 	// to process it, so a message published from another connection right
-	// after this returns could be dropped. Wait for Redis's confirmation,
-	// which the processMessages pump hands over.
-	confirmed := b.expectConfirm(kind, channel)
-	if err := redisSubscribe(b.ctx, pubsub, kind, channel); err != nil {
-		b.dropConfirm(kind, channel, confirmed)
-		return fmt.Errorf("failed to subscribe to %s channel: %w", label, err)
-	}
-	timer := time.NewTimer(subscribeConfirmTimeout)
-	defer timer.Stop()
-	select {
-	case <-confirmed:
-	case <-b.ctx.Done():
-		b.dropConfirm(kind, channel, confirmed)
-		return fmt.Errorf("context cancelled while waiting for %s channel subscribe: %w", label, b.ctx.Err())
-	case <-timer.C:
-		// The SUBSCRIBE was sent and may still land, so keep counting it:
-		// an error here would leave a Redis subscription nobody unsubscribes.
-		b.dropConfirm(kind, channel, confirmed)
-		slog.Warn("No confirmation from Redis for "+label+" channel subscribe; messages published before it lands are lost",
-			slog.String("component", "redis_broadcaster"),
-			slog.String("channel", channel),
-			slog.Duration("waited", subscribeConfirmTimeout))
-	}
-
-	b.mu.Lock()
-	if b.closed {
-		b.mu.Unlock()
-		return fmt.Errorf("broadcaster is closed")
-	}
-	if b.pubsub != pubsub {
-		b.mu.Unlock()
-		return fmt.Errorf("pubsub connection changed during subscribe to %s channel", label)
-	}
-	// A racing trySubscribe may have completed its (P)SUBSCRIBE between our
-	// release-lock and re-acquire-lock; either way the count belongs to us.
-	// refcounts still points at the same reference-type map (subscribedChannels
-	// or subscribedPatterns); this write is lock-held via the b.mu.Lock() above.
-	refcounts[channel]++
-	count := refcounts[channel]
-	b.mu.Unlock()
-
-	slog.Info("Subscribed to "+label+" channel",
-		slog.String("component", "redis_broadcaster"),
-		slog.String("channel", channel),
-		slog.Int("refcount", count))
-	return nil
+	// after this returns could be dropped. trySubscribe waits for Redis's
+	// confirmation, which the processMessages pump hands over.
+	confirmed = b.expectConfirm(kind, channel)
+	return pubsub, confirmed, redisSubscribe(b.ctx, pubsub, kind, channel)
 }
 
 // UnsubscribeFromServerAction decrements the refcount for a server action channel.
@@ -823,7 +873,14 @@ func (b *RedisBroadcaster) UnsubscribeFromGroupAction(groupID string) error {
 // Calls on channels with no refcount are a no-op — the channel was never
 // subscribed (or has already been torn down). This makes deferred cleanup
 // in the WebSocket handler robust against partial-failure setup paths.
+//
+// A caller that is still in trySubscribe needs the channel too, so it stays in Redis.
 func (b *RedisBroadcaster) unsubscribeFrom(channel, label string, kind subKind) error {
+	if b.countOnly(kind, channel, -1) {
+		return nil
+	}
+	b.orderMu.Lock()
+	defer b.orderMu.Unlock()
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -845,8 +902,11 @@ func (b *RedisBroadcaster) unsubscribeFrom(channel, label string, kind subKind) 
 	// count == 1: clear the entry under the lock so concurrent SubscribeTo
 	// observes a zero count and re-issues (P)SUBSCRIBE rather than piggybacking.
 	delete(refcounts, channel)
-	pubsub := b.pubsub
+	pubsub, isWanted := b.pubsub, b.coming[confirmKey(kind, channel)] > 0
 	b.mu.Unlock()
+	if isWanted {
+		return nil
+	}
 
 	if pubsub == nil {
 		// pubsub may be nil while reconnect() is mid-flight. The map entry is

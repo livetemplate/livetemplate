@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	lt "github.com/livetemplate/livetemplate"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 )
 
 // chromeImage is pinned by digest: the recording compares bytes, so a new
@@ -28,7 +28,7 @@ const chromeImage = "chromedp/headless-shell@sha256:5bb2432d550896f4cb4266c367c4
 func startChrome(t *testing.T) context.Context {
 	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker is not installed")
+		partner.Missing(t, "Docker")
 	}
 	name := fmt.Sprintf("inspect-e2e-chrome-%d-%d", os.Getpid(), time.Now().UnixNano())
 	// TestLargeList needs about 500 MB. At 512m, the kernel killed the tab, and the test waited until its limit.
@@ -92,27 +92,28 @@ func serve(t *testing.T, h http.Handler) (url string) {
 	return fmt.Sprintf("http://host.docker.internal:%d/", ln.Addr().(*net.TCPAddr).Port)
 }
 
-// serveClient serves the client of the test, or the one that core names.
+// serveClient serves the client of the test.
 func serveClient(mux *http.ServeMux, bundle []byte) {
 	mux.HandleFunc("/client.js", func(w http.ResponseWriter, r *http.Request) {
-		if bundle == nil {
-			http.Redirect(w, r, lt.ClientScriptURL, http.StatusFound)
-			return
-		}
 		w.Header().Set("Content-Type", "text/javascript")
 		_, _ = w.Write(bundle)
 	})
 }
 
-// clientBundle reads the client in LVT_CLIENT_BUNDLE. Without the variable it
-// is nil, and the test uses the client that core names.
-func clientBundle(t *testing.T) []byte {
+// clientFile is the client of the tests. They never use the client that core
+// names, because that one is a release and not the one of this change.
+func clientFile(t *testing.T) string {
 	t.Helper()
 	p := os.Getenv("LVT_CLIENT_BUNDLE")
 	if p == "" {
-		return nil
+		partner.Missing(t, "LVT_CLIENT_BUNDLE, the file dist/livetemplate-client.browser.js of a client that fits this core")
 	}
-	b, err := os.ReadFile(p)
+	return p
+}
+
+func clientBundle(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(clientFile(t))
 	if err != nil {
 		t.Fatal(err)
 	}

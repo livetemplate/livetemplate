@@ -3,11 +3,12 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
 )
 
-var bulkItemCounter int
+var bulkItemCounter atomic.Int64 // parallel tests share it
 
 // ApplyBulkMutation applies a mutation to the BulkState.
 // Returns an error if the mutation cannot be applied.
@@ -262,14 +263,14 @@ func genBulkMutationOfType(rng *rand.Rand, state *BulkState, mutType mutations.M
 }
 
 func genBulkItem(rng *rand.Rand) Item {
-	bulkItemCounter++
+	n := bulkItemCounter.Add(1)
 	return Item{
-		ID:        fmt.Sprintf("bulk-item-%d", bulkItemCounter),
+		ID:        fmt.Sprintf("bulk-item-%d", n),
 		Title:     genTitle(rng),
 		Body:      "",
 		Complete:  rng.Float32() > 0.7,
 		Priority:  PriorityValues[rng.Intn(len(PriorityValues))],
-		CreatedAt: bulkItemCounter,
+		CreatedAt: int(n),
 	}
 }
 

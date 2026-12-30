@@ -1,6 +1,6 @@
 # M5f: files go over HTTP, and stay with their form
 
-After M5f, other clicks do not wait behind an upload, and an action gets only the files that its own form shows. If a file cannot arrive, the user sees an error, and the action does not run. This is step six of [M5](m5.md), and nothing in it is built.
+After M5f, other clicks do not wait behind an upload, and an action gets only the files that its own form shows. If a file cannot arrive, the user sees an error, and the action does not run. This is step six of [M5](m5.md). No app uses it yet. The new reader of forms in core, the modules of the client and the change in the lvt generator are built.
 
 These words have one meaning here:
 
@@ -41,7 +41,7 @@ A form gets `data-key`, and one line shows the progress:
 
 `UploadProgress` is new. As today, the app declares `photo` in Go with the option `WithUpload`.
 
-A form for a new record gets a random key, which stays after the first save (question 6). The client empties the input after each successful Save.
+A form that saves a new record while the user types gets a random key, which stays after the first save (question 6). The key is in the address, for example `/?new=x81k`, so it also stays after a break of the network. The client empties the input after each successful Save.
 
 With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="photo"`, it goes with Save.
 
@@ -49,13 +49,13 @@ With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="p
 
 - An app behind a proxy: a photo that arrives today can fail (question 5).
 - An app that the lvt generator made: it stops each HTTP request after 15 seconds, also a slow upload. Core can give more time only if the middleware (code around each request) has the method `Unwrap`. Existing apps from the kits `multi` and `single` must add it, or slow uploads fail with a warning in the log.
-- An app on two servers: only one has the data of the open page. If the file arrives at the other one, the action sees only stored fields (`lvt:"persist"`). The proxy must send each user to one server.
-- Code with `ChunkSize`, `Progress` or `BytesRecv`: these go away. `UploadProgress` replaces the last two.
+- An app on two servers: only one has the data of the open page. If the file arrives at the other one, the action sees only what `Mount` loads. The proxy must send each user to one server.
+- Code with `AutoUpload`, `ChunkSize`, `Progress` or `BytesRecv`: these go away, and the app does not compile until the line goes. This is also so for an app from the lvt generator with a file field. `UploadProgress` replaces the last two.
 - A button that does not belong to the form: its action gets no files of the form.
 - A file input without `WithUpload`: core refuses the file. Today the file is lost, and the action reports success.
 - `Upload<Field>Complete`, which runs after a file arrives: it gets only this file. Today it can also get earlier ones.
 
-One fault of today stays. Without a WebSocket, if a click and a form with a file change one stored field at once, one change is lost.
+Without a WebSocket, a click and a form with a file can run at once. Each starts from its own `Mount`, as two tabs do.
 
 ## The questions
 
@@ -66,14 +66,15 @@ One fault of today stays. Without a WebSocket, if a click and a form with a file
 | 3 | A user chooses two photos, and then a third one in a new dialog. What does the record get? | Only the third photo, as the input shows it | The user must choose all three together. Today core adds the third one |
 | 4 | A photo must go with Save, and not before. Does `name="photo"` decide this, and not the option `AutoUpload`? | Yes. The HTML then shows when a file goes | `AutoUpload` is off by default, so `lvt-upload` alone waits for Save today. After M5f, only `name` waits |
 | 5 | A user sends a photo of 5 MB, but the proxy accepts 1 MB, the default of nginx. Today it arrives in parts. Do the parts stay? | No, show an error. The field shows "This file is too large for the server", and the docs name the setting. Parts would be a second way, only with a WebSocket | Large photos fail until someone raises the limit, and the log of the app does not show it. With `name`, all files of one Save count together |
-| 6 | New, from a test on 2026-12-26. A form for a new customer saves by itself while the user types. The key goes from `new` to 7. Does the typed text stay? | No, and the docs show a random key for each new form. The client cannot see if the save made customer 7 or opened an existing one. A guess put text into a wrong record in the test. With a random key, nothing is lost, and lvt writes it | Letters typed during the first save go away, if the app does not use a random key. The console then gives a warning |
+| 6 | New, from a test on 2026-12-26. A form for a new customer saves by itself while the user types. The key goes from `new` to 7. Does the typed text stay? | No, and the docs show a random key for each new form. The client cannot see if the save made customer 7 or opened an existing one. A guess put text into a wrong record in the test. With a random key, nothing is lost. A form that lvt generates saves only with its button, so it needs no such key | Letters typed during the first save go away, if the app does not use a random key. The console then gives a warning |
+| 7 | New, 2026-12-30. A form without `data-key` changes from Ann to Bob while the user chooses a photo. Does the photo stay? | No, the field becomes empty. The photo can never go to the wrong person | The user chooses the photo again. With `data-key` on the form, the photo stays if the record is the same |
 
 Question 2 touches your rule that nothing goes into a wrong record. If nothing in the form changes, the client cannot see that the record changed. The docs will ask for `data-key`, but nothing warns if it is missing. Generated edit forms have a hidden id. The progress and the error of a refused Save do not empty the input.
 
-No test ran for the rules of question 2, or with a proxy.
+The rules of question 2 passed in a test version in Chrome. No test ran with a proxy.
 
 ## The next step
 
-When you tap the button of this review, the work of M5f starts. New code that no app uses yet and the generator can start at once. The change of all uploads to HTTP waits for [M4b](m4b.md), [M5b](m5.md#m5b-one-way-through-the-server) and [M5d](m5d.md).
+The next part is the server. The change of all uploads to HTTP waits for [M5b](m5.md#m5b-one-way-through-the-server), [M5d](m5d.md), [M5e](m5e.md) and [M5i](m5i.md).
 
 [Details of M5f](details/m5f.md)

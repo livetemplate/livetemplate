@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"io"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -106,7 +107,11 @@ func (t *Template) data(state any, messages map[string]string, uploads uploadReg
 func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) {
 	m := p.template.metrics.Load()
 	start := m.Now()
-	built, err := p.template.program.Update(data, tr != nil)
+	shown := p.copy
+	if tr != nil {
+		shown = nil // a record has each text
+	}
+	built, err := p.template.program.Update(data, shown, tr != nil)
 	if err != nil {
 		m.ErrorEncountered()
 		return built, err
@@ -116,6 +121,50 @@ func (p *Page) build(data *context.Data, tr *updateTrace) (parse.Output, error) 
 		m.TreeBuilt()
 	}
 	return built, nil
+}
+
+// viewOf makes a page that no browser shows, to see how the page changes. This reads only what
+// the template reads. If the template returns an error, the first change is a full page.
+func (t *Template) viewOf(state any) *Page {
+	p := t.NewPage()
+	if built, err := p.build(t.data(state, nil, nil, false), nil); err == nil {
+		p.retain(built, changes{tree: built.Tree}, nil)
+	}
+	return p
+}
+
+// viewChange is an update that no browser gets. If the template returned an error, it is empty.
+type viewChange struct {
+	message []byte
+	places  []string // see changedPlaces; nil is the whole page
+}
+
+// changeTo gives the update for state. The page stays as it is.
+func (p *Page) changeTo(state any) (change viewChange) {
+	built, err := p.build(p.template.data(state, nil, nil, false), nil)
+	if err != nil {
+		return change
+	}
+	c := p.diff(built, nil)
+	if change.message, _, err = send.Encode(c.tree, send.Cause{}, c.Outside, 0); err == nil {
+		change.places, _ = changedPlaces(c, send.Cause{})
+	}
+	return change
+}
+
+// overlaps reports whether two updates change the same place.
+func (c viewChange) overlaps(other viewChange) bool {
+	if c.places == nil || other.places == nil {
+		return true
+	}
+	for _, a := range c.places {
+		for _, b := range other.places {
+			if strings.HasPrefix(a+".", b+".") || strings.HasPrefix(b+".", a+".") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // changes is what the browser does not show yet.
@@ -225,8 +274,7 @@ func (p *Page) retain(built parse.Output, c changes, tr *updateTrace) {
 		tr.trees(built, c.tree, next, p.full)
 	}
 	if next != p.copy {
-		diff.TransitionToStreamMode(next)
-		p.copy = next
+		p.copy = diff.Retain(next)
 	}
 	p.title, p.tags, p.behind = built.Title, built.Tags, false
 }

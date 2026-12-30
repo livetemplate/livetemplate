@@ -1,12 +1,21 @@
 package diff
 
-import "slices"
+import (
+	"slices"
 
-// DeepEqual compares two slots. A slot has a text or a part.
+	"github.com/livetemplate/livetemplate/internal/build"
+)
+
+// DeepEqual compares a slot of the server copy, or of any other tree, with a slot of a new
+// tree. A slot has a text or a part, and the server copy can have the sum of a text.
 func DeepEqual(a, b any) bool {
-	if text, ok := a.(string); ok {
+	switch text := a.(type) {
+	case string:
 		other, ok := b.(string)
 		return ok && text == other
+	case build.TextSum:
+		other, ok := b.(string)
+		return a == b || ok && text.IsOf(other)
 	}
 	part, isPart := a.(*TreeNode)
 	other, isOther := b.(*TreeNode)

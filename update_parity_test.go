@@ -12,17 +12,17 @@ import (
 	"github.com/livetemplate/livetemplate/internal/fuzz/generators"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/send"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 	"pgregory.net/rapid"
 )
 
-// getSessionOracle is getTSOracle with a client that can keep a page open. It
-// skips the test if the client is too old for that.
+// getSessionOracle is getTSOracle with a client that can keep a page open.
 func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
 	t.Helper()
 	oracle := getTSOracle(t)
 	probe, err := oracle.OpenSession("")
-	if errors.Is(err, invariants.ErrNoSession) && !invariants.OracleRequired() {
-		t.Skip(err)
+	if errors.Is(err, invariants.ErrNoSession) {
+		partner.Missing(t, "a client that can keep a page open")
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +43,7 @@ func getSessionOracle(t *testing.T) *invariants.TypeScriptOracle {
 // go test -run TestWireFixtures . -update. A saved case has no functions, so
 // take each, byID and raw out of it.
 func TestFuzzUpdateParity(t *testing.T) {
+	t.Parallel()
 	oracle := getSessionOracle(t)
 	updates, onlyRows := 0, 0
 	// Rapid draws 100 cases a round. A bug that needs two rare values can need

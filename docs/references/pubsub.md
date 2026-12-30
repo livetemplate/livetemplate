@@ -165,6 +165,48 @@ Two namespaces, each with its own validator:
 
 **Patterns are Subscribe-only.** Wildcards (`*` segments) can be passed to `Subscribe` to receive any matching concrete topic, but `Publish("room/*", ...)` is a hard error: the matcher would have no concrete topic to fan out to. The runtime rejects pattern-Publishes with a clean error rather than silently swallowing them.
 
+### How Long a Page Has a Topic
+
+After a link from room 1 to room 2, the page has only the news of room 2. `Mount` needs no `Unsubscribe` for this:
+
+```go
+func (c *RoomController) Mount(s RoomState, ctx *livetemplate.Context) (RoomState, error) {
+    s.Room = ctx.GetString("room")
+    if err := ctx.Subscribe("room/" + s.Room); err != nil {
+        return s, err
+    }
+    // load the room
+    return s, nil
+}
+```
+
+`Mount` also runs again after a `Changed`, a `Remount` or a tab sync. For each of these runs, the rules are:
+
+| In this `Mount` | What happens |
+| --- | --- |
+| The same call of `Subscribe` asks for a different topic | The page gets the new topic, and then leaves the old one |
+| The same call asks for the same topic | Nothing changes, and no message gets lost |
+| The call does not run | Its topic stays |
+| `Mount` returns an error | The topics stay as they were before this `Mount` |
+| `TopicACL` refuses a topic that the page has | The page loses it, also if `Mount` ignores the error |
+
+A call that does not run changes nothing, because an app can subscribe one time only, for example behind `if !s.Joined`. So if an address of the same page has no room, leave the last one:
+
+```go
+room := ctx.GetString("room")
+if room == "" && s.Room != "" {
+    ctx.Unsubscribe("room/" + s.Room)
+}
+```
+
+If an `if` and its `else` each have their own call, the topic of the other branch stays. Choose the topic first, and then call `Subscribe` one time.
+
+A call in a loop asks for all its topics together. If the loop runs zero times, its topics stay.
+
+A topic from an action, from `OnConnect` or from an `Async` that ends after `Mount` stays until `Unsubscribe` or until the connection ends. This is also so if `Mount` asked for the same topic. A new connection starts with the topics of its own `Mount` and `OnConnect`.
+
+If a message waits while the page leaves its topic, the page does not get it.
+
 ### Cross-Instance Exactly-Once
 
 Cross-instance topic delivery rides Redis. Two ordering / dedup constraints to know about:
