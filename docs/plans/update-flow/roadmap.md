@@ -234,11 +234,7 @@ These numbers are from the Go version of today. Go 1.28 is not released yet, and
 
 It comes after M5 because each page of each app goes through this code. The tests found five faults in the trial in one day. In a release of its own, a new fault is easy to find.
 
-These points are open:
-
-- The trial reads three private fields of Go. If a new Go version changes them, core uses the package of Go again. This is slower, but right.
-- GitHub must compare the results with each new version of Go, also before its release. A changed behavior of Go is not visible in any other way.
-- All browser tests of core and lvt must run on it, and changes of lists must be examined in Chrome.
+The [plan](../template-runner.md) has the open points, the phases and the tests.
 
 **Shared lists can come back on it later.** The idea is that core builds an equal list one time for all its viewers. It left M5, because an attack stopped the server and put a row of one viewer into the page of a different one. With the trial above, these two attacks did not work, because each viewer runs the list on its own data. A push of equal lists took 6.4 ms, and not 70 ms. I recommend it only after this change was in a release, and after a new attack.
 

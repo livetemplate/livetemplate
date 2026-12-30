@@ -254,54 +254,7 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 
 ### After M5: core runs the page itself
 
-This is the first change of the release after M5. M6 does not need it. The trial and the attack are of 2026-12-30.
-
-| Repo | Refactor | Goes away |
-|---|---|---|
-| core | A runner walks the parse tree that `html/template` escaped, in place of `text/template`. It prepares the way to each value one time for each type. The trial has 1,707 lines | Nothing, while `text/template` stays for the case that a field of Go changes |
-
-100 rows, one processor, in turns with a control that differed by at most 6%. A row of the mixed page also has methods, functions, `printf` and a list. All numbers are from the trial (ran):
-
-| | v0.39.12 | Today | Runner | Gain |
-|---|---|---|---|---|
-| Template part, mixed page | | 2.59 ms | 0.85 ms | 3.0 |
-| Template part, simple page | | 0.65 ms | 0.10 ms | 6.5 |
-| Whole update, mixed page | | 2.58 ms | 0.92 ms | 2.8 |
-| Whole update, simple page | | 0.67 ms | 0.11 ms | 6.0 |
-| Push to 100 viewers, mixed page, no control | 968 ms | 282 ms | 105 ms | 2.7 |
-| Go 1.28rc1: template part, mixed page | | 2.45 ms | 1.40 ms | **1.74**, the limit was 2 |
-| Go 1.28rc1: whole update, mixed page | | 2.55 ms | 1.48 ms | 1.72 |
-| Go 1.28rc1: whole update, simple page | | 0.60 ms | 0.18 ms | 3.3 |
-
-- **Memory:** a page needs the same or up to 5% less. A template needs 37 KB and not 22, or 83 and not 41. This is for each template and not for each page.
-- **Equality:** 649,738 comparisons with `text/template` on Go 1.27.4 gave no difference, and 129,292 on Go 1.28rc1. All tests of core pass with the runner alone.
-
-Open points, which its plan must close:
-
-- **Private fields of Go.** The runner reads `text`, `common` and `execFuncs` with `unsafe`. If a field changes, core falls back to `text/template`. A test must force this fallback.
-- **Go 1.28.** `exec.go` and `funcs.go` changed in 1.28rc1, and a person must read each such change. A change of behavior does not start the fallback. So the equality tests run in CI with the newest Go and its release candidate. The speed is measured again with the final Go 1.28.
-- **All browser suites on it.** Only the docs suite ran, and there the browser got the page of `text/template`.
-- **List changes in Chrome.** A list that starts empty, one directly in `<body>`, and one beside a heading.
-- **8 processors, and `-race` on the full suite.** Neither ran for a push.
-- **One planted fault** was not found: `gt` with NaN. The tests need this case.
-
-**Shared lists, later and on the runner.** They left M5 by the stop rule. The attack on the trial of 2026-12-30 had these results, and no release has this code:
-
-- A row type that contains itself ended the process.
-- One viewer got the row of a different viewer. A text of the app pointed into a buffer that the app used again (`unsafe`).
-- A list with 2,000 hidden comments in each row was 24.8 times slower than today.
-
-The cause: `text/template` does not say what a run reads. So core copied and compared each value that the text names. With the runner, each viewer runs the list on its own data, and core compares the result with the list of a different viewer. All seven findings of the attack were then right in a proof of about 180 lines.
-
-| One push to 100 viewers, 100 rows | Today | Runner | Runner and shared lists |
-|---|---|---|---|
-| Lists are equal | 70.3 ms | 14.4 ms | 6.4 ms |
-| `eq .Author $.Me` in each row | 87.2 ms | 17.4 ms | 9.9 ms |
-| Nothing is equal | 71.2 ms | 14.3 ms | 13.5 ms |
-
-- Open: how long core keeps the list of a different viewer. The proposal is only during a push.
-- Open: `internal/diff` writes into the new tree in `compareInside` and `updateRows`. These writes must go first.
-- It needs a new attack, after the runner was in a release.
+This is the first change of the release after M5, and M6 does not need it. The [plan](../../template-runner.md) has the numbers of the trial, the files and the open points.
 
 ### M6: the visualiser
 
