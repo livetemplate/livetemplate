@@ -13,11 +13,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
@@ -183,15 +183,32 @@ func TestEndSession_WhileASocketOpens(t *testing.T) {
 				here, there = endServers(t, true)
 				there.h.config.PubSubBroadcaster = slowSubscriber{there.h.config.PubSubBroadcaster.(*pubsub.RedisBroadcaster), wait}
 			}
+			var armed atomic.Bool
+			signOut := func() {}
+			there.h.config.SessionStore = afterGet{there.store, func() {
+				if armed.CompareAndSwap(true, false) {
+					signOut()
+				}
+			}}
 			_, tb := here.open(t, "/") // so the second server hears nothing of the sign-out
 			tb.do(t, "set", "note", "PRIVATE")
 			page := loadPageOf(t, there.Server, "/", "g1") // younger than its stored fields
 			_, other := here.open(t, "/other")
-			var one sync.Once
-			there.h.config.SessionStore = afterGet{there.store, func() {
-				one.Do(func() { other.do(t, "signOut", "", nil) })
-			}}
-			page.wantRefused(t)
+			signOut = func() { other.do(t, "signOut", "", nil) }
+			armed.Store(true)
+			// The message of the other server can come after the first tree, as for each open tab.
+			ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(there.URL, "http")+"/?"+pageParam+"="+page.token, http.Header{"X-Group": {"g1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ws.Close() }()
+			_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
+			for err == nil {
+				_, _, err = ws.ReadMessage()
+			}
+			if !websocket.IsCloseError(err, WSCloseSessionEnded) {
+				t.Errorf("the page of before stays open: %v", err)
+			}
 		})
 	}
 }

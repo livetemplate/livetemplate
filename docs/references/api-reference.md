@@ -310,7 +310,7 @@ A checkbox can also have the id of a row as its value. If the Go type of the id 
 
 ### HTTP Operations
 
-These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
+These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`. If the `Mount` before an action over HTTP returns this error of `Redirect`, the browser loads that page, and the action does not run.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -949,7 +949,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
 | `ErrMethodNotFound` | `DispatchWithState` found no controller method for the action name |
-| `ErrNotFound` | When `Mount` on a page load returns it, wrapped or not, the page answers 404 instead of 500. From a later `Mount` of an open page, or from the `apply` of its work, the browser loads the page again. This is not so for the `Mount` of a new connection. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
+| `ErrNotFound` | When `Mount` on a page load or before an action over HTTP returns it, wrapped or not, the answer is 404 instead of 500. From a later `Mount` of an open page, or from the `apply` of its work, the browser loads the page again. This is not so for the `Mount` of a new connection. Elsewhere it is an ordinary error. Wrap this value: your own `ErrNotFound` does not match it |
 
 ### FieldError
 

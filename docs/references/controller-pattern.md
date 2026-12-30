@@ -132,7 +132,7 @@ It is for a library that an app embeds in its state: the library loads its own d
 
 ### Mount
 
-Called on every page load, on a form post without an open page, and on every WebSocket connect (new and reconnect):
+Called on every HTTP request (GET and POST) and every WebSocket connect (new and reconnect):
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
@@ -151,20 +151,11 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 - Set up computed fields
 - Initialize state based on user context
 
-**Check rights in the action.** A click on an open page can run its action without `Mount` and `BeforeMount`. The same applies to a form with a file. So check in each action, and in `OnUpload`, that the user can do this. A check in `Mount` protects only what the page shows:
-
-```go
-func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
-    if !c.DB.Owns(ctx.UserID(), ctx.GetString("id")) {
-        return state, errors.New("This is not your todo.")
-    }
-    // ...
-}
-```
+**Checking a right:** if `Mount` returns an error, core refuses the request: a page load does not render, and an action over HTTP does not run. This is also so for a form with a file on an open page. This `Mount` gets the stored fields, and only its error counts: its data do not come to the page, and its `Async` does not run. A click over a WebSocket runs no `Mount`. So if a person can lose the right while the page is open, check it in [`WithActionGuard`](#checking-every-action-with-one-guard) too.
 
 **Slow data:** the browser waits for `Mount`, so a slow call there keeps the page empty. Put this call into [`Async`](api-reference.md#async-in-mount). The browser then shows the page at once, and the data comes as an update.
 
-**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions without an open page, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
+**Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
 
 ```go
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
@@ -217,7 +208,7 @@ h := tmpl.Handle(ctrl, livetemplate.AsState(&ThingState{}),
     })))
 ```
 
-Redirect from Mount only when something changed. For example, check with `ctx.GetCookie` that the cookie is missing, set it, and redirect. The next load carries the cookie and renders. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket these methods still return `ErrNoHTTPContext`.
+Redirect from Mount only when something changed. For example, check with `ctx.GetCookie` that the cookie is missing, set it, and redirect. The next load carries the cookie and renders. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket these methods still return `ErrNoHTTPContext`. If the `Mount` before an action over HTTP returns this error of `ctx.Redirect`, the action does not run, and the browser loads the page of the redirect.
 
 Any site can make a browser load a page, with a link or an image. So never sign a visitor into an existing account from Mount on a page load: another site could sign them into the wrong one (login CSRF). Signing in a new anonymous visitor, or one named by a secret in the address, is safe. Changes to a signed-in user's data belong in an action, which checks the request's origin.
 

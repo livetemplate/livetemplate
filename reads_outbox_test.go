@@ -65,7 +65,16 @@ func TestChangesWait(t *testing.T) {
 		if got != "all" {
 			t.Errorf("sent %s, want the message to wake all pages", got)
 		}
-		o.wait()
+		// The last changes go out after it, if it was on its way before them.
+		done := make(chan struct{})
+		go func() { o.wait(); close(done) }()
+		for {
+			select {
+			case <-w.sent:
+			case <-done:
+				return
+			}
+		}
 	})
 	t.Run("after an error", func(t *testing.T) {
 		w := &wire{sent: make(chan string)}

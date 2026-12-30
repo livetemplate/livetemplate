@@ -8,6 +8,8 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. The [store](m5b-store.md) and `ctx.EndSession()` are done too. The second repair of forms with a file is joined with them, and all suites of core, client, lvt and docs ran on the joined code. A form with a file is now faster than in v0.39.12. Next: an attack on the joined code, and `/simplify` for Phase A and for steps 1 to 6 of Phase B. Then Phase E.
 
+Phase F is done too (2026-12-30). A page with 20 rows needs 22 KB, and 74 KB in v0.39.12. Core no longer keeps a copy of a long text. The state of the app still has the text.
+
 Two more attacks on 2026-12-27 compared this branch with v0.39.12, one on stored fields and one on forms with a file. Their breaks are repaired: a form with a file never waits long for its page, a page starts fresh after a visit to a different page, a sign-out reaches each store of the process, and a reload shows the fields of one tab. The tests of both attacks then ran again on both versions. The owner decided on the same day that two clicks at the same moment in two tabs get no new rule, because stored data gets a plan of its own.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
@@ -225,9 +227,14 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
       - If the WebSocket closed during the method, the answer has the full page | because: messages on their way can be lost
       - If the request ended before the method, the update comes over the WebSocket. If the handler can still write, the status is 204
     - If core refuses the request before the turn, HTTP answers with the status of today, and the form shows the error
-    - The sequence is: the guard, the body, the turn. Core looks for the page before the body and again after it, because the client can connect again during a long upload
+    - The sequence is: `Mount` for the right, the guard, the body, the turn. Core looks for the page before the body and again after it, because the client can connect again during a long upload
       - Core reads the body before it takes the turn. `OnUpload` runs while the bytes arrive, so it is also outside the turn, and it has no state, as today | because: otherwise each click waits for the bytes. In a trial with a slow line, a click waited 7.8 seconds
-      - If core finds the page, `Mount` does not run, as for each click over a WebSocket. If core does not find it, `Mount` runs before the body, as today, so it can still refuse the file
+      - `Mount` runs before the body for each request, as in v0.39.12, so it can refuse the file. If core finds the page, only the error of `Mount` counts, and the action runs on the data of the page | because: an app can check a right only in `Mount`, and a person who lost it could still send files from an open page
+        - This `Mount` gets a state of its own with the stored fields | because: with an empty state, a `Mount` that looks at a stored field refuses a person with the right
+        - Its state, messages, Publish, `Async` and streams go away. `EndSession` does nothing and `SetCookie` returns an error. `TriggerAction` of its `Session` works | because: an app can keep this `Session` for later
+        - The answer to a refusal is the one of a page load: 403, 404, 500 or a redirect. The same is true for each other action over HTTP | because: with two servers, the form can come to the one without the page
+        - A redirect is a reason to refuse only if `Mount` returns its error | because: v0.39.12 ran the method of an app that ignores this error
+        - alternative: `Mount` does not run, as for each click over a WebSocket | because: this was the plan before, and it took away a protection of v0.39.12
       - If the page is gone after the body, core loads the stored fields and runs `Mount`. The action then runs as an HTTP action without a page
     - If the queue is full, the request waits. If the WebSocket closes during the wait, the action runs as an HTTP action without a page. If the app ended the connection, for example at a sign-out, the action does not run, and the browser gets the status 503. If the action already runs, the request waits for its end, because the method can write a cookie
       - alternative: an error also if the WebSocket closes, as this plan said before | because: the server already has the file, and the user would have to send it again
@@ -639,6 +646,8 @@ Criteria:
 - [x] `TestPlaceOfAPostedUpdate` (new): the answer has the changes and its place, and the WebSocket gets the marker. A click after it counts one more. A client without the id of its page gets no place.
 - [x] `TestFormOnANewSocket` (new): the page connects again before the end of the body, during the method, after it, and two times. The new connection shows the fields without a tag, the errors, the flash and the file. A later action counts. A different user and a closed page get nothing.
 - [x] `TestFileFormInChrome` (new, in `e2e/inspect`): a dead WebSocket, a new one during the method, a stopped request, a reload, a slow answer, and three redirects. Before the repairs, six of its eight parts failed.
+- [x] `TestRightInMount` (new), with one and two servers: `Mount` or `BeforeMount` refuses a form with a file, a form with `Dir`, a Proxied form and the end of a Direct upload. Nothing runs, no file stays, and the answer is the one of a page load. It failed before the repair. `TestRightInMount_Allowed`: a person with the right sends the form, and nothing of this `Mount` comes to the page.
+- [x] `TestRefusedFileFormInChrome` (new, in `e2e/inspect`): a small file and one of 3 MB. The form opens again with its text and without `lvt:success`, or the browser loads the page of the redirect.
 - [x] `TestPostedRequestEnds` (new): the request ends before the method. The update comes over the WebSocket, one time.
 - [x] `TestPingAsksForAPost` and `TestPostedFullPage` (new): the pong says if the server has the action. The full page comes over a POST, and says so if the page has no WebSocket.
 - [x] `TestChangedPlaces` (new): the places that a marker names, for a text, a list, a full page, a title and a reset.
@@ -712,7 +721,7 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 This phase has two parts, so that core does not wait for the client:
 
-- **E1, core, can start now:** the copy for each tab with its limit, lock and numbers. Also `Mount` after the body, the status 103, and an answer in two pieces. Tests in Go send the requests.
+- **E1, core, can start now:** the copy for each tab with its limit, lock and numbers. Also `Mount` after the body, the status 103, and an answer in two pieces. Tests in Go send the requests. The page with "Loading" on plain `http` is a part of it, with its trial first ([M5h](m5h.md), decision 11).
 - **E2, after M5d Phase C:** the client sends `X-Lvt-Shows`, reads the two pieces with `AnswerReader`, and asks for the full page after a gap. The tests in Chrome belong here. M5d Phase E needs both parts.
 
 - [ ] `/simplify` on the diff.
@@ -727,6 +736,7 @@ This phase has two parts, so that core does not wait for the client:
 - [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
 - [ ] 100,000 browsers without a cookie keep at most 64 MB of copies. A tab without a copy gets a full page, and then small answers again.
 - [ ] A person who loses the rights in `Mount` gets no more data with the next action.
+- [ ] The trial for plain `http`: what Firefox, the engine of Safari and known robots send with a page load. If a known robot then gets "Loading" in place of the data, core stays as it is. If not, `TestSlowPageOnPlainHTTP` (new) in Chrome: the page shows at once, and the work runs one time. The page then also has `Upgrade-Insecure-Requests` in `Vary`.
 - [ ] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both.
 - [ ] One list of actions gives the same errors and the same `success` on both transports. The test does not compare the number or the fields, because without a WebSocket each action starts from `Mount`. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
@@ -789,7 +799,7 @@ What a page does over time:
 - **A list that grows and gets small.** From 20 to 5,000 rows and back, a page needs 24.8, 851 and then 27.0 KB. `TestSmallListFreesItsRows` checks it.
 - **Many updates and then quiet.** A page needs 22.4 KB before 100 updates, and 23.2 KB after them and 20 quiet seconds. Until Go collects by itself, after approximately 2 minutes, the process keeps more.
 - **Long work.** `Async` and `Stream` hold no old state while they run. `TestLongWorkHoldsNoOldState` checks it.
-- **A browser that reads nothing.** Its queue has 50 messages. With small messages, the page needs 42 KB until the connection closes. With messages of 100 KB it needs 5.6 MB, because the limit counts messages and not bytes. After the end, the memory is free. In v0.39.12 it was 5.7 MB.
+- **A browser that reads nothing.** Its queue has 50 messages. With small messages, the page needs 42 KB until the connection closes. With messages of 100 KB it needs 5.6 MB, because the limit counts messages and not bytes. Decision 24 of [M5d](m5d.md) adds a limit in bytes. After the end, the memory is free. In v0.39.12 it was 5.7 MB.
 
 How long the server keeps the page of a browser that vanished without a word:
 
@@ -800,21 +810,22 @@ How long the server keeps the page of a browser that vanished without a word:
 | nginx with its defaults | 56 s | 943 s |
 | A proxy that does not test them | More than 1,500 s | 943 s |
 
-The operating system finds these browsers, and core does nothing. The client sends a ping each 20 seconds, so core can see the silence. Whether core closes such a page is a question for the owner, and the work belongs to M5d.
+The operating system finds these browsers, and core does nothing. The client sends a ping each 20 seconds, so core can see the silence. Decision 23 of [M5d](m5d.md) closes such a page.
 
 Open:
 
 - The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
 
-- [ ] `/simplify` on the diff.
-- [ ] `connmem` with 1,000 viewers after 5 updates: at most 34 KB for each viewer with two streams, and at most 24 KB without streams.
-- [ ] These tests pass with `-race`: `TestMethodsThatWaitForEachOther`, `TestSlowMethodHoldsNobody`, `TestNoLostMessage`, `TestMessageBeforeMount`, `TestTurnOnlyWhileOpen`, `TestWorkersLetOthersGoFirst`, `TestUpdatesFasterThanTheSocket` and `TestEachMessageRuns`.
-- [ ] `TestPanicOfTheApp`, `TestReaderPanics` and `TestCloseOfTheLibraryPanics` pass with `-race`. A panic at the start or at the end of a connection does not stop the process.
-- [ ] `TestRequestValuesAfterOpen` passes in core and in `e2e/routers/`. The routers are chi, the one of PocketBase, and one that uses its memory again at once.
-- [ ] `TestLongTexts`, `TestCopyWithSums`, `TestRetainLeavesTheRows`, `TestHashOfASum` and `TestLongTextNeedsNoMemory` pass with `-race`.
-- [ ] `TestPageDoesNotGrow`, `TestSmallListFreesItsRows` and `TestLongWorkHoldsNoOldState` pass with `-race`.
-- [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` pass.
-- [ ] The speed of each step, in turns with v0.39.12 and with the code before it: no update is slower than in v0.39.12.
+- [x] `/simplify` on the diff of decision 22.
+- [x] `connmem` with 1,000 viewers after 5 updates: at most 34 KB for each viewer with two streams, and at most 24 KB without streams. It showed 33.3 and 21.3 KB.
+- [x] These tests pass with `-race`: `TestMethodsThatWaitForEachOther`, `TestSlowMethodHoldsNobody`, `TestNoLostMessage`, `TestMessageBeforeMount`, `TestTurnOnlyWhileOpen`, `TestWorkersLetOthersGoFirst`, `TestUpdatesFasterThanTheSocket` and `TestEachMessageRuns`.
+- [x] `TestPanicOfTheApp`, `TestReaderPanics` and `TestCloseOfTheLibraryPanics` pass with `-race`. A panic at the start or at the end of a connection does not stop the process.
+- [x] `TestRequestValuesAfterOpen` passes in core and in `e2e/routers/`. The routers are chi, the one of PocketBase, and one that uses its memory again at once.
+- [x] `TestLongTexts`, `TestCopyWithSums`, `TestRetainLeavesTheRows`, `TestHashOfASum` and `TestLongTextNeedsNoMemory` pass with `-race`.
+- [x] `TestPageDoesNotGrow`, `TestSmallListFreesItsRows` and `TestLongWorkHoldsNoOldState` pass with `-race`.
+- [x] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` pass.
+- [x] The speed of a push in the five cases above, in turns with v0.39.12 and with the code before: no case is slower than in v0.39.12.
+- [x] `TestLongTextsInChrome` in `e2e/inspect/`: a browser shows each long text of a list that starts empty, of one in `<body>`, of one beside a heading, and of rows with a list.
 
 ### Phase G: end
 

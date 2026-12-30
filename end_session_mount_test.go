@@ -115,7 +115,7 @@ type outServer struct {
 }
 
 // outServers gives one server, or two with one Redis.
-func outServers(t *testing.T, how string, count int) (servers []outServer) {
+func outServers(t *testing.T, how string, count int, opts ...Option) (servers []outServer) {
 	t.Helper()
 	c := &outController{how: how, set: t.Name(), entered: make(chan struct{}, 1), release: make(chan struct{}), triggered: make(chan error, 1)}
 	_, mr := newRedisStore(t)
@@ -123,7 +123,7 @@ func outServers(t *testing.T, how string, count int) (servers []outServer) {
 		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 		t.Cleanup(func() { _ = client.Close() })
 		srv, _, h := setupTopicServerH(t, c, AsState(&outState{}), `<p>note-{{.Note}} slow-{{.Slow}} heard-{{.Heard}} flash-{{.lvt.Flash "ok"}}</p>`,
-			WithAuthenticator(headerGroupAuth{}), WithSessionStore(redisStoreWith(t, client)), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
+			append([]Option{WithAuthenticator(headerGroupAuth{}), WithSessionStore(redisStoreWith(t, client)), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client))}, opts...)...)
 		(&process{name: fmt.Sprint("server ", i)}).add(h.(*liveHandler))
 		servers = append(servers, outServer{srv, c, h.(*liveHandler)})
 	}

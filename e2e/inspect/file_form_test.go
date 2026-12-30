@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -278,4 +279,105 @@ func TestFileFormInChrome(t *testing.T) {
 			t.Errorf("the method ran %d times, want one time for each step", runs)
 		}
 	})
+}
+
+type refusedFormState struct{ File string }
+
+// refusedFormCtrl checks in Mount who may use the page, and in no other place.
+type refusedFormCtrl struct {
+	refuses atomic.Value // the kind of the refusal, or ""
+	runs    atomic.Int32
+}
+
+func (c *refusedFormCtrl) Mount(s refusedFormState, ctx *lt.Context) (refusedFormState, error) {
+	switch c.refuses.Load() {
+	case "error":
+		return s, errors.New("no right")
+	case "topic":
+		return s, ctx.Subscribe("secret")
+	case "redirect":
+		ctx.SetFlash("ok", "Please sign in")
+		return s, ctx.Redirect("/login", http.StatusSeeOther)
+	}
+	return s, nil
+}
+
+func (c *refusedFormCtrl) Save(s refusedFormState, ctx *lt.Context) (refusedFormState, error) {
+	c.runs.Add(1)
+	s.File = ctx.GetCompletedUploads("doc")[0].ClientName
+	return s, nil
+}
+
+const refusedFormPage = `<!DOCTYPE html><html><head><title>F</title></head><body><p id="file">{{.File}}</p><p id="flash">{{.lvt.Flash "ok"}}</p>
+<form method="post" enctype="multipart/form-data"><fieldset><input type="file" name="doc"><input name="note"><button name="save">Save</button></fieldset></form>
+<script src="/client.js"></script></body></html>`
+
+// TestRefusedFileFormInChrome: a person loses the right that Mount checks, and then sends a form
+// with a file from the page that is still open. The server answers before it reads a large file.
+func TestRefusedFileFormInChrome(t *testing.T) {
+	bundle := clientBundle(t)
+	if bundle == nil {
+		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
+	}
+	c := &refusedFormCtrl{}
+	c.refuses.Store("")
+	tmpl, err := lt.New("page", lt.WithParseText(refusedFormPage), lt.WithPermissiveOriginCheck(), lt.WithUpload("doc", lt.UploadConfig{MaxFileSize: 5 << 20}),
+		lt.WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) { return topic != "secret", nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := lt.New("login", lt.WithParseText(`<!DOCTYPE html><html><body><h1>Login</h1><p id="flash">{{.lvt.Flash "ok"}}</p></body></html>`), lt.WithPermissiveOriginCheck())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	serveClient(mux, bundle)
+	mux.Handle("/login", login.Handle(&struct{}{}, lt.AsState(&struct{}{})))
+	mux.Handle("/", tmpl.Handle(c, lt.AsState(&refusedFormState{})))
+	base := serve(t, mux)
+	ctx, _ := startTab(t, func() string { return fmt.Sprint("the method ran ", c.runs.Load()) })
+	do := func(t *testing.T, actions ...chromedp.Action) {
+		t.Helper()
+		if err := chromedp.Run(ctx, actions...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(t *testing.T, size int) {
+		t.Helper()
+		do(t, chromedp.Evaluate(fmt.Sprintf(`{const d=new DataTransfer();d.items.add(new File([new Uint8Array(%d)],"a.txt"));document.querySelector("input[type=file]").files=d.files;
+			document.querySelector("input[name=note]").value="typed"};0`, size), nil), chromedp.Click("button[name=save]"))
+	}
+
+	for _, size := range []int{5, 3 << 20} {
+		for _, how := range []string{"error", "topic", "redirect"} {
+			t.Run(fmt.Sprintf("%s/%d bytes", how, size), func(t *testing.T) {
+				c.refuses.Store("")
+				c.runs.Store(0)
+				do(t, chromedp.Navigate(base), chromedp.WaitVisible("button"))
+				waitFor(t, ctx, "the client", `!!window.liveTemplateClient&&liveTemplateClient.isReady()&&!document.querySelector("[data-lvt-loading=true]")`)
+				do(t, chromedp.Evaluate(`window.ends=[];for(const e of ["lvt:success","lvt:error"])document.addEventListener(e,()=>ends.push(e),true);0`, nil))
+				c.refuses.Store(how)
+				save(t, size)
+				if how == "redirect" {
+					waitFor(t, ctx, "the login page", `location.pathname==="/login"&&document.querySelector("#flash")?.textContent==="Please sign in"`)
+				} else {
+					waitFor(t, ctx, "the end of the form", `ends.length>0&&`+formOpen)
+					var got string
+					do(t, chromedp.Evaluate(`ends.join()+" "+document.querySelector("input[name=note]").value+" "+document.querySelector("#file").textContent`, &got))
+					if got != "lvt:error typed " {
+						t.Errorf("the page after the refusal: %q", got)
+					}
+				}
+				if n := c.runs.Load(); n != 0 {
+					t.Errorf("the method ran %d times", n)
+				}
+				if how == "redirect" {
+					return
+				}
+				c.refuses.Store("")
+				save(t, size)
+				waitFor(t, ctx, "the form with the right", `document.querySelector("#file").textContent==="a.txt"`)
+			})
+		}
+	}
 }

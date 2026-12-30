@@ -371,6 +371,7 @@ These tests are new, except those marked "today".
 - With a store of an app, a direct `store.Delete` does not find a session whose name has more than 200 bytes or begins with `lvt-`, because core gives it a different name. `ctx.EndSession()` finds it.
 - If a sign-out without `Delete` keeps a stored field, such as a theme, the fields that only a different tab changed stay (decision 29).
 - If an app only clears its own fields at a sign-out and does not call `ctx.EndSession()`, the fields of the other pages stay. Nothing warns the app, so the release notes start with this.
+- A sign-out that only deletes the cookie of the app stays unsafe by default. The next person at the same browser can then see data of the last one. The lead decided it and told the owner (2026-12-30). A trial closed 200 of the 375 cells of `internal/twopeople` that failed. But it lost the session at each change of a different cookie, so it is not built. The docs say to call `ctx.EndSession()`.
 - If a page with the mark `~end` signs a user in without a new page load, and the login ends while its WebSocket is broken, the next `Mount` ends nothing. The next page load does. The docs say it.
 - If a page loads something without a known file ending from a handler whose `Mount` ends the session, such as `/avatar/7`, it can load again without end. The app must not end the session for such an address.
 - After `ctx.EndSession()`, a page without a WebSocket shows its old text until its next click or load. The docs say it.
