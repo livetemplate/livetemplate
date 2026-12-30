@@ -4,6 +4,7 @@ After M5i, `Mount` reads the database, and an action writes to it. Core runs `Mo
 
 These words have one meaning in this plan:
 
+- **M5k** is a later step of M5: a page never changes its session. Its plan comes with its own page.
 - A **socket** is the WebSocket of a page. A **break** ends a socket, and the same page opens a new one.
 - A page that **starts again** gets what `Mount` gives on an empty state. This is what v0.39.12 does after each break, for a page without a tag.
 - A **store** is the code between an app and its database, for example lvtpb. The **session store** is the interface `SessionStore` of core.
@@ -25,7 +26,7 @@ The phases run in this sequence:
 |---|---|---|---|---|
 | B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built. `Reads` must still say if core follows the data |
 | C | "Show more" of lvtpb in the address | lvt | nothing | ☐ |
-| F | The tags and the session store go away | core, lvt, docs | C, the sealed text of [M5f](m5f.md), the core part of M5b Phase E, the first upgrade check | ☐ |
+| F | The tags and the session store go away | core, lvt, docs | C, the sealed text of [M5f](m5f.md), the core part of M5b Phase E, the first upgrade check, the step M5k | ☐ |
 | A | Moves to [the release after M5](#for-the-release-after-m5) | | | |
 | Go types for PocketBase | Move to [a release of lvt after M5](#pocketbase-with-go-types-after-m5). No phase here waits for them | | | |
 | G | All suites, the speed, the docs | all | B, C, F | ☐ |
@@ -274,6 +275,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - With lvtpb, a person who leaves a team can still see its rows on a page that is already open, until this page loads again. The owner accepted it for M5 on 2026-12-30. [The release of lvt after M5](#pocketbase-with-go-types-after-m5) repairs it.
 - An app with PocketBase cannot have its data on several servers.
 - If an `Authenticator` cannot answer, for example because the database is away, a new page gets the status 401. The step M5k gives it 503, also in M5.
+- The sign-out of lvtpb does not close the other open tabs yet. The step M5k does it, also in M5.
 - A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
 - A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. The mark `~back` closes this gap ([M5d](m5d.md), decision 20).
 - An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.

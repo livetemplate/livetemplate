@@ -44,7 +44,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 | Data of the page goes away after a break | Moves it to the address, to the database or to a library | **The same trap.** Today, only fields with an `lvt` tag stay. After M5i, only what is in the address or in the database stays | Open in M5. In the [release after M5](roadmap.md#the-release-after-m5), the page goes on if `Mount` gives the same data as before (owner, 2026-12-30) |
 | `subscribe` runs two times | Asks `connected?` first | No check is necessary. A refused topic at the first page load gives "Forbidden" with the status 403 | Done: `TestRefusedTopic`, and `TestRefusedTopicAfterABreak` in Chrome |
 | The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
-| After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
+| After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them. **The sign-out of the PocketBase module does not call it yet** | M5b, and M5k for this module |
 | A person sends an action without a button for it | Checks the rights in each method | `WithActionGuard` checks all actions in one place. **No warning reminds a developer who forgets it**, but the page of `WithInspect` lists each action and says if there is a guard | Built in M5h, Phase D |
 | Rows appear two times or in the wrong place | Follows a contract of `id` and `phx-update` | No contract. A list without keys works | M4b |
 | A menu or a dialog asks the server | Uses `Phoenix.LiveView.JS` | HTML and `lvt-el` do this in the browser | Done |
