@@ -133,13 +133,13 @@ func TestFormOnANewSocket(t *testing.T) {
 			w.ws.brought(t, "the file", w.p.saveFile("save", 1))
 			gone(t, w)
 			return asText(w.p.connect(t, "/").first)
-		}, saved + " mount-3"},
+		}, saved + " mount-4"}, // the page, two WebSockets, and one that only asks for the right
 		"it breaks two times": {func(t *testing.T, w *world) string {
 			w.ws.brought(t, "the file", w.p.saveFile("save", 1))
 			gone(t, w)
 			w.p.connect(t, "/")
 			return asText(w.p.connect(t, "/").first)
-		}, saved + " mount-4"},
+		}, saved + " mount-5"},
 		"an error": {func(t *testing.T, w *world) string {
 			done := running(t, w, "refused")
 			gone(t, w)

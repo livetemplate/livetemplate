@@ -1060,7 +1060,7 @@ func eachCause() []cause {
 		}},
 		// The action runs on the page of the WebSocket.
 		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
-			ran:    []string{"guard act", "Act", "form schema"},
+			ran:    []string{mountOfPost, "guard act", "Act", "form schema"},
 			page:   "count=1 stored=1 synced=1 text=acted async event loading=false",
 			answer: placedReply,
 			this:   []string{`reply to "act" (n=7): count=1 stored=1 synced=1 text=acted loading=true name= photo=`, resultOnSocket, "push (n=7): text=acted async loading=false", "push (n=7): text=acted async event"},
@@ -1068,21 +1068,21 @@ func eachCause() []cause {
 			saved:  []string{"stored=1 synced=1"},
 		}},
 		{rule: "m7 r6", name: "Redirect", over: onItsSocket, before: showErrors, do: besideSocket(action("leave")), want: effects{
-			ran:    []string{"guard leave"},
+			ran:    []string{mountOfPost, "guard leave"},
 			page:   "count=1 stored=1 synced=1 text=left loading=false",
 			answer: toNextPage,
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},
 		{rule: "m7 r3", name: "refused action", over: onItsSocket, before: showErrors, do: refused(errors.New("not you"), besideSocket(action("act"))), want: effects{
-			ran:    []string{"guard act"},
+			ran:    []string{mountOfPost, "guard act"},
 			page:   generalError("not you"),
 			errors: "_general: not you",
 			answer: placedReply,
 			this:   []string{replyWithError("act", "not you"), resultOnSocket},
 		}},
 		{rule: "m7 r5", name: "panic", over: onItsSocket, before: showErrors, do: besideSocket(action("boom")), want: effects{
-			ran:    []string{"guard boom", "Boom"},
+			ran:    []string{mountOfPost, "guard boom", "Boom"},
 			page:   generalError(panicText),
 			errors: "_general: " + panicText,
 			answer: placedReply,
@@ -1090,7 +1090,7 @@ func eachCause() []cause {
 			log:    []string{logPanic + "boom"},
 		}},
 		{rule: "m7 r5", name: "http.ErrAbortHandler", over: onItsSocket, before: showErrors, do: besideSocket(action("abort")), want: effects{
-			ran:    []string{"guard abort", "Abort"},
+			ran:    []string{mountOfPost, "guard abort", "Abort"},
 			page:   firstValues,
 			answer: noAnswer,
 		}},
@@ -1198,6 +1198,7 @@ func eachCause() []cause {
 		{name: "dialog button without a method", over: onItsSocket, before: showErrors, do: func(b *causeBrowser) {
 			b.postJSON(action("nosuch"), pageHeader, b.token, numberHeader, "7", "X-Lvt-Dialog", "1")
 		}, want: effects{
+			ran:    []string{mountOfPost},
 			page:   firstValues + shownErrors,
 			errors: errorList,
 			answer: placedReply,
@@ -1321,6 +1322,29 @@ func eachCause() []cause {
 			answer: "500" + plainText,
 			this:   []string{mountFailed},
 			log:    []string{logPanic + "Mount"},
+		}},
+		{rule: "", name: "error in Mount before the action", over: onItsSocket, before: showErrors, do: mounts("error", besideSocket(action("act"))), want: effects{
+			ran:    []string{mountOfPost},
+			page:   firstValues + shownErrors,
+			errors: errorList,
+			answer: "500" + noStore + plainText,
+			this:   []string{mountFailed},
+			log:    []string{"ERROR Mount failed error=photo: Mount failed"},
+		}},
+		{rule: "", name: "panic in Mount before the action", over: onItsSocket, before: showErrors, do: mounts("panic", besideSocket(action("act"))), want: effects{
+			ran:    []string{mountOfPost},
+			page:   firstValues + shownErrors,
+			errors: errorList,
+			answer: "500" + noStore + plainText,
+			this:   []string{mountFailed},
+			log:    []string{logPanic + "Mount"},
+		}},
+		{rule: "", name: "panic of the store before the action", over: onItsSocket, before: showErrors, do: brokenStore("Get", besideSocket(action("act"))), want: effects{
+			page:   firstValues + shownErrors,
+			errors: errorList,
+			answer: "500" + noStore + plainText,
+			this:   []string{panicText},
+			log:    []string{logPanic + "SessionStore.Get"},
 		}},
 
 		// The guard says no.
