@@ -181,7 +181,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Two clicks during a slow action still run if the tab then closes.** Before, core ended the connection at the first answer that it could not send, so the second click could do nothing. The network can still lose the clicks after these two.
 - **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
-- **A browser that does not answer holds `Shutdown` for 5 seconds at most**, or for 10 seconds with 100 pages or more. A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
+- **A browser that does not answer holds `Shutdown` for 5 seconds at most**, or for 10 seconds if `Shutdown` closes the pages in groups. A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
 - **Each call of `Shutdown` has its own time limit.** Before, a second call waited as long as the first one. Then it gave no error, also if a connection was still open.
 - **A refused file does not lose the rest of a form post.** Core stopped at the first refused file, for example one that is too large. The action then did not get the fields after the file, so it could save an empty text. If the name of the action came after the file, `Submit` ran in its place. Now the action gets all fields. The error has the name of the upload, also for a file with a wrong type. This concerns apps with a Proxied upload or an upload with `Dir`.
 - **A person who has to sign in again sees the login page, also after a form with a large file.** Core answered before it read the file, and `net/http` closed the connection. Chrome then showed an error of the network in place of the redirect, and the form did nothing. Now core reads the rest of the request and throws it away, before each such answer.
@@ -238,9 +238,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the new server in the same second. With 100 pages or more, it now closes them over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages and a new server that already ran, the most `Mount` calls in one second went from 1,000 to 217.
-  - `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
-  - If the new server starts only after the old one ended, a page can wait longer for its live updates. Its clicks go over HTTP in the meantime.
+- **With several servers, a restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the other servers in the same second. An app with `WithPubSubBroadcaster` has other servers. There, `Shutdown` now closes 100 pages or more over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages, the most `Mount` calls in one second went from 1,000 to 215.
+  - In such an app, `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
+  - An app without a broadcaster closes all pages at once, as before.
   - **Call `Shutdown` of the handler before `Shutdown` of your `http.Server`.** The server does not wait for WebSockets. Without this line, a restart cuts all pages and all actions that run, as before.
 
     ```go

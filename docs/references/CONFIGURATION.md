@@ -220,9 +220,13 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
-With 100 open pages or more, `Shutdown` closes them in groups, because each page connects again and runs `Mount`. The groups go over 5 seconds, or over half of the time limit if that is shorter. A page works until its turn. New WebSockets are refused from the start.
+`Shutdown` refuses new WebSockets from the start, and closes all open pages at once.
 
-A browser has 5 seconds to answer the close message, or half of the time limit if that is shorter. Then `Shutdown` closes its connection. So `Shutdown` needs 10 seconds at most, and longer only for an action that still runs.
+With [`WithPubSubBroadcaster`](pubsub.md), the app has other servers, and each closed page connects to one of them and runs `Mount`. So `Shutdown` closes 100 pages or more in groups, over 5 seconds, or over half of the time limit if that is shorter. A page works until its turn.
+
+An app without a broadcaster has no groups, also if its new process starts before the old one ends (blue-green).
+
+A browser has 5 seconds to answer the close message, or half of the time limit if that is shorter. Then `Shutdown` closes its connection. So `Shutdown` needs 5 seconds at most, or 10 seconds with groups. It needs longer only for an action that still runs.
 
 Call `Shutdown` of the handler before `Shutdown` of the `http.Server`, because the server does not wait for WebSockets. With several handlers, call it for all of them at the same time:
 
