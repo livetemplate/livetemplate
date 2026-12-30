@@ -109,8 +109,7 @@ func replay(t *testing.T, c savedUpdates, bundle []byte) (url string, next chan<
 const choices = `(root=>JSON.stringify([[...root.querySelectorAll("input")].map(i=>i.checked),[...root.querySelectorAll("select")].map(s=>s.querySelector("option[selected]")?[...s.selectedOptions].map(o=>o.index):s.selectedIndex>=0)]))`
 
 // TestWireFixturesInChrome applies each saved update of core in real Chrome,
-// and compares the page with html/template's page. The client comes from
-// LVT_CLIENT_BUNDLE, or else it is the pinned one.
+// and compares the page with html/template's page.
 func TestWireFixturesInChrome(t *testing.T) {
 	bundle := clientBundle(t)
 	files, err := filepath.Glob(filepath.Join(wireDir, "*.json"))

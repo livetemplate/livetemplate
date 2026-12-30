@@ -205,9 +205,6 @@ func (b *endBrowser) signOut(ctx context.Context) {
 // TestEndSession_Browser signs out in one tab, and looks at each other tab of the browser.
 func TestEndSession_Browser(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
 	b.signIn()
 
@@ -251,9 +248,6 @@ func TestEndSession_Browser(t *testing.T) {
 // asks for the page, and without one the answer already has what a new load shows.
 func TestEndSession_FileFormInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	for login, loads := range map[string]int{"stays": 0, "goes": 1} {
 		t.Run("the login "+login, func(t *testing.T) {
 			b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
@@ -296,9 +290,6 @@ func TestEndSession_FileFormInChrome(t *testing.T) {
 // tab of the user loads again. The sign-out pages stay, and nothing loads without end.
 func TestEndSession_MountInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	for _, path := range []string{"/out", "/out-first"} {
 		t.Run(path, func(t *testing.T) {
 			b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })

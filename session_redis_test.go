@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/testutil"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -705,6 +706,9 @@ func TestRedisStore_Random(t *testing.T) {
 	t.Parallel()
 	mini, _ := newRedisStore(t)
 	stores := map[string]*RedisSessionStore{"miniredis": mini}
+	if !testutil.IsDockerAvailable() && partner.Required() {
+		t.Error("without Docker, this test does not use a real Redis")
+	}
 	if testutil.IsDockerAvailable() && !testing.Short() {
 		stores["Redis"] = NewRedisSessionStore(testutil.GetTestRedisClient(t))
 	}

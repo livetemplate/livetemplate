@@ -316,9 +316,6 @@ const refusedFormPage = `<!DOCTYPE html><html><head><title>F</title></head><body
 // with a file from the page that is still open. The server answers before it reads a large file.
 func TestRefusedFileFormInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	c := &refusedFormCtrl{}
 	c.refuses.Store("")
 	tmpl, err := lt.New("page", lt.WithParseText(refusedFormPage), lt.WithPermissiveOriginCheck(), lt.WithUpload("doc", lt.UploadConfig{MaxFileSize: 5 << 20}),

@@ -53,9 +53,6 @@ func (c *goneCtrl) Mount(s goneState, ctx *lt.Context) (goneState, error) {
 // that fails only for the socket, or work that fails on the first load, loads the page one time.
 func TestGoneInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	log := &syncBuffer{}
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))

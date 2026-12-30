@@ -17,6 +17,7 @@ import (
 	lt "github.com/livetemplate/livetemplate"
 	"github.com/livetemplate/livetemplate/inspect"
 	"github.com/livetemplate/livetemplate/inspect/exampleapp"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 )
 
 // change is one text of a file of core, and the text that takes its place.
@@ -202,7 +203,7 @@ func plantedClient(t *testing.T, c change) []byte {
 	t.Helper()
 	dir := os.Getenv("LIVETEMPLATE_CLIENT_DIR")
 	if dir == "" {
-		t.Skip("needs the client of this change in LIVETEMPLATE_CLIENT_DIR")
+		partner.Missing(t, "LIVETEMPLATE_CLIENT_DIR, the folder of a client that fits this core")
 	}
 	tmp := t.TempDir()
 	entries, err := os.ReadDir(dir)

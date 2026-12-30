@@ -48,7 +48,7 @@ run "the client applies the messages to a page" "$client" npx jest --verbose wir
 sed -n 's/^ *wire: /  /p' "$log"
 run "the other tests of the client" "$client" npx jest --verbose --testPathIgnorePatterns wire-fixtures wire-types node_modules
 if [ "$chrome" != --no-chrome ]; then
-  run "Chrome, with the local client" "$core/e2e/inspect" go test -count=1 -v -skip TestRunningCopy .
+  run "Chrome, with the local client" "$core/e2e/inspect" go test -count=1 -v -timeout=40m -skip TestRunningCopy .
   echo OK
 else
   echo "OK, but without Chrome"

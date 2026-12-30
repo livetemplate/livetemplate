@@ -85,9 +85,6 @@ func (l *requestLog) count(prefix string) (n int) {
 // comes later, each time from only one run of the work.
 func TestSlowPage(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("the released client does not name its page in the request of a link")
-	}
 	// While down is in the future, the server answers all but page loads with the status fault: 502
 	// as a proxy does, or 500 as an app without its database does.
 	var down, fault atomic.Int64
