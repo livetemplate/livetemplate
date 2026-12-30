@@ -84,8 +84,8 @@ Question 2 gives one rule for M5c and [M5d](m5d.md): a page change that the user
 
 ## The next step
 
-When you tap the button of this review, I start the message types and the code for the new value `added`, which no app uses yet. I repair "Cancel" on the edit page of lvt, which today leads to a page without records.
+The message types, the code for the new value `added` and the link "Cancel" on the edit page of lvt are built. No app uses the first two yet.
 
-The other parts wait for [M4b](m4b.md), which keeps the text of the user. Redirects and `ctx.Push` also wait for [M5b](m5.md#m5b-one-way-through-the-server).
+The other parts come after the core part of [M5b](m5.md#m5b-one-way-through-the-server) for pages without a WebSocket. One rule is new since your answers: if an action opens the path of its own page, no page loads. The server sends the page again with its new query, on both ways.
 
 [Details for the agent](details/m5c.md)

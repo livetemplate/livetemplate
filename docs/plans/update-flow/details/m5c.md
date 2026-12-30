@@ -24,10 +24,10 @@ The owner answered the six questions and approved the short page on 2026-12-26. 
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | The TypeScript types come from the Go types | core, client | nothing | ☐ |
-| B | Two parts that nothing uses yet: the client code for decisions 10, 20 and 21, and "Cancel" as a link | client, lvt | nothing | ☐ |
-| C | Redirect, `ctx.Push`, the scroll and the cursor work | core, client | M5b Phase E, M4b Phase B | ☐ |
-| D | A page with an old client loads again | client | M4b Phase B | ☐ |
+| A | The TypeScript types come from the Go types | core, client | nothing | Built. Open: the missing types, `/simplify` |
+| B | Two parts that nothing uses yet: the client code for decisions 10, 20 and 21, and "Cancel" as a link | client, lvt | nothing | Built. Open: `/simplify`, the test of "Cancel" in Chrome |
+| C | Redirect, `ctx.Push`, the scroll and the cursor work | core, client | The core part of M5b Phase E, Phase C of [M5e](m5e.md) | ☐ |
+| D | A page with an old client loads again | client | Phase C of [M5d](m5d.md) | ☐ |
 | E | The pages that lvt generates | lvt, client | C | ☐ |
 | F | One contract file, the tool, the docs and all suites | all | C to E | ☐ |
 
@@ -37,38 +37,41 @@ M5c turns no line of the tool green. The number stays 49 of 52. Work is on local
 
 What each statement rests on: **(ran)** is a trial of this audit, in Chrome or on a copy of the branch of M5b. This copy is gone, so the second agent did not repeat its Go results. **(ran before)** is the older trial. **(read)** is code that I read. **(open)** needs code that does not exist yet. A "because" without a mark is a reason, and not a result.
 
-### What can start before M5b and M4b are complete
+### What exists already
 
-Only new files, and files that no open phase of M5a, M5b or M4b changes:
+An audit on 2026-12-30 compared this plan with the code of that day, core `e1756c75` and client `ace8242`:
 
-| Part | Files | Limit |
-|---|---|---|
-| The types from Go (Phase A) | core `wire_types_test.go` (new), `testdata/wire.ts` (new), client `state/wire.ts` (new), `tests/wire-types.test.ts` (new) | The client does not use the types yet. After each merge from `m5b`, the command runs again |
-| The client code for decisions 10, 20 and 21 (Phase B) | client `dom/after-update.ts` (new), `tests/after-update.test.ts` (new) | Nothing calls it. The new rows and the rule for the focus are arguments, because M4b builds them |
-| "Cancel" on the edit page of a generated app (Phase B) | `components/form.tmpl` in both kits of lvt | Only in page mode. In the edit window, the same form still needs its action, so `resource_template.tmpl.golden` does not change |
-| The sentence "a flash is lost after a redirect", which is not true today | docs `content/recipes/progressive-enhancement/index.md` | `error-handling.md` has the same sentence, but M5b changes this file |
-
-These parts cannot start:
-
-- Core: `context.go`, `mount.go`, `connection.go`, `internal/send/response.go` and `encode.go`. M5b changes them until its Phase E, and `context.go` and `connection.go` also in its Phase F. So the collector and the field `push` wait too. (open)
-- Client: `state/decode.ts` waits for M5b Phase B. `upload/types.ts` has open work of M5a, and `livetemplate-client.ts` has open work of M5a and M4b. (read)
-- The sequence of events and forms, the rule for the focus, and the unsent text need M4b Phase B. (open)
+| Part | State |
+|---|---|
+| The types from Go (Phase A) | `testdata/wire.ts` and `state/wire.ts` are equal, and the tests pass (ran). Four messages have no type: `send.Result`, the pong with `n` and `has`, and the texts and the answers of an error (read) |
+| The client code for decisions 10, 20 and 21 | `dom/after-update.ts` is there, and nothing calls it (ran with its tests). The value `added` is there, and `bottom`, `top` and `into-view` are missing (read) |
+| "Cancel" in page mode | It is a link, in both kits of lvt (read) |
+| One place for what a method asked for | `outcome` and `takeWork` in `run.go` (read). So a redirect and the events need one call there |
+| A redirect of an action over HTTP | Built in M5b, in a different form than this plan had. Decisions 2, 3 and 5 now follow it |
+| The flash in the first tree over HTTP (decision 6) | Built, but without the seconds of `FlashExpiry` (read) |
+| The next event code of the client | It came before this step. So Phase C changes `events/attach.ts` and `events/line.ts`, and not `dom/event-delegation.ts` |
+| Decisions 1, 4, 7 to 9, 11 to 15, 18, 19 and 22 | Not built (read) |
 
 ## Decisions
 
 **Open a different page**
 
 1. `ctx.Redirect(url, code)` keeps its form and works for each cause in [the table](#contract). It only notes the address. Core writes the answer after the method. The last call wins.
-   - because: today it writes the HTTP answer at once. A flash or a cookie that the method sets later is then lost, and on a WebSocket there is nothing to write to. In the trial, a flash after the call arrives (ran)
+   - because: today it writes the HTTP answer at once (`redirectClient`, read again on 2026-12-30). A flash or a cookie that the method sets later is then lost, and on a WebSocket there is nothing to write to. In the trial, a flash after the call arrives (ran)
    - alternative: a new method for the WebSocket | because: the app then has to know the transport
    - alternative: no `code` | because: a public page that moved needs 301 or 308, so that search engines learn the new address. The code counts for a page load and for a form without JavaScript
-2. With JavaScript, the reply is the message `{"redirect":"/products","answers":7}` on both transports. Over HTTP it has status 200, and not 303 as in M5b.
+2. With JavaScript, the reply has the address in the field `location`, on both transports. Over HTTP it is the answer that M5b built: status 200, `{"location":"/products","done":true}` and the header `X-Lvt-Location`. On a WebSocket it is `{"location":"/products","done":true,"answers":7}`. `done` is there if the method worked.
    - because: `fetch` follows a 303 itself. The page then loads two times, and the first load takes the flash (ran before)
+   - because: a second name for the same thing, such as `redirect`, needs a second reader in the client
+   - The statuses 301, 302 and 303 have this form. Over HTTP, 307 and 308 stay real redirects, because the browser must send the form there again ([M5b](m5b.md), decision 13). On a WebSocket there is no form to send, so each code opens the address
    - A page load and a form without JavaScript keep the real redirect
    - The client keeps its code for a 303 that arrives. A sign-in proxy in front of the app still sends one
 3. The client opens the address in the usual way of the browser, and not as an update of the page. It resolves a relative address against the address of the app.
    - because: an action can change who the user is. The open WebSocket still has the old user
-   - If the path and the query are the same, the browser only scrolls, and the old data stays (ran, Chrome). So the client first writes a different query into the address of the page (`replaceState`), and then calls `location.replace` with the new address. The server gets one GET, and the page opens at the note (ran, Chrome)
+   - If an action with a WebSocket opens the path of its own page, no page loads. Core renews the page in the same turn, as M5b does for a form with a file: it runs `Mount` as for a new page load, and sends the full page. The update has the new query and the part after `#` in the field `address`, and over HTTP in the header `X-Lvt-Address`. The client writes it into the address line and scrolls to the part after `#`
+     - because: M5b built this for one of the two transports. With a second rule for the WebSocket, one method has two results
+     - The browser loads the page in the four cases of M5b: a cookie, a different user, an error of `Mount`, and an app with `OnConnect`
+   - For a page load to the same path and query, the browser only scrolls, and the old data stays (ran, Chrome). So the client first writes a different query into the address of the page (`replaceState`), and then calls `location.replace` with the new address. The server gets one GET, and the page opens at the note (ran, Chrome)
      - alternative: `location.reload()` | because: Chrome then keeps the old scroll position, and the note is not in view. On a page that came from a form POST, it sends the POST again (both ran, Chrome)
    - `Redirect("/notes#note-7")` opens the list at the note, so no event has to survive a page load
    - Core writes `Redirect("")` as `./` with the last part of the path, as today. So a message always has an address
@@ -79,6 +82,7 @@ These parts cannot start:
    - If the client is inside a page that it does not own, it does not follow a redirect in place of a first tree. It fires `lvt:error` with the code `redirect`
      - because: a person who only opens the page around the app would lose this page
      - alternative: compare the address with the page itself | because: two pages that send the user to each other then load for ever
+   - `BeforeMount` has the same rule as `Mount`, and so has a run that a signal of [M5i](m5i.md) starts
    - because: today such a `Mount` returns an error, and the connection closes without a reason (ran before). The client then tries again and again (read)
 5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. The second piece of an HTTP answer (decision 18 of [M5d](m5d.md)) does the same, because its headers are already gone.
     - The client writes the cookie when it opens the address, and not when the message arrives. Otherwise a redirect that waits (decision 22) loses its flash after 10 seconds
@@ -88,7 +92,7 @@ These parts cannot start:
    - alternative: the server keeps the flash for the next page load | because: with two servers, the next request can reach the other one
    - A browser drops a cookie above 4 KB. Core then writes a warning in the log
 6. Without a WebSocket, the JSON request for the first tree takes the flash that the page load kept. Today it deletes this flash, and the text goes away after approximately one second.
-   - The change is 5 lines, and the flash then stays in the first tree (ran). M5b decision 16 already says that this request is no page load
+   - Built (`mount.go :: takePendingMessages`, read). Open: this way sets the flash without its `FlashExpiry`. The second value of decision 5 repairs it
 7. After a redirect, the form stays locked until the page goes. It opens after 5 seconds if the page is still there, and when Back shows the page again. In this time, the client also does not send the same action with the same data a second time.
    - because: today the form opens at once, and a button outside a form has no lock. So a second click during the page load can send the order two times (read)
    - because: if the address is a download, the page stays, and no event tells the client so. After Back, a locked form is still locked (both ran, Chrome)
@@ -123,6 +127,7 @@ These parts cannot start:
 **An old client**
 
 14. If a page had the correct format number before, and then gets a different one, it loads again. If the first number of a page is different, it only warns, as today. The owner decided it on 2026-12-26.
+    - It uses the one function that loads the page again after the code 4001 ([M5d](m5d.md), decision 21), and not a second one
     - It waits for unsent text (decision 22). A page load in Chrome removes typed text (ran)
     - because: the new page starts from its own first number, so it cannot load again and again. Nothing has to remember the attempt. During a change with two servers of different versions, a page also does not load for nothing
     - The page opens its own address as in decision 3, because `location.reload()` can send a form POST again (ran, Chrome)
@@ -159,7 +164,7 @@ These parts cannot start:
     - The types fit all 93 recorded messages, and `tsc` refuses a wrong field (ran). In Phase C, 84 lines of the client go, and with them a type that no server sends
     - alternative: types by hand, with the recorded messages as the test | because: no recorded message has an upload, an error or a pong, so a new field there stays unseen
     - alternative: a tool from outside | because: it cannot make the types of a tree, and each developer has to install it
-17. M5c does not change the form of the older messages. It adds `redirect`, `flash` and `push`.
+17. M5c does not change the form of the older messages. It adds `location`, `address`, `flash` and `push`.
     - alternative: a name for the kind of each message, and `meta` in two parts | because: approximately 200 lines and new recordings, and no user sees a difference. M5f changes the upload messages in any case
 
 **lvt**
@@ -175,13 +180,13 @@ These parts cannot start:
 **Scroll and cursor, in the client**
 
 20. `lvt-fx:scroll:on:add:success="added"` on a list scrolls to the first row that the update of the action `add` added in this list. `added` is a new value beside `bottom`, `top` and `into-view`.
-    - Only the tab that sent the action gets the state `success`, so a row of a different user moves nothing. The released client 0.39.8 has this form of attribute, for example with `bottom` (ran, jest). M3b removed it, so M5c brings it back for `scroll`, and the changelog must not list it as removed
+    - Only the tab that sent the action gets the state `success`, so a row of a different user moves nothing. The released client 0.39.8 has this form of attribute, for example with `bottom` (ran, jest). M3b removed it, so M5c brings it back for `scroll` with all four values: `added`, `bottom`, `top` and `into-view`. Today `scrollToAdded` knows only `added` (read), and an app with `bottom` loses it without a sign. The changelog lists the form as removed for each `lvt-fx`, so its line must except `scroll`
     - If the row is visible in full, nothing moves. If the update added no row, nothing moves
     - A row that moved, or a list that came again in full, is not a new row. The client compares the rows before and after. This needs the own `Patch` of M4b. (open)
-    - The states `pending`, `success`, `error` and `done` exist only after a form is sent (read). So `:on:copy:success` does nothing for a button outside a form. In M5c, these states also reach an attribute that names the action after a click outside a form. They do not come from an automatic save, or from a field that saves by itself. An attribute without a name, such as `lvt-el:reset:on:success`, stays with forms, because it would react to each click of the page
-    - `lvt-el:reset` hears only the answer to the submit of its own form, and it keeps what the user changed after the submit. In a trial, a button with the same action name emptied a form while the user typed in it (ran). The client before M5c already loses the text that is typed after a submit (ran), so M4b repairs this part
-    - A lost action also gives `done`. Otherwise a button stays busy after a break (ran)
-    - The state does not depend on the form being in the page, because the answer can remove it (ran)
+    - The states `pending`, `success`, `error` and `done` exist only after a form is sent (read). So `:on:copy:success` does nothing for a button outside a form (ran again, 2026-12-30). In M5c, these states also reach an attribute that names the action after a click outside a form. They do not come from an automatic save, or from a field that saves by itself. An attribute without a name, such as `lvt-el:reset:on:success`, stays with forms, because it would react to each click of the page
+    - `lvt-el:reset` hears only the answer to the submit of its own form, and it keeps what the user changed after the submit. In a trial, a button with the same action name emptied a form while the user typed in it (ran). The client before M5c already loses the text that is typed after a submit (ran), and M4b repaired this part. The rest is open: the answer to one form empties a second form with the same action name and `lvt-el:reset`, also a text from before the submit (ran, 2026-12-30)
+    - A lost action also gives `done`. Otherwise a button stays busy after a break (ran again, 2026-12-30)
+    - The state does not depend on the form being in the page, because the answer can remove it (ran again, 2026-12-30)
     - alternative: `lvt-fx:scroll="into-view"` on the row, as today | because: the state must then say which row is new, and a new page load scrolls again
 21. After a sent form gets errors, the client moves the cursor to the first field of this form, in the sequence of the page, whose name has an error. The owner approved this for each app on 2026-12-26.
     - because: a browser does this for a `required` field, and people who use a screen reader find the error at once
@@ -203,29 +208,25 @@ These parts cannot start:
 | 5 | Finn clicks "Copy link", and the server makes the link | A: the server cannot copy. B: it can, and the page shows an error if the browser refuses. C: an attribute that copies a text of the page at the click | Answered: A in M5c. A browser can refuse a copy after a reply. M5e decides about C, together with the other attributes |
 | 6 | Eva saves a form, and the server says that her email is wrong | A: the cursor goes to the email in each app. B: only with an attribute on the form. C: as today | Answered: A |
 
-Phases A and B wait for no answer to a question, only for the yes to the short page.
-
 ## Files to modify
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `context.go`, `action.go`, `run.go` (new? in M5b), `mount.go`, `connection.go`, `async.go`, `stream.go`, `auth.go` (only the comment) | 1 to 13 |
-| core | `internal/wire/wire.go` (new?), `wire_types_test.go` (new?), `testdata/wire.ts` (new?), `internal/send/response.go`, `encode.go`, `message.go`, `internal/upload/protocol.go`, `topic_runtime.go` | 2, 11, 15 to 17 |
+| core | `context.go`, `action.go`, `run.go`, `http_page.go` (new? from M5b Phase E), `connection.go`, `async.go`, `stream.go`, `auth.go` (only the comment) | 1 to 13 |
+| core | `internal/wire/wire.go` (new?), `wire_types_test.go`, `testdata/wire.ts`, `internal/send/response.go`, `encode.go`, `message.go`, `internal/upload/protocol.go`, `topic_runtime.go` | 2, 11, 15 to 17 |
 | core | `redirect_test.go` (new?), `push_test.go` (new?), `each_cause_test.go`, `update_reply_test.go`, `json_answer_test.go`, `handle_test.go`, `internal/send/response_test.go` | 1 to 13 |
 | core | `inspect/stages.json`, `inspect/exampleapp/data/`, `e2e/inspect/`, `.github/workflows/cross-repo-test.yml`, `scripts/check-pair.sh` | 2, 16 |
 | core | `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `CLAUDE.md`, `CHANGELOG.md` | all |
-| client | `dom/after-update.ts` (new?), `state/wire.ts` (new?), their tests in `tests/` (new?), `state/decode.ts`, `state/repair.ts`, `state/form-lifecycle-manager.ts`, `livetemplate-client.ts`, `transport/websocket.ts`, `types.ts`, `upload/types.ts`, `dom/directives.ts`, `dom/event-delegation.ts`, `dom/builtin-handlers.ts`, `CHANGELOG.md` | 2 to 21 |
+| client | `dom/after-update.ts`, `state/wire.ts`, their tests in `tests/`, `state/decode.ts`, `state/repair.ts`, `state/form-lifecycle-manager.ts`, `livetemplate-client.ts`, `types.ts`, `upload/types.ts`, `dom/directives.ts`, `events/attach.ts`, `events/line.ts`, `dom/builtin-handlers.ts`, `CHANGELOG.md` | 2 to 21 |
 | lvt | `components/toast/`, `internal/kits/system/multi/components/layout.tmpl`, `internal/kits/system/{multi,single}/components/form.tmpl`, `internal/kits/system/{multi,single}/templates/resource/`, `testdata/golden/`, `e2e/` | 18, 19 |
 | docs | `api.md`, `authentication.md`, `limitations.md`, `navigate.md`, `server-actions.md`, `error-handling.md` in `content/reference/`, `content/recipes/progressive-enhancement/index.md`, `content/recipes/todos/index.md`, `examples/todos/`, `examples/patterns/`, one new recipe page with its entry in `content/tinkerdown.yaml` (new?) | all |
 
 ## Assumptions to verify before building
 
-- M5b Phase B has one place that takes what the method asked for. Then a redirect and the events need one call there, and not one for each cause.
 - The generated code can show a flash inside `lvt:toast:container:v1`, which gets only its own data today.
 - No middleware in lvt reads a status 303 of an action with JavaScript. `lvtpb` uses `Redirect` in 9 places (read).
 - Safari and Firefox behave as Chrome does for a download, for Back, for the cookie, and for the new address of decision 3. Only Chrome was tested.
 - `lvt-el:` hears an event of `ctx.Push` also on an element that the same update added.
-- The own `Patch` of M4b can say which rows of a list are new.
 - The error of a nested field has only the name of the inner field, for example `city` and not `address.city` (ran). So the cursor does not find the field. Phase C decides if core gives the full name.
 - If an app moves the cursor with its own script after an error, the script runs after the client, and its choice stays.
 
@@ -239,7 +240,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `go test -run TestWireTypes .` makes the same text as `testdata/wire.ts`. It fails after a field gets a new name in Go. `TestWireTypesOfFields`: the generator skips a field that is not in the JSON, and stops for one that it cannot describe.
 - [ ] `npx jest wire-types` in the client compares `state/wire.ts` with the file of core. `scripts/check-pair.sh <client> --no-chrome` runs it, and fails with a planted field and with a missing file.
 - [ ] `npx tsc --noEmit` passes with the recorded messages, and with a pong, an error and each step of an upload that the test writes by hand.
-- [ ] `git diff --stat <branch of M5b>...HEAD` shows only new files in core and client. The branch of M5b is merged into this one, because its types have new fields.
+- [ ] The generator covers `send.Result`, the pong with `n` and `has`, and an error with `message` and `answers`. The test fails if one of them goes out of its list. Then `state/decode.ts` needs no type of its own for them.
 
 ### Phase B: two parts that nothing uses yet
 
@@ -251,7 +252,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 ### Phase C: redirect, `ctx.Push`, scroll and cursor
 
 - [ ] `/simplify` on the diff.
-- [ ] `tests/decode.test.ts` has a redirect with and without a flash. A redirect without an address is an error.
+- [ ] `tests/decode.test.ts` has a redirect with and without a flash. A redirect with an empty address is an error.
+- [ ] `TestRedirectToOwnPath` (new): with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the address line changes, and a later update is correct. An app with `OnConnect` loads the page.
 - [ ] `npx tsc --noEmit` passes with the types of `state/wire.ts` in the client, and with new recorded messages for a redirect and an event. `git grep UploadCompleteResponse` finds nothing in the client.
 - [ ] `TestEncodeRandom` passes with the new field, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
 - [ ] `TestEachCause` has the columns Redirect and Events of the [contract](#contract). Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.
@@ -305,7 +307,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 - Core and the client of M5 come out together, because an older client takes a redirect for a failure.
 - `ctx.Redirect` still refuses an address with a scheme or a host. The client also refuses it, if the message does not say that the app wants it.
-- Only one phase at a time works on a file. M5b Phase F also changes `context.go` and `connection.go`, and M4b Phases D to G also change `livetemplate-client.ts`. So Phase C runs before or after them, and not beside them.
+- Only one phase at a time works on a file. M5b Phase F also changes `context.go` and `connection.go`, and M4b Phases D to G also change `livetemplate-client.ts`. So Phase C runs before or after them, and not beside them. Phase C of [M5e](m5e.md) comes before Phase C here, because it is built.
 - No option is new. The 5 seconds, the 10 seconds, and the five redirects in 30 seconds are constants.
 - An update without an event and without a redirect has the same bytes as before.
 - Nothing is pushed or released.
@@ -344,7 +346,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 New in the messages, beside the fields of today:
 
-- `{"redirect":"/products","answers":7}`. On a WebSocket also `"flash":"success=Deleted&success=5"`, in the form of the cookie. The second value is there only with `FlashExpiry`. A message from `Mount` or `OnConnect` also has `"replace":true`, and one for a different site has `"external":true`.
+- `{"location":"/products","done":true,"answers":7}`. On a WebSocket also `"flash":"success=Deleted&success=5"`, in the form of the cookie. The second value is there only with `FlashExpiry`. A message from `Mount` or `OnConnect` also has `"replace":true`, and one for a different site has `"external":true`.
+- In an update, `"address":"/notes?sort=name#note-7"` after a redirect to the own path.
 - In an update, after `reset` and before `number`: `"push":[{"to":"sales","event":"points","data":{"n":2}}]`.
 - `redirect_loop` and `redirect` are only codes of `lvt:error` in the browser. No message has them.
 
@@ -370,5 +373,5 @@ With JavaScript, Back skips the page after each redirect from `Mount` or `OnConn
 ## Risks to act on
 
 - **High: `Mount` redirects in a loop, and the page loads for ever.** Act: the count of decision 4 stops it after five, and Phase C tests it with one and with two pages. The docs show one check that is the same for a page load and a connection.
-- **Medium: M5b Phase B takes a different form than its plan.** Act: no code of core for the redirect starts before M5b Phase E. Phase C starts with an audit of `run.go`.
+- **Medium: M5b Phase E moves the code of the requests to `http_page.go`.** Act: no code of core for the redirect starts before its core part is merged. Phase C starts with an audit of `run.go` and of this file.
 - **Medium: the page loads again after each new version, and many pages do it at once.** Act: only a new format number starts it, and not each release. The client already spreads its new connections.

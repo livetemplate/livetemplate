@@ -51,6 +51,9 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - Without a WebSocket, actions run one after the other, so a slow action without `Async` holds the next click.
 - Core sends messages over 16 KB in pieces, so the client sees that a slow connection works. A browser test that reads messages must join them.
 - If the server refuses the page after a break, for example after a sign-out, the page loads again. If text is not sent, the page waits and shows a third note: "This page is not available any more. Copy your text, and then open the new page." You decided this wait in question 2 of [M5c](m5c.md).
+- If the record of a page goes away during a break, the page loads again and shows 404. Today it stays open with the old record.
+- The browser runs `Mount` when the user presses a link, also at the start of a scroll on a phone. A link that changes data by GET must have `rel="nofollow"`. The client leaves out addresses with `logout` or `signout` itself (question 7).
+- With a strict Content Security Policy without a nonce, the browser does not fetch links early. The console shows one error for each page.
 - The last column of questions 2 to 5 shows more changes.
 
 ## The questions
@@ -62,6 +65,9 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 | 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. You decided the speed too: the browser fetches the page [when the mouse button goes down](#the-speed-of-links). |
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Yes. Core sends "Loading" at once, and the report later in the same HTTP answer. Without this, the filter waits 20 seconds. | `Mount` runs one more time, and the result finds only stored fields. After M5i, it finds only what `Mount` loads. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
+
+| 6 | The server is away for 30 seconds, and the user only reads. Does the page say that its data can be old? The same question comes up if the database does not answer. | Open. I recommend yes: after 10 seconds, "No connection. This page can show old data." For the database: "New data did not arrive. This page can show old data." You decided the note for the database in [M5i](m5i.md) | One more small message. It goes away by itself, without a text such as "Connected again" |
+| 7 | A person scrolls on a phone, and the finger starts on "Sign out". The app signs out with a usual link (GET). The browser fetches the link and ends the session. Does the client leave out links that look like a sign-out? | Open. I recommend yes: addresses with `logout`, `signout`, `log-out` or `sign-out`, and links with `rel="nofollow"`. The apps that lvt generates have such a link today. New ones get a form | A short list of words in the client. An address with a different name needs `rel="nofollow"` |
 
 Question 4 has two limits. Many lvt apps have a `WriteTimeout` of 15 seconds, which stops a report of 20 seconds. Core now takes this limit away while the report runs, as M5f does for a slow upload. The second limit is the browser. It opens few connections to a server, so the next click waits after three open reports. It also waits behind middleware that holds answers back, such as `http.TimeoutHandler`. The log middleware in existing apps from the lvt kits `multi` and `single` does this too (read). In these apps, both repairs help only after a change of this code. nginx passed a small test, but core has none of this yet.
 
@@ -93,8 +99,8 @@ The delay is for each direction. With a delay of 150 ms, the addition is also fa
 
 ## The next step
 
-The code that no page uses yet is built and was attacked. The other parts wait for [M4b](m4b.md) and M5b, some also for [M5c](m5c.md).
+The code that no page uses yet is built and was attacked, but the messages changed since then. So it gets additions first. The links come next, and then the new connection, after M5b and [M5c](m5c.md).
 
-Your answer to question 4 changes M5b. There, the answer came only when the slow work was complete. You see a picture of the note before I build it.
+Your answer to question 4 changes M5b. There, the answer came only when the slow work was complete. You see a picture of the note before I build it. It shows each state on a phone, in light and dark.
 
 [Details for the agent](details/m5d.md)

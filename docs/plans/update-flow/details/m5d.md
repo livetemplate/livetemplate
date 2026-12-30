@@ -10,16 +10,16 @@ Each statement about the code has a mark. (ran): a test shows it. (read): only t
 
 The owner answered the five questions on 2026-12-26, each as recommended. The owner's short page is [m5d.md](../m5d.md).
 
-Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. Next: the new files of Phase B.
+Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. The new files of Phase B came on the same day. A second audit on 2026-12-30 compared this plan with core `e1756c75` and with the client branches of that day. It answered the four points of links with trials in Chrome, and it added decisions 20 to 22. Next: the additions of Phase B, and Phase A.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
-| A | The browser loads links to other paths | client, lvt, docs | 0 | M5a, M4b Phase G, the client part of M5b Phase D | ☐ |
-| B | Modules that the client and core do not use yet: the states, the line of requests, the parts | client, core | 0 | Nothing. Only new files | ☐ |
-| C | The new connection in the client. Each listener has its end | client, core | 0 | A, B, M5b Phase E, M5c Phase C | ☐ |
-| D | The note for lost clicks, and a large page on a slow network | client, core, lvt, docs | 0 | C, M5b Phase F. Decision 16 also waits for [M5e](m5e.md) Phase C | ☐ |
-| E | Without a WebSocket, one action after the other | client | 0 | C, M5b Phase E with the core half of decision 18, M5f Phase C | ☐ |
-| F | The lock of all forms at the first load goes | client, docs | 0 | C, M4b Phase B, [M5e](m5e.md) Phase C, because both change `dom/redact.ts` | ☐ |
+| A | The browser loads links to other paths | client, lvt, docs | 0 | Phase C of [M5e](m5e.md), because it is built and changes the same files | ☐ |
+| B | Modules that the client and core do not use yet: the states, the line of requests, the parts | client, core | 0 | Nothing. Only new files | Built on 2026-12-26. Open: [the additions](#phase-b-modules-without-a-page), `/simplify` |
+| C | The new connection in the client. Each listener has its end | client, core | 0 | A, B, the core part of M5b Phase E, M5c Phase C | ☐ |
+| D | The note for lost clicks, and a large page on a slow network | client, core, lvt, docs | 0 | C, M5b Phase F. The note itself is a new file, and waits only for the picture | ☐ |
+| E | Without a WebSocket, one action after the other | client | 0 | C, the core part of M5b Phase E. One agent builds it together with the client part of that phase | ☐ |
+| F | The lock of all forms at the first load goes | client, docs | 0 | C, [M5e](m5e.md) Phase C, because both change `dom/redact.ts` | ☐ |
 | G | The tool, all suites, the docs | all | 1 | D, E, F | ☐ |
 
 At the end 50 of 52 lines are green. Work is on local branches.
@@ -35,6 +35,10 @@ The reports, the 43 tests and the patches are outside the repository. Use them a
 | 3 | Does the browser load links to other paths in the usual way? | Yes. Asked again with the measured times: yes, and the browser fetches the page when the mouse button goes down |
 | 4 | Without a WebSocket, can the user click on while a report runs? | Yes, with an answer in two pieces |
 | 5 | Does the client send a typed text again that the server never got? | No. The text stays on the page, and the note comes |
+| 6 | Does the page also show a note without a click, when the connection is away for more than 10 seconds? | Open. Recommended: yes, "No connection. This page can show old data." It goes away when the connection is back, without a text such as "Connected again" |
+| 7 | An app has a sign-out link that works by GET. The browser fetches a link when the button goes down, also at the start of a scroll on a phone. Does the client leave out links that look like a sign-out? | Open. Recommended: yes, as decision 1 says. Without it, a person can lose the session without a click |
+
+Question 6 comes with a picture, which the owner sees before the code: `note/png/` in the folder of this audit has each state on a phone, in light and dark.
 
 ## What the user sees
 
@@ -74,13 +78,26 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 1. The browser loads a link to a different path in the usual way. A link that changes only the query still changes the page without a load, and Back between two such addresses too.
    - alternative: repair the exchange of the page in the client | because: scripts of the new page do not run (ran), and Back loses the typed text and the scroll position (ran). The exchange needs 534 lines, and two faults of the connection exist only there
-   - Without an open WebSocket, the browser also loads a link that changes the query
+   - Without an open WebSocket, the browser also loads a link that changes the query. With one, the rule below leaves out the own path, because the client changes this page itself
    - `lvt-nav:no-intercept` stays, for a link that changes the query
    - The browser fetches the page when the mouse button goes down, with a speculation rule of the kind `prefetch` and the eagerness `conservative`. No option turns it off
      - alternative: the usual way without it | because: a small page then shows 25 to 29 ms later than today (ran)
      - alternative: `prerender` | because: it was not better on the small page without delay (ran), and it runs the scripts of a page that the user can leave unopened
      - The cost: `Mount` also runs if the user moves away and does not open the link. A browser without speculation rules loads the page at the click
-     - The audit of Phase A answers four points before the code (open). First, a link that changes data, for example a sign-out by GET. Second, a page that the browser fetched and shows only minutes later, also after a sign-out. Third, a flash message that the unopened page uses up. Fourth, a Content Security Policy that blocks the rule
+   - A fetched page has four dangers. Each has one repair (all ran in Chrome, 2026-12-30):
+     - **A link that changes data by GET.** The browser fetched a sign-out link when the button went down, also if the user moved away. It also did so at the start of a scroll and after a long touch, with touch events of the developer tools. The rule leaves out a link with `rel="nofollow"`, `download` or `target`, a link in `lvt-nav:no-intercept`, and an address with `logout`, `signout`, `log-out` or `sign-out`
+       - because: the address of a sign-out frequently belongs to a different handler, so core cannot refuse the request
+       - lvt generates `<a href="/auth/logout">` today (read, `internal/generator/auth.go`). The new code uses a form with POST, and the route keeps GET for the pages of today
+       - alternative: only `rel="nofollow"` | because: the apps of today do not have it, and a scroll then signs the user out
+       - The cost: an address with a different name, for example `/bye`, needs `rel="nofollow"`. The docs say so
+     - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs if the client itself opens the address. So the one function in which the client loads a page first removes the rule. The page was then new. The rule does not come back in this page, because a new rule brings the old page back
+       - The answer of core to `ctx.EndSession()` over HTTP has the header `Clear-Site-Data: "prefetchCache"`. The other tabs then drop their fetched pages too. A browser without this value ignores it
+       - alternative: no fetch after the first action of a page | because: links of a page with many clicks are then slow
+     - **A flash that an unopened page uses up.** If a request has `Sec-Purpose: prefetch` and the cookie `lvt-flash`, core answers with 503 and changes nothing. The browser then loads the page at the click. In the trial with core, the flash showed on the next page, and without the rule it was gone
+       - alternative: status 204 | because: the click then does nothing
+       - alternative: build the page and keep the cookie | because: the opened page then shows the flash, and the next page shows it a second time
+     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule, and the console shows an error. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`
+       - alternative: the header `Speculation-Rules` from core. It passes each policy (ran) | because: the browser then loads one more file, and core has no address of its own for it. It can come later without a break
 
 **One state (Phases B and C)**
 
@@ -101,6 +118,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
    - If the server sends this request to a different address, the browser goes there. If it refuses with 401, 403 or 404, the browser loads the page again, but only if the page had a connection before. So a person who signed out sees the sign-in page, and a first load never repeats without end
      - A 404 counts only with the header `X-LiveTemplate-WebSocket` of core. During a new release, a proxy can send its own 404. A status of 5xx is no answer
      - alternative: the old page always stays, with the note | because: it then shows data that this person must not see any more. Only text that is not sent is a reason to stay
+   - A connection that brings the page again after a break says so in its address (decision 20)
    - If text is not sent, the page waits, and the third note shows. The rule is decision 22 of [M5c](m5c.md) (owner, 2026-12-26)
 6. The wait before a try is at most 1 second, then 2, 4, and up to 30 seconds. Half of each wait is chance. Over HTTP, the longest wait is 5 minutes. The network that comes back, or the return to the tab, starts a try at once. A hidden tab does not try.
    - because: all pages of a server lose their connection at the same moment, when the server starts again
@@ -118,7 +136,9 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 **A dead connection and a slow network (Phase D, the ping in Phase C)**
 
-10. The client sends a ping each 20 seconds, as today. It also sends one if an action got no message for 2 seconds. If no message comes in 10 seconds after a ping, the connection is dead.
+10. The client sends a ping each 20 seconds, as today. Each ping says if the tab is hidden, and one goes out at once when the user hides the tab. | because: core refreshes a hidden page only each 30 seconds (M5i, built)
+   - After an action over HTTP, the ping has the number of the action, and the pong says if core has it. This is built (`serverHas`), and the new connection keeps it
+   - It also sends one if an action got no message for 2 seconds. If no message comes in 10 seconds after a ping, the connection is dead.
     - because: the user then sees a click on a dead connection after at most 12 seconds, and not after 30
     - A slow action is no problem. Core sends a pong during it (ran in M5b, `TestPongDuringSlowAction`)
     - `data-lvt-heartbeat-ms` stays for the 20 seconds. The 10 seconds do not depend on it any more
@@ -128,6 +148,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
     - because: a browser tells a page nothing about a message before all of it is there. The test had 50 KB in a second, pings each 2 seconds and a page of 300 KB. The client connected 6 times in 24 seconds and showed nothing. With parts, 1 connection showed the page (ran)
     - With the times of today, this occurs if the first page needs more than 30 seconds, or a later message more than 10 (read)
     - The cut is at the end of a character, because a browser refuses a text with half a character. A test with `ü`, `€` and an emoji was correct (ran)
+    - `Parts` in `internal/send/parts.go` and `transport/parts.ts` are built, and no code calls them. The writer runs in a shared worker, and the number of these has no limit. So a slow browser holds up only its own page (read, `workers.go`)
     - The writer makes the parts, and not `Send`. Otherwise they fill the queue of 50 messages, and core closes the connection
     - The client puts the number of its message format into the address of the WebSocket, and core removes it before `Mount`. Without this number, core sends one message as today, for example to a tab with an old client. With compression, the parts need 1% more bytes (ran)
     - alternative: a longer limit, for all messages or for one whose size core tells first | because: a dead connection then stays unknown for longer
@@ -164,9 +185,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 17. The client sends one action, and then waits for its answer before the next one. A request with a file goes beside this line, and so does the request for the full page.
     - because: two requests at the same moment can lose a change and can arrive in the wrong order (ran). M5b decision 10 needs this
     - alternative: core puts the requests in order | because: two servers with one store cannot do it without a common lock
-    - Before an action over HTTP runs, core sends the status 103. If a connection closes without one byte of an answer, Chrome sends the request a second time by itself. This occurs with HTTP/1 and with HTTP/2. Over HTTP/2, 72 of 72 requests ran two times, and with the status 103 each of 72 ran one time (ran). Core sends it to the innermost `ResponseWriter`, which it finds with `Unwrap` in a loop. The writer of PocketBase otherwise keeps 103 as the status of the answer, and a redirect gets the status 200 (ran). This also occurs today
-      - alternative: a number for each action, which core remembers | because: the numbers are in memory, so they do not help after a restart
-      - Firefox, Safari, proxies and older middleware must be tested with this status (open)
+    - Chrome sends a request a second time by itself, if the connection closes without one byte of an answer. Before an action over HTTP runs, core sends the status 103 against this. The rule, its limits and its tests are in decision 14 of [M5b](m5b.md), and the core part of M5b Phase E builds them. The client needs no code for it
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
 18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
@@ -191,22 +210,48 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
     - A form with `data-lvt-redact` waits for the client, and the browser does not post it. Without this rule, the browser sent a private value (ran)
     - Before the script loads, no rule can stop the browser. The docs say this
 
+**A page that is gone, and old data (Phases C and D)**
+
+20. After a break, the client says in the address of the WebSocket that a WebSocket already brought this page: `lvt-page=<name>.<id>~back`. If `Mount` then gives `ErrNotFound` or a refused topic, core closes with the code 4001. The page loads again and shows 404 or 403.
+    - because: today the page stays open for ever with the old record, and core cannot see that this is no first connection (ran)
+    - The mark comes only after a first tree over a WebSocket. The page id alone is not enough, because a page that began over HTTP has it too. In the trial, such a page then loaded a second time for nothing (ran)
+    - No loop is possible, because the new page connects without the mark. A `Mount` that fails only on the WebSocket loads the page one time after each break (ran)
+    - A client inside a page that it does not own never sends the mark, so it works as today | because: it cannot load the page again. In the trial it connected 7 times in 6 seconds
+    - Core removes the mark before `Mount`, as `~full` and `~wait`
+    - alternative: core remembers the pages | because: after a restart, or on a second server, it knows none of them
+    - [M5h](m5h.md), decision 16, promised a note for a refused topic after a break. It is the third note, if text is not sent. Without such text, the page loads again
+21. The code 4001 ends the connection, and the client does not connect again. After 1 second it loads the page with `location.replace`, as today. Text that is not sent holds the page, with the third note.
+    - because: 4001 means a session that ended, or a page that is gone. A connection after it brings the same answer
+    - The second gives the answer of the action time to set its cookie, as today
+    - A client inside a page that it does not own connects again one time, as today
+22. If the page can show old data, a fourth kind of note says so. It is `role="status"`, it takes no focus, and it goes away by itself.
+    - After 10 seconds without a connection: "No connection. This page can show old data." The state `http` is a connection. A hidden tab counts from the return of the user. | because: most breaks are shorter, and each restart of the server otherwise shows a note to each user
+    - If the connection is good, but a `Mount` after a signal or a `Remount` failed: "New data did not arrive. This page can show old data." This is the answer of the owner in [M5i](m5i.md)
+      - Core sends `{"old":true}` at the second failure in a row, or at the first one if nothing tries again. After the next good `Mount` it sends `{"old":false}`, also if the page did not change | because: a failed refresh sends nothing today, so the client cannot know it (read, `run.go :: settle`)
+      - A new connection starts without the note. If its `Mount` fails, no first tree comes, and the text for no connection shows
+    - Only one note shows. The sequence is: the page is gone, a new page waits, a lost click, old data
+    - An app replaces the texts with `data-lvt-lost="offline"` and `data-lvt-lost="old"`
+    - alternative: a text of its own for a device without a network, "You are offline" | because: `navigator.onLine` is also true with a network that leads nowhere, and the user does the same in both cases
+    - alternative: "Connected again" for 3 seconds | because: the note that goes away says the same
+
 ## Files to modify
 
 | Repo | Files | Decisions |
 |---|---|---|
 | client | `dom/link-interceptor.ts`, `dom/page-tags.ts`, `livetemplate-client.ts`, `tests/navigate.test.ts`, `tests/navigation.test.ts`, `tests/page-tags.test.ts` | 1 |
-| client | `transport/connection.ts` (new?), `transport/request-line.ts` (new?), `transport/parts.ts` (new?), a test for each (new?). `transport/websocket.ts` goes | 2 to 6, 10 to 13, 17, 18 |
+| client | `transport/connection.ts`, `transport/request-line.ts`, `transport/answer.ts`, `upload/file-request.ts` (all from the branch `m5-transport`), `transport/parts.ts`, `transport/page-token.ts`, a test for each. `transport/websocket.ts` goes | 2 to 6, 10 to 13, 17, 18, 20, 21 |
 | client | `livetemplate-client.ts`, `state/repair.ts`, `state/open-actions.ts`, `state/form-lifecycle-manager.ts`, `event-spec.ts`, `types.ts` | 3, 4, 7, 8, 15 |
-| client | `dom/page-listeners.ts` (new?), `dom/event-delegation.ts`, `dom/focus-manager.ts`, `dom/directives.ts`, `dom/reactive-attributes.ts`, `dom/hash-link.ts`, `dom/invoker-polyfill.ts`, `dom/observer-manager.ts` | 9 |
-| client | `dom/lost-note.ts` (new?), `state/patch.ts` (from M4b), `dom/loading-indicator.ts`, `state/change-auto-wirer.ts` | 8, 14 to 16 |
+| client | `dom/page-listeners.ts` (new?), `events/attach.ts`, `dom/focus.ts`, `dom/directives.ts`, `dom/reactive-attributes.ts`, `dom/hash-link.ts`, `dom/invoker-polyfill.ts`, `dom/observer-manager.ts` | 9 |
+| client | `dom/lost-note.ts` (new?), `state/patch.ts` (from M4b), `dom/loading-indicator.ts`, `events/line.ts` | 8, 14 to 16, 22 |
 | client | `dom/form-disabler.ts` (goes), `dom/redact.ts` | 19 |
 | client | `tests/connection.test.ts` (new?, from the 43 tests), `tests/websocket.test.ts`, `tests/heartbeat.test.ts`, `tests/visibility-reconnect.test.ts` | 2 to 11 |
-| core | `internal/session/registry.go`, `internal/send/parts.go` (new?), `connection.go` | 12 |
-| core | `template.go`, `mount.go` | 5, 7 |
-| core | `async.go`, `mount.go`, `run.go` (from M5b), as a part of M5b Phase E | 18 |
+| core | `internal/session/registry.go`, `internal/send/parts.go`, `connection.go` | 12 |
+| core | `template.go`, `http_page.go` (new? from M5b Phase E), `end_session.go` | 1, 5, 7 |
+| core | `page_id.go`, `connection.go`, `run.go`, `reads.go`, `internal/send/response.go`, `testdata/wire.ts` | 20, 22 |
+| core | `async.go`, `http_page.go` (new?), `run.go`, as a part of M5b Phase E | 17, 18 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/exampleapp/data/`, `e2e/inspect/connection_test.go` (new?) | [Contract](#contract) |
 | core | `docs/design/update-flow-details.md`, `docs/references/navigate.md`, `docs/references/client-attributes.md`, `docs/references/server-actions.md`, `CHANGELOG.md` | all |
+| lvt | `internal/generator/auth.go` | 1 |
 | lvt | The layout templates of the kits, their golden files, `testing/websocket.go`, `e2e/rendering_test.go`, `testing/chrome.go`, `e2e/connection_test.go` (new?) | 1, 8, 12, 14 |
 | docs | `content/client/index.md`, `content/reference/client-attributes.md`, `content/reference/navigate.md`, `content/recipes/ui-patterns/navigation/`, `e2e/helpers_test.go`, `examples/connection/` (new?) | 1, 8, 12, 14, 17 |
 
@@ -214,19 +259,17 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 - A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner accepted this on 2026-12-26.
 - A hosted proxy lets the first piece of decision 18 and its empty lines through. nginx and a proxy in Go were in the trial.
-- If a page connects again while core still holds its old WebSocket, core gives the page id to the new one (open: M5b Phase D).
+- If a page connects again while core still holds its old WebSocket, core gives the page id to the new one. `takeover.go` does this (read).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
 - The 401, 403 and 404 of decision 5 come also from an app with its own sign-in in front of the handler.
 
 ## What can start now
 
-- **Now:** the new files of Phase B. They do not import `OpenActions`, because the branches `m5` and `m4b` have two forms of it. No file of today changes.
-- **Done, outside the repos:** the time of a page load against the exchange of today (decision 1). It is more than 5% slower, so the owner decided question 3 again: with the fetch at mouse-down.
-- **Not now, although small:** the attribute of decision 7. M5b changes `template.go` in Phase B now, and again in Phases D and E.
-- **After M4b Phase G and the client part of M5b Phase D:** Phase A. `handleNavigationResponse` is in `livetemplate-client.ts`, and both milestones change this file. Because of the answer to question 3, the page id of M5b Phase D needs no code for the exchange.
-- **After M5b Phase E and M5c Phase C:** Phase C. M5c changes `transport/websocket.ts`, which Phase C removes, and brings the redirect that the states need.
-- **From [M5h](m5h.md), decision 16:** if a topic is refused after a break, Phase C shows a note and keeps the page and its text. An error of the check is no refusal. The client asks more than one time before it shows the note.
-- **With M5b Phase E:** the core half of decision 18, because it changes decision 15 of M5b. So it is built one time.
+- **The additions of Phase B.** They are in files that no page uses.
+- **Phase A**, when Phase C of [M5e](m5e.md) is merged. Both change `livetemplate-client.ts`.
+- **The note as a new file**, when the owner saw the picture and answered question 6.
+- **Phase C** waits for the core part of M5b Phase E and for M5c Phase C. M5c brings the redirect that the states need.
+- **The core half of decisions 17 and 18** belongs to M5b Phase E, so it is built one time.
 
 ## Phases
 
@@ -251,7 +294,10 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] `TestM5Nav` of the trial in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text.
 - [ ] `git grep handleNavigationResponse` in the client finds nothing.
 - [ ] The time from the click to the new page, in Chrome with 10 rounds in turns with the commit before. With a delay of 50 ms in each direction it is not slower. Without delay it is at most 42 ms slower.
-- [ ] `TestLinkPrefetch` (new) in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it.
+- [ ] `TestLinkPrefetch` (new) in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it, in the same tab and in a second one.
+- [ ] `TestPrefetchLeavesOut` (new) in Chrome: a press, a scroll and a long touch on `/auth/logout`, on `rel="nofollow"` and on `download` send no request. A generated app of lvt signs out with a form.
+- [ ] `TestPrefetchKeepsFlash` (new) in Chrome: a flash, a press that ends beside the link, and then a page by its address. The flash shows one time.
+- [ ] In Chrome with `script-src 'nonce-x'`, the link is fetched. With `default-src 'self'`, the click opens the page.
 
 ### Phase B: modules without a page
 
@@ -259,10 +305,18 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] `connection.test.ts` has one test for each row of the state table, and one for each change that is not in it. Also a silent WebSocket, a request for the page without an answer, an error in each hook, and an app that ends the connection and starts it again inside a hook.
 - [ ] `request-line.test.ts`: a refusal, no network, a file beside the line, a newer text of one field, and a page that goes away.
 - [ ] `TestParts` in Go and `parts.test.ts` read the same recorded parts. A random test cuts texts with characters of 1 to 4 bytes.
+- [ ] The modules are from 2026-12-26, and the messages changed after it. On the event code of 2026-12-30 they join without a conflict, and 200 tests pass (ran). These parts are missing (read), and each gets a test:
+  - `connection.ts` drops the close code, so 4001 looks like a break
+  - `openSocket` takes one address. `PageToken.addressesOf` gives two, for middleware that refuses the page id
+  - The pulse stops in a hidden tab, and never says `hidden`
+  - No ping has the number of an action, and `pong` with `n` and `has` goes nowhere
+  - `answer.ts` does not know `{"location":...}`, `X-Lvt-Location`, `X-Lvt-Address`, `X-Lvt-Done`, `X-Lvt-Place` and an empty answer of a posted action
+  - A page with `~wait` asks again until its data are there (`askAgain`). The states have no place for this. It is a request of the state `http`, and the state does not change
 
 ### Phase C: the new connection
 
 - [ ] `/simplify` on the diff.
+- [ ] `TestGoneAfterABreak` (new) in Chrome: the record goes away during a break, a topic is refused, and the work of `Mount` says `ErrNotFound`. Each time the page shows 404 or 403 after one load. With `Mount` that fails only on the WebSocket, with a page that began over HTTP, and with an embed, no page loads two times. `TestGoneInChrome` still passes.
 - [ ] The tests of the first row of the table pass, except F4, which waits for Phase D. B8 and E4 pass in their new form.
 - [ ] A test compares the listeners, timers and observers before `connect` and after `disconnect`, also after five connections.
 - [ ] `TestConnectionInChrome` (new) with a real server: the server goes away for 1 second. The connection is back in less than 3 seconds after the stop, and the forms work.
@@ -278,7 +332,8 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 ### Phase D: the note, and a slow network
 
 - [ ] `/simplify` on the diff.
-- [ ] Before the code, the owner sees the note in a picture of a phone, in light and dark colors.
+- [ ] Before the code, the owner sees the note in a picture of a phone, in light and dark colors. The owner also answers question 6.
+- [ ] `TestOldDataNote` (new) in Chrome: a database that does not answer after a signal gives the note, and its next answer removes it, also if the data did not change. A server that is away for 12 seconds gives the note for no connection, and one that is away for 3 seconds gives none. A typed text and its cursor stay.
 - [ ] A5, A6, C5, D2, F4 and A1 to A3 pass in their new form. Each names the text that shows.
 - [ ] `TestLostClickInChrome` (new): a click during a break, a click whose answer does not come, a submit, and a click on a dead connection. The last one shows the note after at most 12 seconds. A screen reader gets the text (`role="alert"`).
 - [ ] The content of the app shows in the note, also after an update of the page around it. With an open dialog, the x of the note works, and the note stays when the dialog closes. Also with the policy `default-src 'self'`.
@@ -356,6 +411,7 @@ The changes. Each other change is an error:
 | `connecting`, `reconnecting` | The WebSocket is off, did not open in this try or on the last page, opened and brought nothing, or closed before the first tree. HTTP brings the page | `http` |
 | `connecting`, `reconnecting` | None of the two | `waiting` |
 | `live` | The WebSocket closed, or is dead | `waiting` |
+| `live`, `connecting`, `reconnecting`, `http` | The server closed with 4001. The client then loads the page, or an embed calls `connect` again | `off` |
 | `http` | A try brings the first tree over the WebSocket | `live` |
 | `http` | A request of the line got no answer from the network. A request with a file does not count | `waiting` |
 | `waiting` | The wait is over, the network is back, or the user is back | `reconnecting` |
@@ -375,7 +431,9 @@ Rules `s`, for the way out. The first rule that fits decides, and the number of 
 
 The promise of this stage in `stages.json` today is "The connection loses no action". The new one is "An action arrives one time, or the user sees that it is lost".
 
-Parts: the address of the WebSocket has `lvt-wire=<number>`, the number that the ping has today. A text that starts with `+` has more parts behind it, and one that starts with `=` is the last. The rest of the text is a piece of the message. A message that starts with `{` is complete.
+Parts: the address of the WebSocket has `lvt-wire=<number>`, the number that the ping has today. A text that starts with `+` has more parts behind it, and one that starts with `=` is the last. The rest of the text is a piece of the message. A message that starts with `{` is complete. The page id in the address has `~back` behind it after a break (decision 20).
+
+Old data: `{"old":true}` and `{"old":false}` are messages of their own, and only on a WebSocket. They take the next type in `testdata/wire.ts`.
 
 Two pieces of an answer: each piece is one complete message on its own line. JSON has no line end inside, so the client reads line by line. The client ignores an empty line. The first line has the reply, and `"more":true` if a second one follows. The second one is a push with `answers`, as over the WebSocket.
 
@@ -384,10 +442,11 @@ The attribute and the events:
 - `data-lvt-connection` has the name of the state.
 - `lvt:connection` on the wrapper has `{from, to, because}`. The reasons for `http` are "the server has no WebSocket", "the WebSocket did not open", "the server gave no sign" and "the WebSocket closed before the page".
 - `lvt:lost` on the element has `{action, sent}`. `sent` is false for "Not sent".
-- `data-lvt-lost="unsent"` and `data-lvt-lost="unknown"` name the two elements of the app. An element with an empty value is for both. `data-lvt-lost="moved"` is the third one, from decision 22 of [M5c](m5c.md). It has a link, and it does not close after a later action. `data-lvt-lost="waits"` is the fourth one, also from this decision and with a link. It goes away when the page change does not wait any more.
+- `data-lvt-lost="unsent"` and `data-lvt-lost="unknown"` name the two elements of the app. An element with an empty value is for both. `data-lvt-lost="moved"` is the third one, from decision 22 of [M5c](m5c.md). It has a link, and it does not close after a later action. `data-lvt-lost="waits"` is the fourth one, also from this decision and with a link. It goes away when the page change does not wait any more. `offline` and `old` are the texts of decision 22.
 
 ## Risks to act on
 
 - **High: the client says "Not sent", but the server ran the action, and the user does it again.** Act: "Not sent" only comes if the message never went to `send` or `fetch`. The test of each state looks at the messages that the server got.
 - **High: a good connection counts as dead, and the page starts again.** Act: `TestLargePageSlowNetwork` and a slow action run together, with pings, in Phases C and D.
-- **Medium: M4b, M5b, M5c and M5d change `livetemplate-client.ts` at the same time.** Act: Phase B has only new files, Phase A waits for M4b and M5b, and Phase C for all three.
+- **Medium: M5b, M5c, M5d and M5e change `livetemplate-client.ts`.** Act: only one part at a time works on this file. The sequence is M5e Phase C, then Phases A here, M5c Phase C, and Phases C, E, D and F here.
+- **Medium: the addresses that decision 1 leaves out are a list of words.** Act: `TestPrefetchLeavesOut` has the words. If the owner refuses the list, only the attributes stay.
