@@ -2,86 +2,242 @@ package livetemplate
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
+	"github.com/livetemplate/livetemplate/pubsub"
 )
 
 const (
-	directPrefix   = "lvt-direct-uploads:"
-	directHashSize = 43 // characters of a key after the prefix
-
-	directRecordPage = "file" // each address is a session of its own
-	directListPage   = "list"
-
-	// directLifetime is as long as both built-in stores keep a session that nobody uses.
+	// directLifetime is how long the browser can end an upload.
 	directLifetime = 24 * time.Hour
 
-	// maxDirectFiles limits the addresses that the SessionStore keeps for one session.
+	// maxDirectFiles limits the files of one message without a WebSocket.
 	maxDirectFiles = 1000
 
-	// maxDirectWriters limits the starts over a WebSocket that wait for the SessionStore,
-	// and directWriteTime limits how long one of them goes on.
-	maxDirectWriters = 256
-	directWriteTime  = 30 * time.Second
+	secretSize  = 32               // bytes
+	keptSecrets = 3                // so an upload can end after the shared secret changed
+	askAgain    = 10 * time.Second // between two questions for the shared secret
+	askWait     = 2 * time.Second  // the longest wait for an answer
 )
-
-// directUploads is what a handler keeps for Direct uploads.
-type directUploads struct {
-	directWriters atomic.Int64 // see keepDirectLater
-}
-
-const directStoreFailed = "Cannot keep the addresses of Direct uploads in the SessionStore"
 
 var errUnknownUpload = errors.New("the upload is not known or too old, upload the file again")
 
-// directUpload is a file for which the server gave an address of a storage. The
-// browser sends the address back when the file is there. Without a WebSocket that is
-// a new request, maybe to a different server, so the SessionStore keeps one record for
-// each file. Its key has the rest of the file, see directFileKey.
-type directUpload struct {
-	ID    string `json:"direct_upload"` // a name that no state of an app has
-	Type  string `json:"type"`
-	Until int64  `json:"until"` // Unix time
-
-	version int64 // of its record
+// directUploads is what a handler keeps for Direct uploads.
+type directUploads struct {
+	uploadKeys keyRing
 }
 
-// directFileKey names a file by its page and by what the browser must send back. It is a
-// hash, so the store has no signed address, and a long name takes no more room. The
-// address counts as it is: two forms of one address are two addresses. The size is not
-// in the key: only the browser knows it, and for two files with one name the client
-// sends the size of the last one.
-func directFileKey(groupID, page, field, address, name string) string {
-	return directKey(groupID, page, field, address, name)
+// sealedFile is a file for which the server gave an address of a storage. Core does not keep
+// it: the browser gets it as a text that it can neither read nor change, and sends the text
+// back when the file is in the storage. So the upload can end on a different server.
+type sealedFile struct {
+	ID      string `json:"i"`
+	Name    string `json:"n"`
+	Type    string `json:"t"`
+	Size    int64  `json:"s"`
+	Address string `json:"a"`
+	Started int64  `json:"b"` // Unix time in milliseconds
 }
 
-// directPage names the page of a request. Handlers can share a store and a session, and
-// each has its own guard and its own storage. The path is the one that the browser sent,
-// because http.StripPrefix gives the same URL.Path to handlers with different prefixes.
-func (h *liveHandler) directPage(r *http.Request) string {
+// uploadScope says who can end an upload, and where. Each scope has its own key.
+type uploadScope struct{ groupID, userID, template, path, field string }
+
+// uploadScope is the only place that makes a scope. Handlers can share a session, and each has
+// its own guard and its own storage, so the template and the path are parts of it. The path is the one that the
+// browser sent, because http.StripPrefix gives the same URL.Path to handlers with different
+// prefixes.
+func (h *liveHandler) uploadScope(r *http.Request, groupID, userID, field string) uploadScope {
 	path, _, _ := strings.Cut(r.RequestURI, "?")
 	if path == "" {
 		path = r.URL.Path
 	}
-	return strconv.Quote(h.config.Template.name) + path
+	return uploadScope{groupID, userID, h.config.Template.name, path, field}
 }
 
-func directKey(parts ...string) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
-	return directPrefix + base64.RawURLEncoding.EncodeToString(sum[:])
+// box makes the cipher of a scope.
+func (s uploadScope) box(secret []byte) cipher.AEAD {
+	var text []byte
+	for _, part := range []string{"upload", s.groupID, s.userID, s.template, s.path, s.field} {
+		text = append(binary.AppendUvarint(text, uint64(len(part))), part...) // the length keeps "a", "bc" and "ab", "c" apart
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write(text)
+	block, err := aes.NewCipher(mac.Sum(nil))
+	if err != nil {
+		panic(err) // the key always has 32 bytes
+	}
+	box, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		panic(err) // AES always has the right block size
+	}
+	return box
+}
+
+func (f sealedFile) seal(box cipher.AEAD) string {
+	text, _ := jsonutil.API.Marshal(f) // strings and numbers have no error
+	return base64.RawURLEncoding.EncodeToString(box.Seal(nil, nil, text, nil))
+}
+
+// openFile returns nil if no box opens the text.
+func openFile(boxes []cipher.AEAD, sealed string) *sealedFile {
+	data, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil {
+		return nil
+	}
+	for _, box := range boxes {
+		if text, err := box.Open(nil, nil, data, nil); err == nil {
+			var file sealedFile
+			if jsonutil.API.Unmarshal(text, &file) == nil {
+				return &file
+			}
+		}
+	}
+	return nil
+}
+
+// ownSecret is the secret of this process. Without a pubsub.KeySharer, an upload over HTTP can
+// end only in the process where it started.
+var ownSecret = func() []byte {
+	secret := make([]byte, secretSize)
+	_, _ = rand.Read(secret) // it never returns an error
+	return secret
+}()
+
+// keyRing has the secrets that open the files of a handler.
+type keyRing struct {
+	sharer pubsub.KeySharer // nil if no other server has the secret
+
+	mu       sync.Mutex
+	secrets  [][]byte      // The first one seals, and the others did so before. A change makes a new slice.
+	asked    time.Time     // the time of the last question for the shared secret
+	answered chan struct{} // closed when that question has its answer
+	waits    bool          // it has none yet
+}
+
+func (k *keyRing) all() [][]byte {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.known()
+}
+
+func (k *keyRing) known() [][]byte {
+	if len(k.secrets) == 0 {
+		k.secrets = [][]byte{ownSecret}
+	}
+	return k.secrets
+}
+
+// ask asks for the shared secret, but not all the time. It does not wait for the answer, and
+// returns the channel that closes then, and how long a request can still wait for it.
+func (k *keyRing) ask() (<-chan struct{}, time.Duration) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.sharer != nil && !k.waits && time.Since(k.asked) >= askAgain {
+		k.asked, k.answered, k.waits = time.Now(), make(chan struct{}), true
+		go k.take(k.known()[0], k.answered)
+	}
+	return k.answered, time.Until(k.asked.Add(askWait))
+}
+
+// take puts the shared secret in front. If there is none, the other servers get the one of this
+// server. So a Redis that lost the secret has it again after a short time.
+func (k *keyRing) take(mine []byte, answered chan struct{}) {
+	defer close(answered)
+	ctx, cancel := context.WithTimeout(context.Background(), askWait)
+	defer cancel()
+	var shared []byte
+	err := called("KeySharer.SharedKey", func() (err error) {
+		shared, err = k.sharer.SharedKey(ctx, slices.Clone(mine))
+		return err
+	})
+	if err == nil && len(shared) < secretSize {
+		err = fmt.Errorf("it has %d bytes, and must have %d or more", len(shared), secretSize)
+	}
+	logFailed(slog.LevelWarn, "No secret that all servers share, so an upload without a WebSocket can end only on the server where it started", err)
+
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.waits = false
+	if err != nil {
+		return
+	}
+	secrets := [][]byte{slices.Clone(shared)}
+	for _, old := range k.known() {
+		if !hmac.Equal(old, shared) && len(secrets) < keptSecrets {
+			secrets = append(secrets, old)
+		}
+	}
+	k.secrets = secrets
+}
+
+// wait asks for the shared secret and waits for the answer. All requests of this time wait for
+// the same one. It returns false if there is nobody to ask.
+func (k *keyRing) wait(ctx context.Context) bool {
+	answered, left := k.ask()
+	if answered == nil {
+		return false
+	}
+	select {
+	case <-answered:
+	case <-ctx.Done():
+	case <-time.After(left):
+	}
+	return true
+}
+
+// open returns the file of each entry, or nil for a text that this server cannot open.
+// Another server can have a newer secret, so it then asks for it.
+func (k *keyRing) open(ctx context.Context, scope uploadScope, entries []upload.CompletedEntryMeta) []*sealedFile {
+	files := make([]*sealedFile, len(entries))
+	try := func() bool {
+		var boxes []cipher.AEAD
+		for _, secret := range k.all() {
+			boxes = append(boxes, scope.box(secret))
+		}
+		for i, e := range entries {
+			if files[i] == nil {
+				files[i] = openFile(boxes, e.Sealed)
+			}
+		}
+		return !slices.Contains(files, nil)
+	}
+	if !try() && k.wait(ctx) {
+		try()
+	}
+	return files
+}
+
+// shareUploadKeys lets the servers of an app end the uploads of each other. An app without a
+// Direct upload needs no secret in its broadcaster.
+func (h *liveHandler) shareUploadKeys() {
+	sharer, ok := h.config.PubSubBroadcaster.(pubsub.KeySharer)
+	if !ok {
+		return
+	}
+	for _, c := range h.config.UploadConfigs {
+		if c.Mode == uploadtypes.UploadModeDirect {
+			h.uploadKeys.sharer = sharer
+			h.uploadKeys.wait(context.Background())
+			return
+		}
+	}
 }
 
 // validateDirectCount limits the files of one message without a WebSocket.
@@ -92,187 +248,44 @@ func validateDirectCount(count int, config uploadtypes.UploadConfig) error {
 	return upload.ValidateCount(count, config)
 }
 
-// directRecord is a file as the SessionStore keeps it.
-type directRecord struct {
-	key   string
-	value []byte
-}
-
-// directRecords returns the files of an answer to upload_start that get an address.
-func directRecords(groupID, page string, response *upload.UploadStartResponse) ([]directRecord, error) {
-	until := time.Now().Add(directLifetime).Unix()
-	var files []directRecord
-	for _, info := range response.Entries {
+// sealDirect gives the browser each file of an answer to upload_start that gets an address.
+// started is a time before the address was made, so a sign-out in between ends it too.
+func (h *liveHandler) sealDirect(r *http.Request, groupID, userID string, started time.Time, response *upload.UploadStartResponse) {
+	var box cipher.AEAD
+	for i := range response.Entries {
+		info := &response.Entries[i]
 		if info.External == nil {
 			continue
 		}
-		value, err := jsonutil.API.Marshal(directUpload{ID: info.EntryID, Type: info.ClientType, Until: until})
-		if err != nil {
-			return nil, err
+		if box == nil {
+			h.uploadKeys.ask() // no start waits for the answer
+			box = h.uploadScope(r, groupID, userID, response.UploadName).box(h.uploadKeys.all()[0])
 		}
-		files = append(files, directRecord{directFileKey(groupID, page, response.UploadName, info.External.URL, info.ClientName), value})
+		info.Sealed = sealedFile{
+			ID: info.EntryID, Name: info.ClientName, Type: info.ClientType, Size: info.ClientSize,
+			Address: info.External.URL, Started: started.UnixMilli(),
+		}.seal(box)
 	}
-	return files, nil
 }
 
-// keepDirect keeps the files of an answer to upload_start that get an address. It
-// returns an error if the SessionStore cannot give them back.
-func (h *liveHandler) keepDirect(ctx context.Context, groupID, page string, response *upload.UploadStartResponse) error {
-	files, err := directRecords(groupID, page, response)
-	if err != nil {
-		return err
+// openDirect returns the files of the end of an upload. A file that this session and user did
+// not start on this page for this field is nil, and one that is too old or from before a
+// sign-out too.
+func (h *liveHandler) openDirect(r *http.Request, groupID, userID string, msg *upload.UploadCompleteHTTPMessage) (files []*sealedFile, err error) {
+	files = h.uploadKeys.open(r.Context(), h.uploadScope(r, groupID, userID, msg.UploadName), msg.Entries)
+	if !slices.ContainsFunc(files, func(f *sealedFile) bool { return f != nil }) {
+		return files, nil
 	}
-	return h.giveDirect(ctx, groupID, files)
-}
-
-// keepDirectLater is keepDirect for a WebSocket. The connection knows its addresses, and
-// needs the store only if it is gone at the end of the upload. So the answer and the
-// other messages of the connection do not wait for the store.
-func (h *liveHandler) keepDirectLater(ctx context.Context, groupID, page string, response *upload.UploadStartResponse) {
-	field := response.UploadName
-	failed := func(err error) {
-		if isPanic(err) {
-			return // the log has it already
-		}
-		slog.Warn(directStoreFailed,
-			slog.String("component", "upload_handler"),
-			slog.String("upload_name", field),
-			slog.Any("error", err))
-	}
-	files, err := directRecords(groupID, page, response)
-	if err != nil {
-		failed(err)
-		return
-	}
-	if len(files) == 0 {
-		return
-	}
-	if h.directWriters.Add(1) > maxDirectWriters {
-		h.directWriters.Add(-1)
-		failed(errors.New("the SessionStore is too slow, and too many uploads wait for it"))
-		return
-	}
-	h.shutdownWg.Add(1) // the client can end the upload on the next server
-	go func() {
-		defer h.shutdownWg.Done()
-		defer h.directWriters.Add(-1)
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
-		defer cancel()
-		if err := h.giveDirect(ctx, groupID, files); err != nil {
-			failed(err)
-		}
-	}()
-}
-
-func (h *liveHandler) giveDirect(ctx context.Context, groupID string, files []directRecord) error {
-	if len(files) == 0 {
-		return nil
-	}
-	if len(files) > maxDirectFiles {
-		return fmt.Errorf("%d files at once, the limit is %d", len(files), maxDirectFiles)
-	}
-	store, keys := coreStore{h.config.SessionStore}, make([]string, len(files))
-	for i, f := range files {
-		keys[i] = f.key
-		_, err := store.change(ctx, f.key, directRecordPage, true, func([]byte) []byte { return f.value })
-		if err != nil {
-			return fmt.Errorf("the SessionStore did not take an address: %w", err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// A store that changes the value is of no use here. A store that does not have it yet
-	// can be a replica that is a little behind.
-	if _, err := h.directUpload(ctx, keys[0]); err != nil {
-		return err
-	}
-	return h.limitDirect(ctx, groupID, keys)
-}
-
-// directUpload returns the file of a key, or a file without an ID if there is none.
-func (h *liveHandler) directUpload(ctx context.Context, key string) (directUpload, error) {
-	record, err := coreStore{h.config.SessionStore}.get(ctx, key, directRecordPage)
-	if err != nil || record.version == 0 {
-		return directUpload{}, err
-	}
-	var file directUpload
-	if err := jsonutil.API.Unmarshal(record.data, &file); err != nil {
-		return directUpload{}, fmt.Errorf("the SessionStore did not return the address that it took: %w", err)
-	}
-	file.version = record.version
-	if file.Until < time.Now().Unix() {
-		return directUpload{}, nil
-	}
-	return file, nil
-}
-
-// limitDirect removes the oldest files of a session that has too many. If the session
-// starts one of these files again at the same moment, with the same address, the file can
-// go too. Its upload then gets errUnknownUpload.
-//
-// The list and the new files are in the store before the old files go. So if the store is
-// too slow for this, the old files stay for their lifetime, and that is no error.
-func (h *liveHandler) limitDirect(ctx context.Context, groupID string, added []string) error {
-	old, err := h.listDirect(ctx, groupID, added)
-	if err != nil {
-		return err
-	}
-	// The list no longer has these files, so this is the only time to remove them.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), directWriteTime)
-	defer cancel()
 	store := coreStore{h.config.SessionStore}
-	for i, key := range old {
-		if err := ctx.Err(); err != nil {
-			slog.Warn("The SessionStore is too slow to remove the old addresses of Direct uploads",
-				slog.String("component", "upload_handler"),
-				slog.Int("left", len(old)-i),
-				slog.Any("error", err))
-			return nil
+	ended, err := store.ended(r.Context(), store.session(groupID))
+	for i, f := range files {
+		if f == nil {
+			continue
 		}
-		logFailed(slog.LevelWarn, "Failed to remove an old address of a Direct upload", store.delete(ctx, key))
-	}
-	return nil
-}
-
-// listDirect adds files to the list of a session, and returns the oldest ones that the
-// list has no room for.
-func (h *liveHandler) listDirect(ctx context.Context, groupID string, added []string) (old []string, err error) {
-	_, err = coreStore{h.config.SessionStore}.change(ctx, directKey(groupID), directListPage, false, func(list []byte) []byte {
-		list, old = addDirectKeys(list, added)
-		return list
-	})
-	return old, err
-}
-
-// addDirectKeys adds keys to a list, and returns the oldest ones that it has no room for.
-// A list is one JSON string with the hashes of the keys, the oldest first. All have the
-// same size, so a start of a session with many files does not parse them. If the record
-// is no list, the count begins again.
-func addDirectKeys(record []byte, added []string) (list []byte, old []string) {
-	isNew := make(map[string]bool, len(added))
-	for _, key := range added {
-		isNew[strings.TrimPrefix(key, directPrefix)] = true
-	}
-	var hashes []byte
-	if n := len(record) - 2; n > 0 && n%directHashSize == 0 && record[0] == '"' {
-		hashes = record[1 : n+1]
-	}
-	list = make([]byte, 0, len(hashes)+len(isNew)*directHashSize+2)
-	list = append(list, '"')
-	for hash := range slices.Chunk(hashes, directHashSize) {
-		if !isNew[string(hash)] {
-			list = append(list, hash...)
+		started := time.UnixMilli(f.Started)
+		if err != nil || !started.After(ended) || time.Since(started) > directLifetime {
+			files[i] = nil
 		}
 	}
-	for hash := range isNew {
-		list = append(list, hash...)
-	}
-	if extra := len(list) - 1 - maxDirectFiles*directHashSize; extra > 0 {
-		for hash := range slices.Chunk(list[1:1+extra], directHashSize) {
-			old = append(old, directPrefix+string(hash))
-		}
-		list = append(list[:1], list[1+extra:]...)
-	}
-	return append(list, '"'), old
+	return files, err
 }

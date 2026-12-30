@@ -293,6 +293,24 @@ func TestRequiredCheckbox(t *testing.T) {
 	if err := newActionData(ticked).BindAndValidate(&form{}, validator.New()); err != nil {
 		t.Error(err)
 	}
+
+	schema := ExtractFormSchema([]string{`<form><input id="ok" type="checkbox" name="ok" required>` +
+		`<input type="checkbox" name="task" value="61977923" required></form>`})
+	validate := func(data map[string]any) error {
+		return NewContext(context.Background(), "save", data).WithFormSchema(schema).ValidateForm()
+	}
+	// The client sends false or an empty list. A form without JavaScript sends nothing.
+	for _, data := range []map[string]any{{"ok": false, "task": false}, {"ok": false, "task": []any{}}, {}} {
+		var errs MultiError
+		if err := validate(data); !errors.As(err, &errs) || len(errs) != 2 {
+			t.Errorf("%v: %v", data, err)
+		}
+	}
+	for _, data := range []map[string]any{{"ok": true, "task": "61977923"}, {"ok": "on", "task": []any{"61977923"}}} {
+		if err := validate(data); err != nil {
+			t.Errorf("%v: %v", data, err)
+		}
+	}
 }
 
 func TestFormRulesReadText(t *testing.T) {
@@ -384,5 +402,156 @@ func TestSpacesAreNotEnough(t *testing.T) {
 	f = form{Owner: "me"}
 	if err := newActionData(full).BindAndValidate(&f, validator.New()); err != nil || f.Title != " a " {
 		t.Errorf("%v, title %q", err, f.Title)
+	}
+}
+
+// listForm has the types that hold one value, and those that hold a list.
+type listForm struct {
+	S   string
+	I   int
+	U   uint8
+	F   float64
+	B   bool
+	P   *int
+	D   formDay
+	T   time.Time
+	J   json.Number
+	Q   int `json:",string"`
+	Raw []byte
+	Bit formBits
+	L   []string
+	N   []int
+	A   any
+	M   map[string]int
+}
+
+// formBits reads one text or a list with its own UnmarshalJSON.
+type formBits struct{ names string }
+
+func (b *formBits) UnmarshalJSON(data []byte) error {
+	var list []string
+	if err := json.Unmarshal(data, &list); err != nil {
+		return err
+	}
+	b.names = strings.Join(list, "+")
+	return nil
+}
+
+// TestLastOfList: two shown fields with one name, and a select with multiple, arrive as
+// a list. A type for one value gets the last one, as from the released client.
+func TestLastOfList(t *testing.T) {
+	const day = "2026-12-30T00:00:00Z"
+	date, err := time.Parse(time.RFC3339, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nine := 9
+	for field, tc := range map[string]struct {
+		sent []any
+		want listForm
+	}{
+		"S":   {[]any{"", "abc"}, listForm{S: "abc"}},
+		"I":   {[]any{"5", "9"}, listForm{I: 9}},
+		"U":   {[]any{"5", "9"}, listForm{U: 9}},
+		"F":   {[]any{"5", "9.5"}, listForm{F: 9.5}},
+		"B":   {[]any{"false", "on"}, listForm{B: true}},
+		"P":   {[]any{"5", "9"}, listForm{P: &nine}},
+		"D":   {[]any{"shut", "open"}, listForm{D: 1}},
+		"T":   {[]any{"", day}, listForm{T: date}},
+		"J":   {[]any{"5", "9"}, listForm{J: "9"}},
+		"Q":   {[]any{"5", "9"}, listForm{Q: 9}},
+		"Raw": {[]any{"", "Z29sZA=="}, listForm{Raw: []byte("gold")}},
+		"Bit": {[]any{"a", "b"}, listForm{Bit: formBits{"a+b"}}},
+		"L":   {[]any{"a", "b"}, listForm{L: []string{"a", "b"}}},
+		"N":   {[]any{"5", "9"}, listForm{N: []int{5, 9}}},
+		"A":   {[]any{"a", "b"}, listForm{A: []any{"a", "b"}}},
+	} {
+		var got listForm
+		if err := asSent(t, map[string]any{field: tc.sent}).Bind(&got); err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %+v, %v", field, got, err)
+		}
+	}
+	// A select without a choice sends an empty list. It counts as an empty field, so a text
+	// gets empty, and a number keeps its value.
+	for field, change := range map[string]func(*listForm){
+		"S": func(f *listForm) { f.S = "" },
+		"B": func(f *listForm) { f.B = false },
+		"L": func(f *listForm) { f.L = []string{} },
+		"N": func(f *listForm) { f.N = []int{} },
+		"J": func(f *listForm) { f.J = "" }, // it reads the list itself
+		"I": func(*listForm) {}, "U": func(*listForm) {}, "F": func(*listForm) {}, "P": func(*listForm) {},
+		"D": func(*listForm) {}, "T": func(*listForm) {}, "Q": func(*listForm) {},
+	} {
+		old := func() listForm {
+			return listForm{S: "old", I: 3, U: 3, F: 3, B: true, P: &nine, D: 1, T: date, J: "9", Q: 3, L: []string{"a"}, N: []int{3}}
+		}
+		got, want := old(), old()
+		change(&want)
+		if err := asSent(t, map[string]any{field: []any{}}).Bind(&got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s, an empty list: %+v, %v", field, got, err)
+		}
+	}
+	text := "old"
+	pointer := struct{ S *string }{&text}
+	if err := asSent(t, map[string]any{"S": []any{}}).Bind(&pointer); err != nil || pointer.S == nil || *pointer.S != "" {
+		t.Errorf("a pointer to a text, an empty list: %+v, %v", pointer, err)
+	}
+	var m listForm
+	if err := asSent(t, map[string]any{"M": map[string]any{"a": []any{"5", "9"}, "b": []any{}}}).Bind(&m); err != nil || !reflect.DeepEqual(m.M, map[string]int{"a": 9}) {
+		t.Errorf("a map: %+v, %v", m.M, err)
+	}
+
+	data := asSent(t, map[string]any{"v": []any{"off", "9"}, "none": []any{}})
+	if s, i, f, b := data.GetString("v"), data.GetInt("v"), data.GetFloat("v"), data.GetBool("v"); s != "9" || i != 9 || f != 9 || !b {
+		t.Errorf("the Get functions give %q %d %v %v", s, i, f, b)
+	}
+	if !reflect.DeepEqual(data.Get("v"), []any{"off", "9"}) || !data.Has("none") {
+		t.Errorf("Get gives %v", data.Get("v"))
+	}
+	if _, ok := data.GetStringOk("none"); ok {
+		t.Error("an empty list has a text")
+	}
+	if _, ok := data.GetIntOk("none"); ok {
+		t.Error("an empty list has a number")
+	}
+}
+
+// TestRulesOfList: ValidateForm checks the last value of a list, because Bind gives this
+// one to a field for one value.
+func TestRulesOfList(t *testing.T) {
+	schema := ExtractFormSchema([]string{`<form><input name="n" type="number" min="2" max="5"><input name="n" type="range">` +
+		`<input name="mail" type="email"><input name="q" required><input name="q">` +
+		`<select name="kind" required><option value="">Choose</option><option>own</option></select><input name="kind">` +
+		`<input type="checkbox" name="days" value="mon" required><input type="checkbox" name="days" value="tue">` +
+		`<input type="email" multiple name="to"></form>`})
+	for _, tc := range []struct {
+		field string
+		sent  []any
+		want  string
+	}{
+		{"n", []any{"3", "4"}, ""},
+		{"n", []any{"3", "9999"}, "at most"},
+		{"n", []any{"9999", "3"}, ""},
+		{"n", []any{"", "3"}, ""},
+		{"mail", []any{"", "a@b.de"}, ""},
+		{"mail", []any{"x", "a@b.de"}, ""},
+		{"mail", []any{"x", "y"}, "valid email"},
+		{"mail", []any{"a@b.de", "y"}, "valid email"},
+		{"q", []any{"", "abc"}, ""},
+		{"q", []any{"", ""}, "required"},
+		{"q", []any{"abc", " "}, "required"},
+		{"q", []any{}, "required"},
+		{"kind", []any{"", "my own"}, ""},
+		{"kind", []any{"own", ""}, "required"},
+		{"days", []any{}, "required"},
+		{"days", []any{"tue"}, ""},
+		{"to", []any{"a@b.de, c@d.de"}, "valid email"}, // as in the released version
+	} {
+		data := map[string]any{"q": "x", "kind": "own", "days": "mon", tc.field: tc.sent}
+		err := NewContext(context.Background(), "save", data).WithFormSchema(schema).ValidateForm()
+		var errs MultiError
+		if errors.As(err, &errs); len(errs) > 1 || (tc.want == "") != (err == nil) || !strings.Contains(fmt.Sprint(err), tc.want) {
+			t.Errorf("%s %v: %v, want %q", tc.field, tc.sent, err, tc.want)
+		}
 	}
 }

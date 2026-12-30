@@ -215,6 +215,15 @@ func (a *ActionData) value(key string) interface{} {
 	return v
 }
 
+// one is value for a field of which the app wants one value.
+func (a *ActionData) one(key string) interface{} {
+	v := a.value(key)
+	if list, ok := v.([]interface{}); ok {
+		v, _ = lastOf(list)
+	}
+	return v
+}
+
 func (a *ActionData) read(keys ...string) {
 	a.reads.mu.Lock()
 	defer a.reads.mu.Unlock()
@@ -257,6 +266,10 @@ func NewActionData(data map[string]interface{}) *ActionData {
 //     not for a list inside a list. A []byte still reads base64.
 //   - false into a string, a number or a list gives the zero value. The client
 //     sends it for a checkbox without a tick, and a plain form sends nothing.
+//   - A list into a field for one value gives the last value of the list, and an empty
+//     list counts as absent. Two fields with one name send a list, for example a slider
+//     with a number field beside it. A type with UnmarshalJSON gets the full list if
+//     it reads lists.
 //
 // A value that fits none of these is left for the decoder to reject. A field
 // whose type implements json.Unmarshaler or encoding.TextUnmarshaler receives
@@ -418,12 +431,10 @@ func (a *ActionData) GetString(key string) string {
 // This method handles both string values and JSON numbers (float64), since the
 // client converts the text "1" of a button or a data-* attribute to a number.
 func (a *ActionData) GetStringOk(key string) (string, bool) {
-	// Handle string values directly
-	if v, ok := a.value(key).(string); ok {
+	switch v := a.one(key).(type) {
+	case string:
 		return v, true
-	}
-	// A JSON number: give back the text the client parsed it from.
-	if v, ok := a.value(key).(float64); ok {
+	case float64: // a JSON number: give back the text the client parsed it from
 		return formatNumber(v), true
 	}
 	return "", false
@@ -464,7 +475,7 @@ func (a *ActionData) GetInt(key string) int {
 //     float to an int would hide caller mistakes when a map entry meant
 //     for a string field or a float-typed field gets routed to GetInt.
 func (a *ActionData) GetIntOk(key string) (int, bool) {
-	switch v := a.value(key).(type) {
+	switch v := a.one(key).(type) {
 	case int:
 		return v, true
 	case int8:
@@ -550,7 +561,7 @@ func (a *ActionData) GetFloat(key string) float64 {
 // than 2^53 (int64 and uint64) lose precision during conversion. Callers
 // needing exact large integer round-trips should use GetInt instead.
 func (a *ActionData) GetFloatOk(key string) (float64, bool) {
-	switch v := a.value(key).(type) {
+	switch v := a.one(key).(type) {
 	case float64:
 		return v, true
 	case float32:
@@ -599,7 +610,7 @@ func (a *ActionData) GetBool(key string) bool {
 // GetBoolOk extracts a bool value with explicit success indicator.
 // Returns (value, true) if key exists and has a bool, a number or a text.
 // Returns (false, false) if the key doesn't exist, the text is empty, or the value
-// is something else, for example a list.
+// is something else. Of a list, the last value counts.
 //
 //   - A text is false if it is "false", "0", "off" or "no", in any case and with
 //     spaces around it. Each other text is true, because the value of a ticked
@@ -613,7 +624,7 @@ func (a *ActionData) GetBool(key string) bool {
 // and a plain form sends the value ("on" if there is none), or nothing without a
 // tick.
 func (a *ActionData) GetBoolOk(key string) (bool, bool) {
-	switch v := a.value(key).(type) {
+	switch v := a.one(key).(type) {
 	case bool:
 		return v, true
 	case string:

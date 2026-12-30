@@ -269,11 +269,11 @@
   "frames": [
    {
     "dir": "to server",
-    "bytes": 41,
+    "bytes": 43,
     "data": {
      "action": "toggle",
      "data": {
-      "id": 2
+      "id": "2"
      },
      "n": 2
     }

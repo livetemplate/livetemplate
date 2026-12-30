@@ -85,9 +85,9 @@ func TestInspectActions(t *testing.T) {
 
 func TestOfferedActions(t *testing.T) {
 	for page, want := range map[string][]string{
-		`<button name="addItem">+</button>`:                                              {"add_item"},
-		`<form><button>Go</button></form>`:                                               {"submit"},
-		`<form lvt-form:action="send"></form>`:                                           {"send"},
+		`<button name="addItem">+</button>`: {"add_item"},
+		`<form><button>Go</button></form>`:  {"submit"},
+		`<form name="send"></form>`:         {"send"},
 		`<form method="POST"><input type="hidden" name="lvt-action" value="buy"></form>`: {"buy", "submit"},
 		`<div lvt-on:click="open">x</div>`:                                               {"open"},
 		`<textarea name="t"></textarea>`:                                                 {"change"},

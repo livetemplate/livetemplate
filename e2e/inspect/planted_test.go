@@ -237,7 +237,7 @@ func plantedClient(t *testing.T, c change) []byte {
 	if err := os.WriteFile(filepath.Join(tmp, c.file), []byte(strings.Replace(string(code), c.from, c.to, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(filepath.Join(tmp, "node_modules/.bin/esbuild"), "livetemplate-client.ts", "--bundle", "--format=iife", "--global-name=LiveTemplateClient", "--outfile=bundle.js")
+	cmd := exec.Command(filepath.Join(tmp, "node_modules/.bin/esbuild"), "browser.ts", "--bundle", "--format=iife", "--global-name=LiveTemplateClient", "--outfile=bundle.js")
 	cmd.Dir = tmp
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("esbuild: %v\n%s", err, out)

@@ -12,12 +12,19 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/gorilla/websocket"
 	lt "github.com/livetemplate/livetemplate"
+	"github.com/livetemplate/livetemplate/pubsub"
 )
 
 type restartState struct {
 	Clicks int `lvt:"persist"`
 	News   string
 }
+
+// otherServers says that the app has more than one server. The test sends nothing over it.
+type otherServers struct{ pubsub.Broadcaster }
+
+func (otherServers) Start() error                                                 { return nil }
+func (otherServers) RegisterServerActionHandler(pubsub.ServerActionHandler) error { return nil }
 
 type restartCtrl struct{ sockets *atomic.Int32 }
 
@@ -38,14 +45,14 @@ func (restartCtrl) Tell(s restartState, ctx *lt.Context) (restartState, error) {
 	return s, nil
 }
 
-// TestRestartDuringClicks: a user clicks during the restart of a server with many pages. The
+// TestRestartDuringClicks: a user clicks during the restart of one of several servers. The
 // page waits for its group, then works over HTTP, and then connects to the new server.
 func TestRestartDuringClicks(t *testing.T) {
 	store := lt.NewMemorySessionStore() // as Redis, both servers have it
 	t.Cleanup(store.Close)
 	start := func() (lt.LiveHandler, *atomic.Int32) {
 		c := restartCtrl{new(atomic.Int32)}
-		return lt.Must(lt.New("restart", lt.WithSessionStore(store), lt.WithTopicACL(func(string, string, *http.Request) (bool, error) { return true, nil }),
+		return lt.Must(lt.New("restart", lt.WithSessionStore(store), lt.WithPubSubBroadcaster(otherServers{}), lt.WithTopicACL(func(string, string, *http.Request) (bool, error) { return true, nil }),
 			lt.WithParseText(`<!DOCTYPE html><html><head><title>R</title></head><body data-lvt-heartbeat-ms="1000">
 <p>{{.Clicks}}</p><output>{{.News}}</output><button name="click">Click</button><form><textarea name="text"></textarea></form><script src="/client.js"></script></body></html>`))).
 			Handle(c, lt.AsState(&restartState{})), c.sockets

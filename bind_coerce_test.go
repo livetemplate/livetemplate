@@ -323,7 +323,6 @@ func TestBind_RejectsWhatIsNotANumber(t *testing.T) {
 		{"qty": "9.50"},
 		{"count": "256"},
 		{"count": "-1"},
-		{"active": []interface{}{"on"}},
 	}
 	for _, data := range cases {
 		var in bindInput

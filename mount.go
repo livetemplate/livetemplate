@@ -83,9 +83,9 @@ type LiveHandler interface {
 	//
 	// It performs the following steps:
 	//  1. Stops accepting new WebSocket connections
-	//  2. Sends close frames to all active WebSocket connections. With 100 or more,
-	//     it does this in groups, over 5 seconds or half of the time of the context.
-	//     A page works until its turn
+	//  2. Sends close frames to all active WebSocket connections. With a PubSub
+	//     broadcaster and 100 pages or more, it does this in groups, over 5 seconds or
+	//     half of the time of the context. A page works until its turn
 	//  3. Waits until the connections end and no action runs on them
 	//
 	// The context timeout controls how long to wait for connections to close.

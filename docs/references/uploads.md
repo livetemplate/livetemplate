@@ -84,27 +84,26 @@ straight to S3/GCS/etc. via a presigned URL — they never touch the server. Rea
 the reference from `entry.ExternalRef`. (Setting `External` without an explicit
 `Mode` is treated as Direct for backward compatibility.)
 
-An action only gets an address that the presigner gave to this session, on this page,
-for this field and file name. A page is the path of the URL without its query. For any
-other address, the field shows an error. The browser sent the file itself, so check its
-real size and type in the storage.
+An action only gets an address that the presigner gave to this session and user, on this
+page, for this field and file name. A page is the path of the URL without its query. For
+any other address, the field shows an error. The browser sent the file itself, so check
+its real size and type in the storage.
 
-Without a WebSocket, core keeps the addresses in the `SessionStore`:
+Over a WebSocket, the connection keeps the addresses. Without one, or if the connection
+is lost before the end, the browser keeps each address as an encrypted text. It can
+neither read nor change this text, and sends it back when the file is in the storage:
 
-- An address stays for 24 hours, or for the lifetime of a session in your store if that
-  is shorter (`WithCleanupTTL`, `WithSessionTTL`). The upload must end in this time.
-- One session has room for 1,000 addresses, and the oldest go first. One choice can have
-  1,000 files, or `MaxEntries` if that is less.
-- There is no limit for all sessions together, and a browser without a cookie gets a new
-  session. One address takes about 370 bytes in the memory. So set `MaxEntries` if each
-  visitor can start an upload, or limit the visitors with `WithActionGuard`. It sees the
-  action `upload_start`.
-- Several servers need a store that they share, such as `RedisSessionStore`.
-- In a store of your own, their session begins with `lvt-direct-uploads:`.
-- If your store returns an error or changes the data, core refuses each upload
-  without a WebSocket at its start. The server log names the `SessionStore`.
-- Over a WebSocket, an upload does not wait for the store. The connection knows its own
-  addresses, and needs the store only if it is lost before the end.
+- The upload must end in 24 hours. After `ctx.EndSession()`, an address of before does not
+  work any more.
+- One choice can have 1,000 files, or `MaxEntries` if that is less.
+- Several servers need [`WithPubSubBroadcaster`](pubsub.md#keysharer-interface), because
+  the text opens only with the secret of the server that made it. With a broadcaster, all
+  servers share one secret. Without one, the upload must end on the server where it
+  started, and before this server starts again.
+- `GetCompletedUploads` gives the size and the type that the browser sent at the start,
+  also if your `Presigner` changed them in the entry.
+- An action can get the same file two times if the browser repeats its request. If you
+  must save a file one time only, compare `entry.ExternalRef`.
 
 ### Proxied — stream through the server with zero local disk
 
@@ -695,15 +694,16 @@ Core shows this error on the upload's field when the file has fewer or more byte
 
 ### "the upload is not known or too old"
 
-Core shows this error at the end of a Direct upload without a WebSocket. It has no record that it gave this address to this session, on this page, for this field and file name. The server log has a warning. These are the usual causes:
+Core shows this error at the end of a Direct upload without a WebSocket. This session and user did not start the upload on this page, for this field and file name, or it is too old. The server log has a warning. These are the usual causes:
 
-- Several servers do not share one `SessionStore`, or a server with a store in memory started again during the upload.
+- The upload ended on a different server, and the servers have no broadcaster. Without a broadcaster, a restart during the upload has the same effect. Use `WithPubSubBroadcaster`.
+- Redis was away, so the servers did not share their secret. The server log has a warning. Core asks Redis again at the next upload, but at most each 10 seconds.
 - The browser did not send the session cookie.
-- The session changed during the upload, for example because the user signed in. The same happens if your `Authenticator` returns a new session group for each request.
+- The session or the user changed during the upload, for example because the user signed in or out. The same happens if your `Authenticator` returns a new session group for each request.
 - The user went to a page with a different path before the upload ended.
-- The `SessionStore` did not answer at the end of the upload.
-- The upload took more than 24 hours, or more than the lifetime of a session in your `SessionStore`.
-- The session started more than 1,000 other uploads in the meantime.
+- The `SessionStore` did not answer at the end of the upload, so core did not know if the user signed out.
+- The upload took more than 24 hours.
+- An open page has a client from before the sealed text. Reload the page.
 
 ### File Rejected by Validation
 

@@ -914,9 +914,11 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		time.Sleep(50 * time.Millisecond) // the request finds its WebSocket. If it is later, the cell gives the same.
 	case "address":
 		answer := b.upload(path, "start", map[string]any{"files": []map[string]any{{"name": word, "type": "text/plain", "size": 10}}})
-		if address = regexp.MustCompile(`https://files.example/\w+`).FindString(answer); address == "" {
+		found := regexp.MustCompile(`"sealed":"([^"]+)"`).FindStringSubmatch(answer)
+		if found == nil {
 			t.Fatal("NO PROOF: the first person gets no address: ", answer)
 		}
+		address = found[1]
 	case "flash":
 		control := tpNewBrowser(t, srv)
 		control.get("/auth/login?user=control" + ann)
@@ -1199,7 +1201,7 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		b.must(b.do("POST", path, strings.NewReader(`{"action":"set","data":{"f":"persist","word":"`+word+`"}}`), h))
 	}
 	if kind == "address" {
-		b.upload(path, "complete", map[string]any{"entries": []map[string]any{{"ref": address, "client_name": word, "client_type": "text/plain", "client_size": 10}}})
+		b.upload(path, "complete", map[string]any{"entries": []map[string]any{{"sealed": address, "client_name": word}}})
 	}
 	look("HTML of a reload", b.get(path).body)
 

@@ -45,7 +45,7 @@ In each step, I examine your apps for these problems and fix them.
 
 ## The release after M5
 
-Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then comes out sooner, and the repairs of the leaks do not need these parts. The faster way to run a page comes first in that release.
+Five parts of M5 move out of it, as you decided on 2026-12-30. M5 then comes out sooner, and the repairs of the leaks do not need these parts. The faster way to run a page comes first in that release.
 
 | Part | What the user or the developer gets | More |
 |---|---|---|
@@ -54,7 +54,10 @@ Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then
 | 3. A page goes on after a short break | An opened row stays open after a tunnel | [Design](details/m5i.md#for-the-release-after-m5) |
 | 4. "Loading" at once without a WebSocket | The user can click on while a slow report runs | [Design](details/m5d.md#for-the-release-after-m5) |
 | 5. The memory limit, in apps from lvt | The app knows the memory limit of its container | [Design](details/m5h.md#for-the-release-after-m5) |
+| 6. Go types for PocketBase, in a release of lvt | A developer reads and writes records with less code, and a wrong field name does not compile. A new app starts without a database | [Design](details/m5i.md#pocketbase-with-go-types-after-m5) |
 | Possibly later: shared lists | A change for many viewers of the same list is faster | [The last part below](#after-m5-core-runs-the-page-itself) |
+
+Part 6 can come out alone, before or after the other parts. It is a release of lvt only, because the core of M5 has all that it needs.
 
 [M5](m5.md#what-moves-to-the-release-after-m5) says what a user sees until then.
 

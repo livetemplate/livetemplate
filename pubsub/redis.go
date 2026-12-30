@@ -19,6 +19,7 @@ var _ GroupActionBroadcaster = (*RedisBroadcaster)(nil)
 var _ GroupActionSubscriber = (*RedisBroadcaster)(nil)
 var _ TopicActionBroadcaster = (*RedisBroadcaster)(nil)
 var _ TopicChannelSubscriber = (*RedisBroadcaster)(nil)
+var _ KeySharer = (*RedisBroadcaster)(nil)
 
 // The names of the Redis channels.
 const (
@@ -27,6 +28,9 @@ const (
 	channelGroupAction  = "livetemplate:groupaction:group:" // Group-scoped broadcast actions channel
 	channelTopic        = "livetemplate:topic:"             // Pub/sub topic actions channel (exact SUBSCRIBE; Phase 3 adds PSUBSCRIBE)
 )
+
+// secretKey is the only key that a RedisBroadcaster stores. It has no end.
+const secretKey = "livetemplate:secret"
 
 // RedisBroadcaster sends actions to the other instances of an app, and gets
 // theirs, over Redis Pub/Sub. It ignores its own messages, because an instance
@@ -1291,4 +1295,20 @@ func (b *RedisBroadcaster) Close() error {
 		slog.String("component", "redis_broadcaster"),
 		slog.String("instance_id", b.instanceID))
 	return nil
+}
+
+// SharedKey implements KeySharer.
+func (b *RedisBroadcaster) SharedKey(ctx context.Context, mine []byte) ([]byte, error) {
+	isMine, err := b.client.SetNX(ctx, secretKey, mine, 0).Result()
+	if err != nil {
+		return nil, fmt.Errorf("failed to share the secret: %w", err)
+	}
+	if isMine {
+		return mine, nil
+	}
+	shared, err := b.client.Get(ctx, secretKey).Bytes()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the shared secret: %w", err)
+	}
+	return shared, nil
 }

@@ -397,7 +397,7 @@ func TestInspectHTTPKeepsLimits(t *testing.T) {
 func TestInspectHTTPUpload(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	srv, cookies := newDirectServer(t, &directController{}, WithInspect(rec))
-	const raw = `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","type":"image/png","size":1,"ref":"https://cdn.example/a.png"}]}`
+	const raw = `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","sealed":"text-of-the-start"}]}`
 	resp := postUpload(t, srv.URL, "complete", raw, cookies)
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

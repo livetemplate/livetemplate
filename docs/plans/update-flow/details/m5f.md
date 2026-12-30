@@ -20,7 +20,7 @@ The owner answered the five questions on 2026-12-26, each as recommended (a). Th
 | A | One reader for all requests with files | core, only new files in `internal/upload/` | nothing | ☐ built, `/simplify` is open |
 | B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | nothing | ☐ built. The four modules wait for a page that uses them. `/simplify` is open for `file-request.ts` |
 | C | The generator and lvtpb | lvt | nothing | ☐ built, `/simplify` is open |
-| D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core, client | A, and the core part of M5b Phase E. The sealed record waits for nothing | ☐ |
+| D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core, client | A, and the core part of M5b Phase E | ☐ the sealed record of direct uploads is built, the rest is open |
 | E | The client sends all files over HTTP. The old way goes | client, core, lvt, docs | B, D, M5d Phases C and E, [M5e](m5e.md) Phase C, because both change the code for a submit | ☐ |
 | F | The rule for the input | client | E | ☐ |
 | G | All suites, the speed, the docs | all | F | ☐ |
@@ -129,14 +129,20 @@ The progress moves, the page stays usable, and an error names its file:
     - because: otherwise a refused form sends the file again, and `OnUpload` runs two times for one file. The session store goes away with M5i Phase F
     - The text has the id, the name, the type, the size, the place and an end after 24 hours. It is encrypted (AES-GCM), because the place in a storage can be private
     - Its key comes from a secret and from the session, the user, the template, the path and the field. So the text of one person, page or field is of no use to a different one (ran, 2026-12-30)
-    - The secret is random for each process. With a broadcaster, all servers share one in Redis, through an optional method, as `DynamicSubscriber` does today. So an upload can end on a different server and after a restart (ran, 2026-12-30)
-      - If Redis is away, each server has its own secret. Core asks again at the next start, or at an end that it cannot open, but at most each 10 seconds. It also accepts the two secrets before the last one
+    - The secret is random for each process. With a broadcaster, all servers share one in Redis, through the optional interface `pubsub.KeySharer`. So an upload can end on a different server and after a restart (ran, 2026-12-30)
+      - If Redis is away, each server has its own secret. Core asks again at the next start, or at an end that it cannot open, but at most each 10 seconds. It also accepts the two secrets before the last one. Ends that arrive during a question wait for its answer, for 2 seconds at most
       - Without a broadcaster, an upload that ends after a restart or on a different server is "missing", and decision 8 sends the file again
-    - A start for one file is as fast as today, and one for 100 files needs 1.27 ms and not 1.08 ms. The answer for 100 files has 157 KB and not 72 KB, with addresses of 500 letters (ran, 2026-12-30). In the trial, `direct_uploads.go` has 184 lines and not 269, and all writes to the store go
+    - The speed over HTTP, against the code before (ran, 2026-12-30, with addresses of 500 letters):
+      - A start for one file: 50 microseconds, as before. For 100 files: 1.96 and not 1.92 ms. The answer for 100 files has 159 KB and not 72 KB
+      - An end for one file: 59 and not 56 microseconds. For 100 files: 1.1 and not 1.6 ms
     - A text that comes two times is accepted two times, as today. The client can thus repeat a request whose answer got lost
     - alternative: a signature on the address itself | because: the storage signs the address, and a change breaks it. An app can also have its own uploader that reads it
     - alternative: a table in the memory of the server | because: it needs limits for each browser, and it fails with two servers
-    - With addresses of 1,500 letters, `MaxMessageSize` (1 MB) stops the end of about 460 files in one message, and today of about 660 (calculated). The client sends the ends in several messages
+    - The client sends one end for each file, so no message gets too large for `MaxMessageSize` (ran, 600 files in jest)
+    - An end after `ctx.EndSession()` is refused: the text has the time of its start, and core compares it with the mark of the sign-out (`TestEndSession_AddressOfBefore`)
+    - The page in the key is the template name and the path of the request (`uploadScope`). A hash of the session can go there too (open)
+    - If the connection of the start is lost, the client ends the upload over HTTP with the text. A new WebSocket does not change this. Before, this end got lost
+    - An open page with the released client sends no text. It gets "upload the file again", and nothing is saved (ran in Chrome)
 12. A field with `lvt-upload-with` goes with the file in each mode, also to `Upload<Field>Complete`. The client reads it at the choice. This ends issue 508.
     - because: today the client reads it when the bytes go (read). An update between the two gives the file to a different record
 13. `Upload<Field>Complete` gets only the file of its own request. With three files, it runs three times, each time with one file.
@@ -284,14 +290,14 @@ Built (read): `Unwrap` in both kits, and `lvtpb/bodylimit.go`. The three tests e
 
 ### Phase D: the server
 
-The first commit is the sealed record of decision 11 for direct uploads, in core and client. It can start now, and Phase F of [M5i](m5i.md) needs it before the session store goes.
+The first commit is the sealed record of decision 11 for direct uploads, in core and client. It is built (2026-12-30), and Phase F of [M5i](m5i.md) needs it before the session store goes.
 
 - [ ] `/simplify` on the diff.
 - [ ] First, `TestFiles` (new, Chrome) has each line of the table below, on both transports. Where the result of today is wrong, the test expects it and has the words "until M5f". Phases D to F change each one, so nobody skips a test.
 - [ ] `TestGeneratedAppSlowUpload` (new): a file that needs 20 s arrives, in an app from each kit.
 - [ ] `TestClickDuringUpload` (new): while a body or `OnUpload` waits, an action of the same page gets its answer. This runs with and without a WebSocket, and with `-race`.
 - [ ] `TestStateAfterBody` of M5b Phase E still passes with the new reader.
-- [ ] `TestSealedForged` (new): each changed byte of a record, a cut one, one of a different session, user, page, field or handler, and one that is too old. None runs the action. `TestSealedOnOtherServer` (new): two servers with one Redis, a restart, a Redis that is away at the start and one that lost the key.
+- [ ] The sealed record: `TestSealedForged` for each changed byte and a cut record, and `TestSealedScope` for a different session, user, page, field or handler. `TestSealedEnds` for one that is too old. `TestSealedOnOtherServer` has two servers with one Redis and a restart, and `TestSealedSecretComesBack` a Redis that is away or lost the key. `TestDirectUploadInChrome` runs each way in Chrome. None runs the action (open: over HTTP, `Upload<Field>Complete` still runs with no file, as before).
 - [ ] `TestKeptFiles` (new): each case of decision 10, also a start that replaces a file that an action already used. The file of the app stays. An Async that reads the file after the action still finds it. A field with `MaxEntries: 1` has at most 10 files on the disk.
 - [ ] `TestKeptFileOfOther` (new): an id from a different session, page or field gives "missing", and the action does not run.
 - [ ] `TestActionGuard_UploadStartOverHTTP`, `TestDirectUpload_CompleteOverHTTP` and `TestDirectUploadsAtTheSameMoment` still pass. The tests about a store that is slow, behind or full go with it.
@@ -375,7 +381,6 @@ This phase also changes the generated code: the templates of a resource have `Au
 
 - Without a WebSocket, a click and a form with a file can run at the same moment. Both start from their own `Mount`, and the app writes to its database as with two tabs.
 - A record of decision 11 can arrive two times. If the app must save a file one time only, it compares `ExternalRef`, as today.
-- After a sign-out, a record from before still opens for the same session. Only the tab that uploaded the file has it.
 - Without JavaScript, `OnUpload` already ran for the first files when core sees that there are too many.
 - For a file, a hidden id also names the record. For a typed text, only `data-key` does (M4b). So a form without `data-key` can protect the photo and not the comment. `WithInspect` warns about such a form, and the forms of `lvt` have the key.
 - `.lvt.UploadError` belongs to the field. If each row of a list has the same field, each row shows the error. This is as today.

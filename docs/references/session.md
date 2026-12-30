@@ -17,7 +17,7 @@ For pushing updates from server-side code, see [Server Actions Reference](server
 
 State persistence is controlled at the field level using the `lvt:"persist"` struct tag. After each successful action (WebSocket, HTTP POST, dispatched, server-initiated), core saves the fields tagged with `lvt:"persist"` to the SessionStore, if one of them changed. Fields without the tag are ephemeral -- they start at their zero value on each page load and are populated by `Mount()` from the database, URL params, or other sources.
 
-The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and the SessionStore is never read from or written to, except for [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage).
+The SessionStore is only consulted when at least one field in the state struct has the `lvt:"persist"` tag. If no fields are tagged, the state is fully ephemeral -- equivalent to the old `WithEphemeralState()` behavior -- and no fields are read from or written to the SessionStore.
 
 ```go
 type TodoState struct {
@@ -197,7 +197,7 @@ The call does the same as in an action, one time for each visit. A visit is a pa
 - The library remembers a sign-out as long as a stored record, which is 24 hours by default. A tab that sleeps longer keeps its text. If the `SessionStore` does not answer within one second, a tab that wakes in this moment keeps its text too.
 - A form that the browser sends without the client names no page, so the library cannot refuse it.
 - A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
-- An app inside a different page, with `updateDocumentTitle: false` in the client, empties itself and connects again. It does not load that page.
+- An app inside a different page, with `embedded: true` in the client, empties itself and connects again. It does not load that page.
 
 **Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths. A tab of the first person that wakes later can also show its typed text to the next person, and save it as the next person.
 
@@ -421,7 +421,7 @@ func TestStore(t *testing.T) {
 
 This check uses the store as core does, and says which rule it breaks. It cannot find a lock in the app, a `Get` that is late only now and then, and a `Get` that hides old records.
 
-Core keeps other records in the store too. Their session begins with `lvt-`, such as `lvt-direct-uploads:` for the addresses of [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage). If a `groupID` has more than 200 bytes, your store gets `lvt-long:` and a hash of it.
+Core keeps other records in the store too. Their session begins with `lvt-`, such as the mark of a sign-out. If a `groupID` has more than 200 bytes, your store gets `lvt-long:` and a hash of it.
 
 Remove old records, for example one time each hour, as `RemoveOld` does in the example. The browser chooses the path of a page. So it can make many records, and a public app must limit its requests.
 

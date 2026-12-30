@@ -362,7 +362,10 @@ func checkDecisions(t *testing.T, cat inspect.Catalogue, r inspect.Record, s Ste
 		if err := json.Unmarshal(s.Frames[0].Data, &click); err != nil {
 			t.Fatal(err)
 		}
-		e := map[string][2]string{"add": {"e4", "form"}, "toggle": {"e1", "li"}, "tidy": {"e2", "button"}, "clear": {"e2", "button"}}[click.Action]
+		e := map[string][2]string{"add": {"e4", "form"}, "toggle": {"e2", "li"}, "tidy": {"e3", "button"}, "clear": {"e3", "button"}}[click.Action]
+		if hasRule(cat, "y8") { // the rules of v0.39.6
+			e[0] = map[string]string{"add": "e4", "toggle": "e1", "tidy": "e2", "clear": "e2"}[click.Action]
+		}
 		applies(e[0], e[1], true)
 	}
 	var kept struct {
@@ -753,7 +756,7 @@ func TestCodeNamesInDocs(t *testing.T) {
 		switch {
 		case err != nil:
 			return err
-		case d.IsDir() && (slices.Contains(forTests, path) || path != "." && strings.HasPrefix(path, ".")):
+		case d.IsDir() && (slices.Contains(forTests, path) || path != "." && strings.HasPrefix(d.Name(), ".")):
 			return fs.SkipDir
 		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") && !named[path]:
 			t.Errorf("docs/design/CODE_STRUCTURE.md does not have the file %s", path)
@@ -835,7 +838,7 @@ func TestRulesReached(t *testing.T) {
 		}
 	}
 	t.Logf("%d of %d rules", len(reached), total)
-	if len(reached) != 46 || total != 112 {
-		t.Errorf("the five updates get to %d of %d rules, want 46 of 112", len(reached), total)
+	if len(reached) != 46 || total != 114 {
+		t.Errorf("the five updates get to %d of %d rules, want 46 of 114", len(reached), total)
 	}
 }

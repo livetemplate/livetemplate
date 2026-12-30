@@ -63,6 +63,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The value of a form field is text for the handler.** The client sent `10` as a number and `true` as a bool. Now `ctx.Get("qty")` returns the string that the user typed, with its spaces, as in a form post without JavaScript. `GetInt`, `GetFloat`, `GetBool` and `Bind` give the types. A checkbox still arrives as a bool, and several with the same name as a list. The value of a button and of a `data-*` attribute is still a number or a bool when its text looks like one.
 - **For a bool, a text is true, except an empty one, `false`, `0`, `off` and `no`.** This is for `GetBool`, `GetBoolOk` and `Bind`, because the value of a ticked checkbox can be any text. Before, `GetBool` was false for a text such as `yes` or `gold`, and `Bind` gave an error. So `Bind` does not refuse a wrong text for a bool field any more. An empty text now sets a bool field to false, and before, the field kept its value. In a map of bools, an empty text gives an entry with false, and before it gave no entry.
 - **An unticked checkbox gives the zero value in `Bind`.** The client sends `false` for it. A string field now gets an empty text, and before it got the text `false`. A number or a list gave an error, and now it is 0 or empty. A pointer is nil, but a `*bool` still points to false. A field whose type has `UnmarshalText` and no `UnmarshalJSON`, such as most types for a UUID, gave an error too. Now it keeps its value, as if the form did not send it. This is also true for `false` in the data of `Session.TriggerAction` and `Publish`.
+- **An unticked checkbox is an error for `ValidateForm` in a required field.** Before, it passed, because the client sends `false` or an empty list.
+- **One act of the user sends one action.** This needs the client of this release. A click on a label or on a submit button no longer runs two actions, and only the nearest app on the page takes it.
+  - A field with its own `lvt-on:input` or `lvt-on:change` does not go to `Change()`. If your `Change()` reads it, call the same code from both methods.
+  - `lvt-debounce` and `lvt-form:action` have no effect. Use `lvt-mod:debounce` and the `name` of the button or of the form. `New` writes a warning with the file and the line of each one.
+  - `data-*` attributes and the values of buttons arrive as text. Fields with one name and a `<select multiple>` arrive as a list. `Get` gives the list. `Bind` into a type for one value, `GetString`, `GetInt`, `GetFloat` and `GetBool` give the last value, as before. `ValidateForm` also checks the last value. An empty list counts as an empty field, so `Bind` sets a string to an empty text.
+  - A field type of your own whose `UnmarshalJSON` takes only a number, for example `*big.Int`, gives an error in `Bind`, because the value of a button or of a `data-*` attribute is text now. Give the type an `UnmarshalText` in place of it, or read the value with `GetString`.
+  - `Change()` gets each named field that has no `lvt-on` of its own, also a checkbox with `lvt-on:click`. It never gets a password, a file, a private field or a field inside `lvt-ignore`.
+  - `lvt-fx:highlight` flashes only an element that the update changed, or a new one. Before, each update flashed all of them.
+  - A client for an app inside another page needs `embedded: true` in place of `updateDocumentTitle: false`.
 - **Only spaces do not fill a required field.** `ValidateForm` and `BindAndValidate` refuse them. The state gets the text as typed.
 - **`ValidateForm` refuses a text that is no number in a field with `min` or `max`.** The error is "must be a number". Before, `abc` and `1,000` passed, and `GetInt` then gave 0.
 - **`lvt-fx:` takes no trigger.** The next client removes `lvt-fx:highlight:on:click` and the other names with `:on:`. The list of attributes in the page keeps such a name whole, so that this client writes a warning for it.
@@ -181,7 +190,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Two clicks during a slow action still run if the tab then closes.** Before, core ended the connection at the first answer that it could not send, so the second click could do nothing. The network can still lose the clicks after these two.
 - **`Shutdown` also closes a WebSocket that opens at the same moment.** Before, core sent no close message to it, and `Shutdown` waited for it until its time limit. A slow sign-in or a slow network could cause this.
-- **A browser that does not answer holds `Shutdown` for 5 seconds at most**, or for 10 seconds with 100 pages or more. A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
+- **A browser that does not answer holds `Shutdown` for 5 seconds at most**, or for 10 seconds if `Shutdown` closes the pages in groups. A laptop that sleeps does not answer the close message. Before, `Shutdown` waited for it until its time limit, or for ever without one. Now core closes such a connection. `Shutdown` still waits for an action that runs.
 - **Each call of `Shutdown` has its own time limit.** Before, a second call waited as long as the first one. Then it gave no error, also if a connection was still open.
 - **A refused file does not lose the rest of a form post.** Core stopped at the first refused file, for example one that is too large. The action then did not get the fields after the file, so it could save an empty text. If the name of the action came after the file, `Submit` ran in its place. Now the action gets all fields. The error has the name of the upload, also for a file with a wrong type. This concerns apps with a Proxied upload or an upload with `Dir`.
 - **A person who has to sign in again sees the login page, also after a form with a large file.** Core answered before it read the file, and `net/http` closed the connection. Chrome then showed an error of the network in place of the redirect, and the form did nothing. Now core reads the rest of the request and throws it away, before each such answer.
@@ -251,9 +260,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the new server in the same second. With 100 pages or more, it now closes them over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages and a new server that already ran, the most `Mount` calls in one second went from 1,000 to 217.
-  - `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
-  - If the new server starts only after the old one ended, a page can wait longer for its live updates. Its clicks go over HTTP in the meantime.
+- **With several servers, a restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the other servers in the same second. An app with `WithPubSubBroadcaster` has other servers. There, `Shutdown` now closes 100 pages or more over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages, the most `Mount` calls in one second went from 1,000 to 215.
+  - In such an app, `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
+  - An app without a broadcaster closes all pages at once, as before.
   - **Call `Shutdown` of the handler before `Shutdown` of your `http.Server`.** The server does not wait for WebSockets. Without this line, a restart cuts all pages and all actions that run, as before.
 
     ```go
@@ -311,15 +320,15 @@ Update soon if your app takes uploads. The first point is the most serious one, 
   - Now core removes the file at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself.
 - **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker. Affected: v0.14.0 to v0.39.12.
   - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
-  - Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. For any other address, the field gets an error. The client does not change.
+  - Now core takes only an address that it gave to this session and user, on this page, for this field and file name. For any other address, the field gets an error. The address is good for 24 hours, and not after `ctx.EndSession()`.
+  - Core does not store these addresses. The browser gets each one as an encrypted text and sends it back at the end. The browser can neither read nor change it.
+  - **Update the client at the same time.** A client of before does not send this text. Without a WebSocket, each Direct upload then gives "the upload is not known or too old, upload the file again".
+  - **If you run several servers without sticky sessions, use `WithPubSubBroadcaster`.** Without it, an upload over HTTP can end only on the server where it started. After a restart of this server, it cannot end. With `RedisBroadcaster`, all servers share one secret in the Redis key `livetemplate:secret`. Whoever can read this key can make such addresses.
+  - A broadcaster of your own can share the secret too, with the new optional interface `pubsub.KeySharer`.
   - A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end.
-  - Core also refuses the file if the session changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
-  - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, but not longer than its context.
-  - If you run several servers, they must share one store, or each session must stay on one server.
-  - If a `SessionStore` of your own returns an error or changes the data, core refuses a Direct upload without a WebSocket.
-  - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
-  - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
-  - The completion action gets the file type from the start of the upload. Core refuses a file with a type of more than 255 characters, in each mode.
+  - Core also refuses the file if the session or the user changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
+  - Without a WebSocket, the completion action gets the type and the size that the browser sent at the start. It does not get a change that your `Presigner` made to them. Core refuses a file with a type of more than 255 characters, in each mode.
+  - Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
   - If a Direct upload without a WebSocket runs while you update core, the user must upload the file again.
 - **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage. Affected: v0.37.0 to v0.39.12.
   - This affects each app with `WithActionGuard` and an upload field.

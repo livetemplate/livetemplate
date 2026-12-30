@@ -516,7 +516,7 @@ Decode parses a message from the server, hands it to the right handler, and give
 | Message routing | Rule | Sorts a message into pong, error, upload reply, result or update. Only an update goes on to Merge. | `state/decode.ts :: decode` |
 | `expandStaticsTable` | Hydrator | Fills each `"s": <number>` with its array from the root `S` table, then deletes `S`. | `state/statics-table.ts` |
 | Decoded message | Value | The patch, the metadata (`meta`), the page title and the page tags. | `types.ts :: UpdateResponse` |
-| Bound-field scan | Detector: code that reads a template fact out of the text of statics | Finds form fields whose value is a slot, so the client can listen for changes to them. | `state/change-auto-wirer.ts :: analyzeStatics` |
+| Tick scan | Detector: code that reads a template fact out of the text of statics | Finds the checkboxes and radio buttons whose tick the template writes. | `utils/tick-fields.ts :: TickFields` |
 | First-update flag | State | Records that the first update arrived, so the loading bar is hidden once. | `livetemplate-client.ts`, `isInitialized` |
 
 **Rules, in order.** *Routing rules: which handler gets a message.* The first rule that fits decides. Only a message that rule 5 takes can have a record. The client then sends the decision with its answer.
@@ -659,7 +659,7 @@ It works in two steps. First it makes a plan, and it asks the page its questions
 | `hydratePreviews` | Hydrator | Points each `[data-lvt-upload-preview]` element at its local preview URL. | `upload/upload-handler.ts :: hydratePreviews` |
 | `FocusKeeper` | Hydrator | Gives the focus back if the update moved its element and nothing else has it. The caret and the scroll position come back too. The caret stays with its word after a new text (`dom/caret.ts`). | `dom/focus.ts :: giveBack` |
 
-After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) runs the `lvt-*` attribute handlers, `wireElements` (`state/change-auto-wirer.ts`) wires change listeners, and `handleResponse` (`state/form-lifecycle-manager.ts`) fires `lvt:done` and then `lvt:success` or `lvt:error` on the form. After a success `handleResponse` also closes an open `<dialog>` around the form. It then clears the form, unless the form has `lvt-form:preserve`.
+After the three hydrators, `runRegisteredHandlers` (`attribute-registry.ts`) runs the `lvt-*` attribute handlers, the events code reads the new elements (`events/attach.ts :: attachEvents`), and `handleResponse` (`state/form-lifecycle-manager.ts`) fires `lvt:done` and then `lvt:success` or `lvt:error` on the form. After a success `handleResponse` also closes an open `<dialog>` around the form. It then clears the form, unless the form has `lvt-form:preserve`.
 
 When the message has a title or `tags`, `actOnPage` changes `document.title` and the attributes of `<html>` and `<body>` last, also when page rule 1 left the page as it is. `dom/page-tags.ts :: PageTags` has the attributes that the server gave last. It gets the first ones from the wrapper of the first page (`data-lvt-tags`), because a script in the `<head>` runs before the client. Only a difference from these goes on the page, so what a script added stays.
 
@@ -744,7 +744,7 @@ Events turns something the user does in the page into an action message, and on 
 
 **Takes** a browser event (`Event`) and the live page inside the wrapper. The event carries its type, its target, and for some types a key or the clicked submit button. Events also takes one fact from [Connection](#b-connection): whether a transport is chosen. A transport is the way messages travel: the WebSocket, or HTTP posts when no socket opens. **Returns** an action message, a JSON object `{action, data, submitter?}`, handed to the Connection stage through `send`. `action` is the name, `data` holds the values, and `submitter` names the clicked submit button. It also returns one decision for each event: which rule sent, held or dropped it. Today the message is an untyped object (`const message: any = { action, data: {} }`), and no decision exists.
 
-**Where today:** `dom/event-delegation.ts :: setupEventDelegation` and `setupWindowEventDelegation`; `livetemplate-client.ts :: parseValue` and `send`; `state/form-lifecycle-manager.ts :: setActiveSubmission`; `state/change-auto-wirer.ts :: wireElements`; `attribute-registry.ts :: registerAttribute`. The server half is `connection.go :: socket.loop` and `mount.go :: liveHandler.handleHTTP`, then `run.go :: livePage.run` and `dispatch.go :: DispatchWithState`.
+**Where today:** `events/attach.ts :: attachEvents`, `events/find.ts :: find`, `events/line.ts`, `events/collect.ts`, `events/change.ts`, `events/mark.ts`; `livetemplate-client.ts :: sendAct` and `send`; `attribute-registry.ts :: registerAttribute`. The server half is `connection.go :: socket.loop` and `mount.go :: liveHandler.handleHTTP`, then `run.go :: livePage.run` and `dispatch.go :: DispatchWithState`.
 
 This markup has a form, a button outside a form and a row that names an action:
 
@@ -758,108 +758,64 @@ This markup has a form, a button outside a form and a row that names an action:
 |---|---|
 | types "Ship it" and presses Add | `{"action":"add","data":{"text":"Ship it"}}` |
 | clicks Remove all | `{"action":"clear","data":{}}` |
-| clicks the row | `{"action":"toggle","data":{"id":2}}` |
+| clicks the row | `{"action":"toggle","data":{"id":"2"}}` |
 
-The three messages are real output of client v0.39.5, run in jsdom.
+An **act** is one thing that the user does, for example a click or a key. The events that the browser makes from it belong to the same act. One act sends one action or none. A **gate** is a rule that can hold or drop an event before a message goes out. A **pending mark** is something the client sets on the page while an action waits for its reply.
 
-Two more words are used below. A **gate** is a rule that can hold or drop an event before a message goes out. A **pending mark** is something the client sets on the page while an action waits for its reply.
+| Part | What it does | Where |
+|---|---|---|
+| Find | Finds the element that names an action, and the action name (list `e`). | `events/find.ts :: find` |
+| Decide | Says if the act goes now, later or never (list `g`). | `events/attach.ts :: attachEvents` |
+| Line | Holds the acts that wait for a pause, and the values that they had. | `events/line.ts` |
+| Collect | Reads fields and `data-*` attributes into `data`. | `events/collect.ts` |
+| Change() | Saves a named field that has no action of its own. | `events/change.ts :: ChangeFields` |
+| Send | Opens the entry of a form, starts its uploads, and hands the message on. | `livetemplate-client.ts :: sendAct` |
+| Mark | Locks the form and the button after the message is out. | `events/mark.ts`; `state/form-lifecycle-manager.ts` |
+| First-load lock | When the wrapper has `data-lvt-loading="true"`: disables the controls of its forms until the first message. | `dom/form-disabler.ts :: FormDisabler` |
+| Attribute handlers | Code from the page that handles its own `lvt-*` attribute and may send actions. | `attribute-registry.ts :: registerAttribute` |
+| Open actions | Counts the actions, and knows which of them wait for their answer. | `state/open-actions.ts :: OpenActions` |
 
-| Part | Kind | What it does | Where |
-|---|---|---|---|
-| Document listeners | Listener: a function the browser calls when an event of one type reaches a node | One for each event type. Each runs the gate rules and the element rules. | `dom/event-delegation.ts :: setupEventDelegation`, `DELEGATED_EVENT_TYPES`, `delegatedEventTypes` |
-| Window listeners | Listener | One for each of six event types. They serve `lvt-on:window:<type>`. | `dom/event-delegation.ts :: setupWindowEventDelegation` |
-| Element rules | Rule | Find the element that names an action, and the action name. | `setupEventDelegation` (the loop `while (element && element !== currentWrapper.parentElement)`) |
-| Gate rules | Rule | Say if the event sends an action now, later or never. | `setupEventDelegation`; `keyFilterMatches`; `EventDelegationContext.hasTransport` |
-| Rate limiter | Rule | Holds or drops repeated events from one element. | `utils/rate-limit.ts :: throttle`, `debounce` |
-| Data collector | Transformer | Reads form fields and `data-*` attributes into `data`. | `setupEventDelegation` (`const handleAction`), `extractButtonData` |
-| `parseValue` | Rule | Guesses from the text of a button or a `data-*` attribute if the value is a number, a boolean or a string. | `livetemplate-client.ts :: parseValue` |
-| Redaction | Transformer | Keeps the value of a `data-lvt-redact` field in the browser and sends `{redacted: true, field}` in its place. | `dom/redact.ts :: redactActionData`, `redactFormData` |
-| Pending marks | State | The lock on the form that waits, and the `lvt:pending` event. | `state/form-lifecycle-manager.ts :: setActiveSubmission`; `dom/client-owned-state.ts :: holdAttr` |
-| First-load lock | State | When the wrapper has `data-lvt-loading="true"`: disables every input, textarea, select and button inside a `<form>` in the wrapper until the first message arrives. A button outside a form stays enabled. | `dom/form-disabler.ts :: FormDisabler`, called from `livetemplate-client.ts :: autoInit` |
-| Change auto-wirer | Rule | Sends a `change` action when the user edits a field whose value is a slot. | `state/change-auto-wirer.ts :: wireElements`, `attachListener` |
-| Attribute handlers | Value | Code from the page that handles its own `lvt-*` attribute and may send actions. | `attribute-registry.ts :: registerAttribute`, `installAttributeQueue`, `SendFn` |
-| Open actions | State | Counts the actions, and knows which of them wait for their answer. Nothing on the page uses it yet. | `state/open-actions.ts :: OpenActions` |
-| Action message | Value | `{action, data, submitter?, n?}`. `n` is the number of the action, only over a WebSocket. | no shared type today; `attribute-registry.ts :: SendFn`, `state/change-auto-wirer.ts :: ChangeMessage` and `event-spec.ts :: PendingEvent` each name `{action, data}` |
-| Decision | Decision | Names the gate that fired, the element and the reason. | not in the code today |
+**Listeners.** The client listens at the root of its page. The events that bubble in a browser have a listener from the start, and each other name that `lvt-on:` has in the page gets one. The listener for a click and a submit is on `document`, behind those of the page.
 
-**Listeners today.** `setupEventDelegation` adds one listener to `document` for each of 17 event types, in the bubble phase (`document.addEventListener(eventType, listener, false)`). The types are `click`, `submit`, `change`, `input`, `search`, `keydown`, `keyup`, `focus`, `blur`, `mouseenter`, `mouseleave` and the six drag types. `setupWindowEventDelegation` adds one listener to `window` for each of `keydown`, `keyup`, `scroll`, `resize`, `focus` and `blur`. Neither function listens in the capture phase. An event first travels down from `document` to its target (capture) and then, for most types, back up (bubble). A bubble listener on `document` never hears a type that does not bubble. Both run in `connect`, before the socket opens.
+**Which action does an element name?** The client asks each element from the target up to the root, and the first rule that fits decides. These are list `e` in `inspect/stages.json`.
 
-**Rules, in order.** For one event on `document`, gate rules 1 and 2 run first. Then the element rules run for each element, from the event's target up to the wrapper. Gate rules 4 to 8 run on the first element that names an action. Then come data rules 1 to 5 with the value rules, and then the mark rules. Data rule 6 runs last, after mark rule 5 and just before the hand-off. Today's code keeps no decision for any of these rules, and the reason names below do not exist yet. A gate that drops an event is a bare `return`.
+| | When | Then |
+|---|---|---|
+| e1 | A click that Enter in a field made. Not if no name says what the submit does and the button has its own `lvt-on:click` | no action. The submit follows |
+| e2 | The element has `lvt-on:` for this event, and its key fits. Not if its form sends the same action with this act | its value. For a key without `lvt-key`, the client also asks on |
+| e3 | A click on a button with a name, outside a form | the name of the button |
+| e4 | A submit | the name of the button, of the form, or `submit` |
+| e5 | A click on a submit button of a form | no action. The submit follows |
+| e6 | A click on a label whose field gets a click next | the action goes at once. The click on the field runs only what did not run yet |
+| e7 | A click on a select that sends its `change` | no action. The change follows |
+| e8 | None of these | ask the parent. After the root: `Change()` for a named field, or the elements that listen to the window |
 
-*Gate rules: does this event send an action now?* The first match wins.
+**What occurs with the act?** The nearest root asks these, and the first rule that fits decides. These are list `g`.
 
-1. When the event is `submit` and no transport is chosen yet: leave the event to the browser, which posts the form. Reason: `no-transport`. (`hasTransport`)
-2. When the event's target is outside the wrapper: send nothing. Reason: `outside-wrapper`.
-3. When no element from the target up to the wrapper names an action: send nothing. Reason: `no-action`.
-4. When the event is `dragenter` or `dragleave` and the pointer only moved between two parts of the element: send nothing. Reason: `drag-inside`.
-5. When the event is a drag event and the action is the empty string: do the drag work and send nothing. Reason: `drag-marker`. The drag work runs for every drag event that names an action, before gates 6 to 8, also when the action is not empty. It stores the row's `data-key` at `dragstart` and calls `preventDefault` at `dragover` and `drop`.
-6. When the event is `keydown` or `keyup` and the element's `lvt-key` does not match the key: skip this element and look for an action further up. Reason: `key-mismatch`. (`keyFilterMatches`)
-7. When the element has `lvt-mod:throttle="N"` and it ran this action for this event type less than N ms ago: drop the event. Reason: `throttled`. (`throttle`)
-8. When the element has `lvt-mod:debounce="N"` and no throttle: wait until N ms pass with no new event, then go on once. Reason: `debounced`. (`debounce`)
-9. Otherwise: collect the data, set the marks and hand the message on. Reason: `sent`.
+| | When | Then |
+|---|---|---|
+| g1 | The page cancelled the event, or this act already has its action | nothing |
+| g2 | A drag inside its own element, or an empty drag value | nothing |
+| g3 | The user composes a character, or holds Enter or the key of a form | nothing |
+| g4 | The `<fieldset>` of the form is locked, the same locked button waits, or the throttle drops a click or a submit | nothing |
+| g5 | `data-confirm`, and the user says No | nothing |
+| g6 | No action, or a form of the browser | the browser |
+| g7 | A debounce, or a throttle whose time is not over | later |
+| g8 | None of these | now, after the saves that wait |
 
-An `lvt-key` value is a key name such as `Enter`, or modifiers and a key joined by `+`, such as `Mod+Enter`. A key name alone matches only when Ctrl, Meta and Alt are up. `Mod` means Meta or Ctrl. When a value with `+` matches, the client also calls `preventDefault`. The `search` event skips gate rules 7 and 8.
+An `lvt-key` value is a key name such as `Enter`, or modifiers and a key joined by `+`, such as `Mod+Enter`.
 
-*Element rules: which action does one element name?* For each element the first match wins, and the first element with an action ends the walk.
+**What `data` holds.** One reader makes it for a WebSocket, for HTTP and for a form with a file. A text stays a text, also from `data-*` and from a button. One checkbox sends `true` or `false`, and with a `value` its value. Fields with one name and a `<select multiple>` send a list. The clicked button wins over a field, and a field over the `data-*` of its form. A field with `data-lvt-redact` sends `{redacted: true, field}`.
 
-1. When the element has `lvt-on:<event type>`: the action is the attribute's value. An empty value counts as an action only when rules 2 to 4 give none. An empty `lvt-on:click` on the button of rule 2 takes the button's `name`, and an empty `lvt-on:submit` on a form takes rules 3 and 4.
-2. When the event is `click` and the element is a `<button>` with a `name`, outside any form, not disabled, not `type="reset"` and without `commandfor`: the action is the button's `name`.
-3. When the event is `submit` and the element is a `<form>` with `lvt-form:no-intercept`: no action, so the browser posts the form.
-4. When the event is `submit` and the element is any other `<form>`: the action is the first of these that is set: the form's `lvt-form:action`, the `name` of the clicked `<button>`, the form's `name`, and then `submit`.
-5. Otherwise: the element names no action, and the walk goes on to its parent.
+**An act that waits** reads the values when it goes. If an update took the text of the user or the record of the act away, it sends the values from before. A click, a submit and an element with `lvt-key` first send the saves that wait. So does the end of the connection.
 
-When a `submit` event gets an action, the client calls `preventDefault`, so the browser does not post the form.
+**`Change()`** works only when `meta.capabilities` in a server message lists `change`. It gets each named field that has no `lvt-on` of its own for `input` or `change`. It never gets a password, a file, a private field, a field inside `lvt-ignore` or a field of a form that the browser sends. A text waits for a pause of 300 ms, or for `lvt-mod:debounce`. A choice goes at once. A date or a number that is typed only in part is not saved. A save that got no answer goes one more time.
 
-*Data rules: what `data` holds.* Every rule that matches adds its entries, in this order.
+**Marks.** A form that waits gets `aria-busy="true"`, and its first `<fieldset>` is disabled. A button with `lvt-form:disable-with` is disabled and shows that text. The client dispatches `lvt:pending` before the message goes out, and locks after it. The answer opens the form, and so does each other end of the action.
 
-1. When the element is a `<form>`: add one entry for each named field.
-   - One checkbox with its own name sends `true` or `false`. Two or more checkboxes that share a name send the list of the ticked boxes' values.
-   - A file is left out. A field that shares a checkbox's name is left out. A field that shares the clicked button's name is left out. The button itself is never in the browser's form data.
-   - Every other field sends its text as typed.
-   - The clicked button then adds its `value` as `data.value` when it is not empty, and each of its `data-*` attributes except `data-key`, through the value rules. Its `name` becomes the message's `submitter`.
-2. When the event is `change`, `input` or `search` and the element is an input, a `<select>` or a `<textarea>`: add one entry. Its name is the element's `name`, or `value` when the element has none. Its value is the element's `value`, as text.
-3. When the element is the button of element rule 2: add its `value` as `data.value`, and each `data-*` attribute except `data-key`, through the value rules.
-4. When the element is neither a form nor that button: add each `data-*` attribute except `data-key` and `data-lvt-id`, through the value rules. The entry's name is the attribute's name after `data-`.
-5. When the event is `drop`: add `dragSourceKey`, the key stored at `dragstart`, and `dragTargetKey`, the nearest `data-key` at or above the element.
-6. When the element is, or holds, a field with `data-lvt-redact`: store that field's value in `localStorage` and put `{redacted: true, field}` in its place.
+The client holds the `disabled` and `aria-busy` attributes, so an update that lands before the reply leaves them on (`holdAttr`). Two parts of the client listen for `lvt:pending` on `document`, in the capture phase: the `lvt-el:…:on:pending` attributes (`dom/reactive-attributes.ts :: setupReactiveAttributeListeners`) and the per-action loading bar (`dom/loading-indicator.ts :: enablePerActionIndicator`).
 
-*Value rules: how `parseValue` turns text into a JSON value.* The first match wins.
-
-1. When the trimmed text is a whole number beyond 2^53 − 1 in size: send the trimmed text as a string.
-2. When the trimmed text reads as a number and that number prints back as the same text: send the number. So `7` and `1.5` are numbers, and `007`, `1.0`, `.5`, `+1` and `1e3` stay strings.
-3. When the text is exactly `true` or `false`: send the boolean.
-4. Otherwise: send the text as it is.
-
-*Mark rules: what the client sets before the hand-off.* Only a `submit` event on a `<form>` sets marks. All the rules that match run, in this order.
-
-1. When the form has an `<input type="file" lvt-upload>`: start the waiting uploads of this input. This comes first, because a field in a disabled `<fieldset>` does not go with an upload. (`triggerPendingUploads`)
-2. When the clicked button has `lvt-form:disable-with`: disable the button and show the attribute's text as its label.
-3. When another form already waits for a reply: unlock that form first. Only one form waits at a time. (`setActiveSubmission`, `restoreFormState`)
-4. Always: set `aria-busy="true"` on the form, disable its first `<fieldset>`, and remember the form as the one that waits.
-5. Always: dispatch `lvt:pending` on the form, with the message as its `detail`.
-6. When the form holds a chosen file in a file input without `lvt-upload`: post the form as `multipart/form-data` with the fields `lvt-action` and `lvt-submitter`. Otherwise: hand the message to `send`.
-7. When element rule 4 named the action, the form has `method="dialog"` inside a `<dialog>`, and the message went to `send`: close the dialog after the hand-off.
-
-The client holds the `disabled` and `aria-busy` attributes, so an update that lands before the reply leaves them on (`holdAttr`). [Patch DOM](#11-patch-dom) clears the marks when it calls `handleResponse`. A dropped socket clears them too (`lvt:disconnected`).
-
-Two parts of the client listen for `lvt:pending` on `document`, in the capture phase. The first runs the `lvt-el:…:on:pending` attributes, and those that name the message's action (`dom/reactive-attributes.ts :: setupReactiveAttributeListeners`). The second is the per-action loading bar. When the wrapper or `<body>` has `data-lvt-loading-debounce-ms="N"`, each `lvt:pending` adds one to a count. The bar shows when the count is still above zero N ms later, and the `lvt:updated` of each reply takes one off (`dom/loading-indicator.ts :: enablePerActionIndicator`).
-
-*Window rules: what a window listener does.* The listener visits each element in the wrapper that has a non-empty `lvt-on:window:<type>`, in page order. Every element that passes sends its own message.
-
-1. When the event is `keydown` or `keyup` and the element's `lvt-key` does not match: skip the element.
-2. When the event is `keydown` or `keyup`, the element has `lvt-mod:skip-when-typing`, and the focus is in a text field, a `<select>` or editable text: skip the element. (`isEditableTarget`, `deepActiveElement`)
-3. Otherwise: put the element's `data-*` attributes in `data`, apply throttle or debounce, and hand the message to `send`.
-
-*Auto-wire rules: what the change auto-wirer does.* It works only when `meta.capabilities` in a server message lists `change`. A capability is a feature that the server tells the client it has. Core lists `change` when the controller has a `Change` method. `wireElements` then runs after each patch.
-
-1. When a field name has a value that is a slot, or the field is a named `<select>`: add a listener to every element with that name, unless rule 2 or 3 matches. The bound-field scan of [Decode](#8-decode) finds the fields.
-2. When the element has `lvt-input` or `lvt-change`, or its form has `lvt-change` or `lvt-form:no-intercept`: leave it.
-3. When the element is a `<button>` or an input of type `hidden`, `submit` or `button`: leave it.
-4. When the listener fires: wait 300 ms, or the number in the element's `lvt-debounce`, then send `{"action":"change","data":{"<name>":<value>}}`.
-
-A field found through its `value` or its text listens for `input`. A checkbox or radio found through its `checked` attribute listens for `change`, and so does a `<select>`. Such a checkbox sends `true` or `false`. Every other field sends its text as typed.
-
-**Custom attribute handlers.** A page script registers a handler with `registerAttribute`, or pushes it on `window.lvtAttributes` before the client loads (`installAttributeQueue`). A declarative handler names one attribute and gets a call for each element that has it. A low-level handler gets one `setup` call for the whole wrapper. A handler that sets `needsServerChannel` gets the client's `send`: as `ctx.send` in the first kind, and as `send` in the second kind's `setup`. Its message goes to the Connection stage as it is. A handler can also list event types in `delegatedEvents`. The document listeners then hear those types, so `lvt-on:<type>` names an action for a custom event.
+**Custom attribute handlers.** A page script registers a handler with `registerAttribute`, or pushes it on `window.lvtAttributes` before the client loads (`installAttributeQueue`). A declarative handler names one attribute and gets a call for each element that has it. A low-level handler gets one `setup` call for the whole wrapper. A handler that sets `needsServerChannel` gets the client's `send`: as `ctx.send` in the first kind, and as `send` in the second kind's `setup`. Its message goes to the Connection stage as it is. An event of a custom element needs no registration: the client listens to each name that `lvt-on:` has.
 
 **Server half.** Core reads the message, picks the method and calls it.
 
@@ -911,7 +867,7 @@ On a WebSocket and on an HTTP JSON post the server then renders (`Page.update`),
 
 An action that `Publish` or `TriggerAction` starts skips the message rules and run rule 3. When its method returns an error, the server keeps the state, stores no error and sends nothing. An event of a `Stream` is the same. An error in the result of an `Async` shows on the page, as the error of an action.
 
-*Read rules: how a method reads `data`.* A form field arrives as a string. A checkbox arrives as a bool or a list from the client (data rule 1), and as a string or a list from a plain form post. A button and a `data-*` attribute arrive as the type that the client's value rules chose.
+*Read rules: how a method reads `data`.* A form field arrives as a string. A checkbox arrives as a bool, its value or a list from the client, and as a string or a list from a plain form post. A button and a `data-*` attribute arrive as strings.
 
 1. When the method calls `ctx.Bind(&v)`: convert each value to the type of the Go field it lands in. A string becomes a number or a bool, a number or a bool becomes a string, and an empty string or only spaces for a number field counts as absent. One string gives a list of one, because a plain form sends one tick of several checkboxes so. A list inside a list does not follow this rule. `false` into a string, a number or a list gives the zero value, as for a checkbox that a plain form leaves out. If two fields have the same name, for example in an embedded struct, the conversion uses the field that the decoder fills. (`bind_coerce.go :: coerceField`) For a number, the spaces around it do not count, and `1e3` is 1000. `BindAndValidate` refuses only spaces in a `required` field.
 2. When it calls `ctx.GetInt`, which reads through `GetIntOk`: accept a whole number or its text, read as in rule 1, and refuse `1.7`. A refused value reads as 0.
@@ -922,49 +878,31 @@ An action that `Publish` or `TriggerAction` starts skips the message rules and r
 
 | Promise | Checked today by | Broke before in |
 |---|---|---|
-| One event sends at most one action, from the nearest element that names one. | `tests/event-delegation.test.ts`, `lvt-on:click takes priority over orphan button name` and `button inside form routes through form submit, not orphan path`. No test has two nested elements that each name an action. Nothing checks the document and window listeners together, and both send for one key press. | none known |
-| A key binding fires for the keys it names, and never for a browser shortcut such as Ctrl+C. | `tests/event-delegation.test.ts`, `keyFilterMatches (lvt-key)` and `window keydown skip-when-typing guard`. No client unit test uses `lvt-on:keydown` or `lvt-on:keyup` without `window:`. | client commit 117b4fc (v0.18.2) |
-| `data` holds what each field shows when the action goes out. | `tests/event-delegation.test.ts`, `sends array of values for multiple same-name checkboxes` and `preserves password field values as strings (not parsed to numbers)`; `tests/action-number.test.ts`, `sends the values of a form as text, and those of buttons and data attributes as before`; `tests/parse-value.test.ts`. No client unit test uses `lvt-on:input`, `lvt-on:search` or `lvt-mod:debounce` on an element, or sends a `change` event to an `lvt-on:change` element. | client #13, #19, #78, client commits 3d5b5e9 and 58cf0c2 |
+| One act sends at most one action, from the nearest element that names one. | `tests/events.test.ts`, `tests/events.random.test.ts` | none known |
+| A key binding fires for the keys it names, and never for a browser shortcut such as Ctrl+C. | `tests/event-delegation.test.ts`, `keyFilterMatches (lvt-key)`; `tests/events.test.ts` | client commit 117b4fc (v0.18.2) |
+| `data` holds what each field shows when the action goes out. | `tests/events.test.ts`, `tests/sent-value.test.ts`, `tests/action-number.test.ts` | client #13, #19, #78, client commits 3d5b5e9 and 58cf0c2 |
 | A method reads a field the same way on every transport. | core `TestGetBoolOk_TransportParity`, `TestBind_WebSocketFormFrames`, `TestBind_PlainFormPost`, `TestFormValuesAsText`, `TestFormValues`. They check the server's reads. Nothing checks what the client sends against them. | core #531, #580 |
 | An action made before the transport is chosen is not lost. | `tests/attribute-client-lifecycle.test.ts`, `queues a built-in lvt-on:click made while the socket is connecting` and `leaves a form submit to the browser until the first transport is chosen` | client #168, #169 |
 | A form that waits for its reply stays locked until the reply, and is unlocked after it. | `tests/submit-lock-morph.test.ts`; `tests/form-lifecycle-manager.test.ts`, `unlocks a form that has a button named reset`; `tests/waiting-form.test.ts`, for a failed request, a refusal and a push; `e2e/inspect` `TestWaitingFormInChrome` | client #182, #183 |
-| Every action that goes out sets a pending mark, and its own reply clears it. | nothing. No test checks that the listener dispatches `lvt:pending`. | none known |
+| A form that waits is opened by each end of its action. | `tests/waiting-form.test.ts`, `goes again with the same text after` | none known |
 | An action name reaches one method or none, and never a lifecycle method. | core `TestMethodNameToActions`, `TestLifecycleMethodsAreNotActions`, `TestResolveSubmitButton` | core #590, #609 |
 | The action guard runs before every action a client sends. | core `TestActionGuard_WebSocket`, `TestActionGuard_HTTPPost`, `TestActionGuard_UploadStart` | none known |
 | One message gives the same call on a WebSocket and on HTTP. | core `TestEachCause`, `TestContextOfEachCause` and `TestRulesOfEachCause` | none known |
 
 **State:**
-- The listeners: one function for each event type, kept as a property of `document` (`__lvt_delegated_<type>_<wrapper id>`) or of `window` (`__lvt_window_<type>_<wrapper id>`).
-- The rate limiter's timers: `rateLimitedHandlers`, a `WeakMap` from an element to its limited functions, and a `__lvt_callback_<type>:<action>` property on the element.
-- On a form, between the element rules and the data rules: the properties `__lvtSubmitter` and `__lvtCloseDialog`.
-- The form that waits: `activeForm`, `activeControls`, `activeButton` and `originalButtonText` in `FormLifecycleManager`.
+- The listeners, the acts that wait and the locks, for each root: `events/attach.ts :: attachEvents`. One signal ends them.
+- The form that waits: `submissions` in `FormLifecycleManager`.
 - The loading bar's count and timer: `pendingCount` and `actionTimer` in `LoadingIndicator`.
-- The auto-wirer's listeners: `wiredElements`, `elementCleanups` and `enabled`.
 - The registered handlers and the elements each one tracks: `registry` and `tracked` in `attribute-registry.ts`.
 - On the server: the method table, for the life of the process, and one rate limiter for each WebSocket connection.
 
 **Not true today:**
-- One closure of 545 lines holds the gate rules, the element rules, the data rules, the mark rules and the hand-off (`setupEventDelegation`, `const listener = (e: Event) =>`). Side effects sit between the gates: `preventDefault`, the drag work, and two properties written on the form element.
-- Four of the 17 event types can never send. `focus`, `blur`, `mouseenter` and `mouseleave` do not bubble, and the listener is on `document` in the bubble phase. `NON_BUBBLING` names the four, but only `setupDOMEventTriggerDelegation` reads it, for `lvt-el:` attributes. `mouseover` has no listener. lvt's `tooltip`, `rating` and `tagsinput` templates use these five names on 8 lines.
-- The window listener repeats the document listener: the key gate, the `data-*` loop and the rate limiter are written twice. The two copies differ. `lvt-mod:skip-when-typing` works only on a window binding. A throttled or debounced window binding keeps the message of its first event and sends that one every time (`throttle(handleAction, limit)`, `debounce(handleAction, wait)`). A window binding redacts nothing.
-- Data rule 2 is written three times, for `HTMLInputElement`, `HTMLSelectElement` and `HTMLTextAreaElement`. The three bodies are the same.
-- The `data-*` loop is written three times, and one copy differs: `extractButtonData` leaves out `data-key` only.
-- For a button and a `data-*` attribute, the value rules guess a fact that the server could state. The Go field's type says if `90210` is a number or a ZIP code, and `Bind` already converts by that type. Core has `formatNumber` to undo the guess.
-- The value rules send `null` for the text `Infinity`. `parseFloat` reads it as a number, it prints back as the same text, and JSON has no such number.
-- `lvt-on:change` on a checkbox sends the box's `value`, which is `on` by default, both when the user ticks it and when the user clears it. Only a form submit and the change auto-wirer read `checked`.
-- Fields that share a name send only the last value. This holds for a `<select multiple>` and for two text inputs with one name (`message.data[key] =` inside `formData.forEach`). A plain form post gives the server a list for the same form (`parseURLEncodedForm`).
-- The clicked button's `value` overwrites a form field named `value`, and its `data-*` attributes overwrite fields with the same names.
-- A form with `lvt-on:submit` skips element rules 3 and 4. So `lvt-form:no-intercept` is ignored on it, and the message carries no `submitter`, no button `value` and no button `data-*`. Core's comment on `Context.Submitter` says the client sends the submitter in that case.
-- Only a form submit sets pending marks. A click, a `change` or `input` action, a window binding, the auto-wirer and an attribute handler set none. `event-spec.ts` says `lvt:pending` is dispatched on the element that started an action.
-- The marks are not tied to their reply. `handleResponse` does not read `meta.action`, so the next reply unlocks the form that waits, also when it answers an upload or a typed text. The loading bar counts up on a form submit only and down on every reply. A push has no `meta`, so it does neither.
-- Events picks a transport in one case. A form with a chosen file goes out through `sendHTTPMultipart` even when the socket is open, and never through `send`.
-- The first-load lock and gate rule 1 cover the same moment. The lock, when `data-lvt-loading="true"` is set, disables the controls until the first message. Gate rule 1 leaves a submit to the browser until a transport is chosen.
-- The change auto-wirer is a second event path. It adds a listener to each element and runs none of the gates. It reads `lvt-debounce`, while core's guide `docs/guides/progressive-complexity.md` shows `lvt-mod:debounce` for the same field. It skips `lvt-input` and `lvt-change`, two names that `lvt-on:` replaced, so a field with `lvt-on:input` is wired too and sends two actions. It redacts nothing.
-- An attribute handler's message passes no gate, sets no mark and is not redacted. `send` returns nothing, so a handler cannot wait for the reply to its action. A handler cannot tell the document listener that an event is its own.
-- No timer is cancelled. `throttle` and `debounce` return no handle, so a held action still reaches `send` after `disconnect`. The window listeners are replaced at the next `connect` with the same wrapper id and never removed. After a navigation that changes the wrapper id, the old and the new listener both run.
+- A form that goes as `multipart/form-data` goes through `sendHTTPMultipart` also when the socket is open, and never through `send`.
+- The first-load lock and the rule for a form without a connection cover the same moment.
+- An attribute handler's message passes no gate, sets no mark and is not redacted. A handler cannot wait for the reply to its action.
+- The client has no note yet for a save that is lost at a break.
 - One function runs an action of both transports (`run.go :: livePage.run`). But `connection.go :: socket.message` and `mount.go :: liveHandler.handleHTTP` each read the message, and they differ. HTTP adds the URL's query values to `data` (`send.MergeData`). A form post picks the clicked button from the form's empty fields (`resolveSubmitButton`). Only a WebSocket has a rate limit. A guard error that is `ErrNotFound` answers 404 on HTTP.
-- The client's rate limiter and the server's rate limit know nothing of each other. The form opens and gets the server's `_rate_limit` error.
-- `lvt:pending` is dispatched before the redaction runs, so a listener reads the raw value of a `data-lvt-redact` field in the event's `detail` (`const handleAction`).
+- The client's debounce and throttle know nothing of the server's rate limit. The form opens and gets the server's `_rate_limit` error.
 
 ### B. Connection
 
@@ -1133,8 +1071,8 @@ After message rules 6 and 7 the loop renders, and the reply carries the action's
 - `transport/websocket.ts` holds six more fields: `transport` and `liveUrlOverride` on `WebSocketManager`, and `socket`, `reconnectTimer`, `manuallyClosed` and `reconnectAttempts` on `WebSocketTransport`. The live URL is kept twice.
 - Four tests answer "was this attempt replaced?": `connectGeneration` in `connect`, `navigationEpoch` in `handleNavigationResponse`, the cleared `reconnecting` flag in `performVisibilityReconnect`, and the `AbortController` in `navigate`.
 - Connect and disconnect are two lists kept by hand. `connect` makes 16 set-up calls and `onConnected` makes one. `disconnect` undoes eight: `user.attach`, `attachRegistryRoot`, `setupDOMEventTriggerDelegation`, `setupHashLink`, the two scroll observers, `setupVisibilityReconnect` and `startHeartbeat`.
-- The other nine have no teardown in `disconnect`: `setupEventDelegation`, `setupWindowEventDelegation`, `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners` and `setupInvokerPolyfill`. `teardownForWrapper` removes the first and the click listener of the seventh, and only the page swap calls it.
-- Six of those nine replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old window, click-away and focus-trap listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
+- `disconnect` also ends the events code. Others have no teardown there: `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners` and `setupInvokerPolyfill`. `teardownForWrapper` removes the click listener of the link interceptor, and only the page swap calls it.
+- Some of those replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old click-away and focus-trap listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
 - The early queue covers `connect` only. During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.
 - A POST that fails and that no form waits for only logs `Failed to send HTTP request`. A form that waits opens, and gets `lvt:done` and `lvt:error`.
 - `handleNavigationResponse` tests `if (!this.useHTTP)` right after `this.disconnect()`, which sets `useHTTP` to false. The guard is always true, so the page swap connects in every state. The comment above it says HTTP mode skips the connect.
@@ -1148,7 +1086,7 @@ After message rules 6 and 7 the loop renders, and the reply carries the action's
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
 - A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.
-- Five places choose a transport for an outgoing message: `send`, the submit branch of `dom/event-delegation.ts :: setupEventDelegation`, `sendNavigate`, `heartbeatTick` and `dispatchUpload`. They test readiness in different ways. `send` tests `useHTTP` and then `readyState`. `canSendNavigate` and the upload path test `!useHTTP && readyState === 1`. `sendNavigate` tests `readyState` alone.
+- Five places choose a transport for an outgoing message: `send`, the form branch of `livetemplate-client.ts :: sendAct`, `sendNavigate`, `heartbeatTick` and `dispatchUpload`. They test readiness in different ways. `send` tests `useHTTP` and then `readyState`. `canSendNavigate` and the upload path test `!useHTTP && readyState === 1`. `sendNavigate` tests `readyState` alone.
 - In HTTP mode the server makes the first tree with a `Page` that it then drops (`mount.go :: liveHandler.handleHTTP`). Action replies use another `Page`, kept for the session group. [Send](#7-send) lists what follows from one record for each transport. Phase E of M5b repairs this.
 - A first-tree GET that fails only logs `Failed to fetch initial state`. No first message arrives, so the first-load lock stays on (`transport/websocket.ts :: fetchInitialState`). Read, not run.
 - No code path removes the `popstate` listener (`dom/link-interceptor.ts :: setup`). After `disconnect()` a back or forward step still fetches the page and connects again. Read, not run.
