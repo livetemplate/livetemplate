@@ -638,6 +638,7 @@ func TestEndSession_CookieLogin(t *testing.T) {
 		}
 		browser := &http.Client{Jar: jar}
 		address, _ := url.Parse(srv.URL)
+		name := "" // of the page
 		post = func(form url.Values) string {
 			t.Helper()
 			req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(form.Encode()))
@@ -649,6 +650,7 @@ func TestEndSession_CookieLogin(t *testing.T) {
 			}
 			defer func() { _ = res.Body.Close() }()
 			page, _ := io.ReadAll(res.Body)
+			name = nameInHTML(string(page))
 			return string(page)
 		}
 		return post, func() *tab {
@@ -657,7 +659,7 @@ func TestEndSession_CookieLogin(t *testing.T) {
 			for _, c := range jar.Cookies(address) {
 				header.Add("Cookie", c.String())
 			}
-			return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", header)
+			return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/?"+pageParam+"="+name, header)
 		}
 	}
 	post, _ := device()
@@ -807,7 +809,7 @@ func TestEndSession_SaveOnItsWay(t *testing.T) {
 	})
 }
 
-// In Mount, EndSession closes no tab: two tabs could make each other load again without end.
+// In Mount, EndSession does the same as in an action, and the page of this Mount works on.
 func TestEndSession_Mount(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		s := newEndServer(t, store)
@@ -816,12 +818,16 @@ func TestEndSession_Mount(t *testing.T) {
 		s.c.inMount.Store(true)
 		page, own := s.open(t, "/")
 		wantPage(t, page.text, "note- theme- text-mounted")
-		other.wantOpen(t, "after Mount")
-		own.do(t, actionNavigate, "q", "1")
-		other.wantOpen(t, "after Mount for a link")
+		other.wantClosed(t, "after Mount")
 		if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
 			t.Errorf("the store has %s", got)
 		}
+		s.c.inMount.Store(false)
+		_, other = s.open(t, "/other")
+		s.c.inMount.Store(true)
+		own.do(t, actionNavigate, "q", "1")
+		other.wantClosed(t, "after Mount for a link")
+		own.wantOpen(t, "the page of the link")
 		own.do(t, "set", "theme", "dark")
 		wantIn(t, "the store", s.stored(t, "/"), `"Theme":"dark"`)
 		if err := receive(t, "the Context of Mount", s.c.late)(); !errors.Is(err, errEndLate) {

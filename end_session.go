@@ -44,21 +44,29 @@ import (
 //
 // If the SessionStore fails, EndSession returns an error with a text for the user, no tab
 // closes, and the log has the cause. Without an error, the session is over, also if the
-// action fails later. In Mount and OnConnect it removes the fields and closes no tab. It
-// returns an error in OnUpload, in WithActionGuard for an upload, and after the method ended.
+// action fails later. It returns an error in OnUpload, in WithActionGuard for an upload, and
+// after the method ended.
+//
+// In Mount and OnConnect it does the same, one time for each visit: a page load, or a link of
+// the page. When Mount runs again for the same page, as for Changed or a new WebSocket, a
+// second call does nothing. So a sign-out page that stays open does not sign out the next person.
 func (c *Context) EndSession() error {
 	if c.shared == nil {
 		return nil // a unit test without a handler
 	}
-	err := c.shared.end.run(c.Context, c.groupID)
-	if err == nil && c.shared.end.where == endsInAction {
-		c.beginLife(c.shared.end.h)
+	end := &c.shared.end
+	err := end.run(c.Context, c.groupID)
+	if err == nil && end.closesTabs() {
+		c.beginLife(end.h)
+		if page, ok := c.flashSetter.(*connState); ok && end.where == endsInAction { // in Mount, it is for this page
+			page.dropFlash(page.carried)
+		}
 	}
 	return err
 }
 
-// sessionLife is the time between two ends of a session by an action. What started in a life
-// that is over sends nothing to the session: the browser can belong to the next person.
+// sessionLife is the time between two ends of a session. What started in a life that is over
+// sends nothing to the session: the browser can belong to the next person.
 type sessionLife struct {
 	over atomic.Bool
 	_    *byte // a weak pointer to a tiny object without a pointer can stay set
@@ -97,7 +105,7 @@ func isOver(life *atomic.Pointer[sessionLife]) bool {
 	return l != nil && l.over.Load()
 }
 
-// beginLife lets the page of the action that called EndSession go on. A Session that somebody
+// beginLife lets the page whose method called EndSession go on. A Session that somebody
 // got before stays in the old life.
 func (c *Context) beginLife(h *liveHandler) {
 	life := h.life(c.groupID)
@@ -106,7 +114,6 @@ func (c *Context) beginLife(h *liveHandler) {
 	}
 	if page, ok := c.flashSetter.(*connState); ok {
 		page.life.Store(life)
-		page.dropFlash(page.carried)
 	}
 }
 
@@ -136,15 +143,27 @@ func (c *connState) dropLate(ctx *Context) {
 	}
 }
 
-// endPlace says which code of the app has a Context.
+// endPlace says which code of the app has a Context, and so what EndSession does.
 type endPlace uint8
 
 const (
 	endsNoHandler endPlace = iota // a unit test
 	endsInAction
 	endsInMount // also OnConnect
+	endsFields  // the Mount of a WebSocket that names no page: its page load maybe ended the session already
+	endsAgain   // a later Mount of a page that ended the session, so there is nothing to do
 	endsNowhere
 )
+
+// mountEnds says what EndSession does in a Mount of this page. Without this rule, two sign-out
+// pages make each other load again without end, and one that stays open ends the session of the
+// next person at each new WebSocket.
+func (c *connState) mountEnds() endPlace {
+	if c.ended {
+		return endsAgain
+	}
+	return endsInMount
+}
 
 // sessionEnd is what EndSession needs, and what it did.
 type sessionEnd struct { // small, because each action has one
@@ -154,6 +173,7 @@ type sessionEnd struct { // small, because each action has one
 	marks []int64    // with those in the stores of other handlers
 	where endPlace
 	late  bool // the method ended
+	works bool // a call returned no error
 	taken bool // take gave the mark already
 }
 
@@ -161,6 +181,8 @@ func (s *contextShared) canEnd(h *liveHandler, where endPlace) *sessionEnd {
 	s.end.h, s.end.where = h, where
 	return &s.end
 }
+
+func (e *sessionEnd) closesTabs() bool { return e.where == endsInAction || e.where == endsInMount }
 
 // maxEndTime limits the calls to the store, because they go on if the browser leaves. Else
 // the mark could be there, and the records too.
@@ -187,6 +209,9 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 		return errEndPlace
 	case e.late:
 		return errEndLate
+	case e.where == endsAgain:
+		e.works = true
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxEndTime)
 	defer cancel()
@@ -216,8 +241,8 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	if err != nil {
 		return endError{err}
 	}
-	e.mark, e.marks, e.taken = mark, append(marks, mark), false
-	if e.where == endsInAction { // in Mount, no tab closes, so each goes on
+	e.mark, e.marks, e.taken, e.works = mark, append(marks, mark), false, true
+	if e.closesTabs() { // else each goes on
 		for _, h := range lives {
 			h.endLife(groupID)
 		}
@@ -257,11 +282,13 @@ func (e *sessionEnd) take(last bool) int64 {
 }
 
 // startOver makes a page that found no stored fields out of the page that called EndSession.
-// before is its state before the method. No later save brings a field of it back. mark is 0 if
-// the session is not over.
-func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
+// before is its state before the method. No later save brings a field of it back. last says that
+// the method ended. mark is 0 if the session is not over.
+func (h *liveHandler) startOver(connSt *connState, before any, end *sessionEnd, last bool) (mark int64) {
+	mark = end.take(last)
+	connSt.noteMount(end)
 	if mark == 0 {
-		return
+		return 0
 	}
 	stopStreams(connSt)
 	if connSt.stopAsyncs != nil {
@@ -270,13 +297,28 @@ func (h *liveHandler) startOver(connSt *connState, before any, mark int64) {
 	}
 	connSt.over = false
 	if h.persistable == nil {
-		return
+		return mark
 	}
 	connSt.known = knownFields{id: connSt.known.id, loaded: connSt.known.loaded, since: versionTime(mark)}
 	if fields, err := h.encodeFields(connSt.groupID, before); err == nil {
 		connSt.known.prints = fields.prints
 		connSt.known.before = slices.Repeat([]bool{true}, len(fields.prints))
 		fields.free()
+	}
+	return mark
+}
+
+// noteMount keeps whether the last Mount ended the session. What an action does says nothing
+// about the next Mount.
+func (c *connState) noteMount(end *sessionEnd) {
+	if end == nil || end.where == endsInAction {
+		return
+	}
+	end.mu.Lock()
+	c.ended = end.works
+	end.mu.Unlock()
+	if c.ended && c.reads.conn != nil {
+		c.reads.conn.EndedSession.Store(true)
 	}
 }
 
@@ -288,34 +330,47 @@ func (c *connState) asyncContext() context.Context {
 	return c.asyncs
 }
 
-func (p *livePage) startOver(before any, mark int64) {
-	p.h.startOver(p.connState, before, mark)
+func (p *livePage) startOver(before any, end *sessionEnd, last bool) (mark int64) {
+	mark = p.h.startOver(p.connState, before, end, last)
 	if mark != 0 && p.page != nil {
 		p.page.working = 0
 		p.page.mount.end()
 	}
+	return mark
 }
 
 // loadAgain closes a page whose save the store refused, because the session ended in the
 // meantime. It comes after the answer, which the request of a form with a file sends later.
 func (p *livePage) loadAgain() {
 	if p.over && p.conn != nil && p.out == outlet(p.conn) {
-		closeByServer(p.conn, WSCloseSessionEnded, sessionEnded)
+		closeEnded(p.conn)
 	}
+}
+
+// closeEnded closes a tab whose session is over. The client then loads the page again. If a
+// load of this page can end the session, it only connects again: else two such pages load again
+// without end. The new WebSocket has the new cookies, and its page starts fresh too.
+func closeEnded(conn *session.Connection) {
+	code := WSCloseSessionEnded
+	if conn.EndedSession.Load() {
+		code = WSCloseServiceRestart
+	}
+	closeByServer(conn, code, sessionEnded)
 }
 
 const sessionEnded = "session ended"
 
 // closeTabs closes the other tabs, if the method called EndSession. It comes after the
-// answer to the action, because the answer can have the cookie of a sign-out: a tab that loads
-// before the browser has it is still signed in.
-func (h *liveHandler) closeTabs(t *turn, groupID string, own *session.Connection) {
-	if t.end == nil || t.end.mark == 0 || t.end.where != endsInAction { // nobody writes to it after the method
+// answer, because the answer can have the cookie of a sign-out: a tab that loads
+// before the browser has it is still signed in. of is set when the method runs.
+func (h *liveHandler) closeTabs(of **sessionEnd, groupID string, own *session.Connection) {
+	end := *of
+	if end == nil || end.mark == 0 || !end.closesTabs() { // nobody writes to it after the method
 		return
 	}
-	marks := t.end.marks
+	marks := end.marks
 	h.closeSession(groupID, own)
-	go h.process.closeEnded(groupID, marks, h) // it can need the store, and the page of the action works on
+	go h.process.closeEnded(groupID, marks, h) // it can need the store, and the page of the method works on
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
 		texts := make([]string, len(marks))
 		for i, mark := range marks {
@@ -383,7 +438,7 @@ func (h *liveHandler) hasMark(groupID string, marks []int64) bool {
 // closeSession closes the tabs of a session, without own.
 func (h *liveHandler) closeSession(groupID string, own *session.Connection) {
 	for _, conn := range h.registry.GetByGroupExcept(groupID, own) {
-		closeByServer(conn, WSCloseSessionEnded, sessionEnded)
+		closeEnded(conn)
 	}
 }
 

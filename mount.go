@@ -304,6 +304,7 @@ type connState struct {
 	messagesMu   sync.RWMutex           // Mutex for thread-safe message access
 	groupID      string                 // Session/group ID for this connection
 	over         bool                   // The store refused a save, because the session ended.
+	ended        bool                   // The last Mount of this page, or its load, ended the session.
 	life         atomic.Pointer[sessionLife]
 	carried      url.Values               // the flash that the request brought in its cookie
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
@@ -326,10 +327,11 @@ type connState struct {
 }
 
 func (c *connState) nameInPage() string {
+	name := pageToken{name: c.pageName, hasEnded: c.ended}.String()
 	if c.isFull {
-		return c.pageName + fullMark
+		name += fullMark
 	}
-	return c.pageName
+	return name
 }
 
 func (c *connState) setError(field, message string) {
@@ -837,9 +839,10 @@ type pageRequest struct {
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
 	opened          time.Time
-	saves           uint64 // of this session on this server, before open read the store
-	start           any    // the state before Mount
-	isLoading       bool   // the browser gets the page without the work of Mount, see connectsLater
+	saves           uint64      // of this session on this server, before open read the store
+	start           any         // the state before Mount
+	end             *sessionEnd // of the Mount of open
+	isLoading       bool        // the browser gets the page without the work of Mount, see connectsLater
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -911,6 +914,7 @@ func (q *pageRequest) open() bool {
 		groupID:  groupID,
 		pageName: cmp.Or(known.id, pageName),
 		known:    known,
+		ended:    q.token.hasEnded || isAssetRequest, // the browser itself asks for favicon.ico after each load
 	}
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
@@ -963,7 +967,7 @@ func (q *pageRequest) open() bool {
 	}
 
 	if isNewSession || !isAssetRequest {
-		end := lifecycleCtx.shared.canEnd(h, endsInMount)
+		q.end = lifecycleCtx.shared.canEnd(h, connSt.mountEnds())
 		newState, err := connSt.reads.mount(h, typedState, lifecycleCtx, false)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
@@ -971,7 +975,9 @@ func (q *pageRequest) open() bool {
 				connSt.isFull = true
 			}
 		}
-		h.startOver(connSt, typedState, end.take(true))
+		if h.startOver(connSt, typedState, q.end, true) != 0 {
+			h.parkPendingFlash(browserKey{groupID, q.userID}, connSt.carried) // it went away with the session
+		}
 		if err != nil {
 			notFound := isPageLoad && errors.Is(err, ErrNotFound)
 			refused, isRefused := refusalOf(err)
@@ -1071,6 +1077,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
 	}
+	defer h.closeTabs(&q.end, groupID, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
 	// The page with the WebSocket has the data, so this request needs no Mount.
 	var own *session.Connection
@@ -1091,6 +1098,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
 			page := token.opened()
+			page.hasEnded = page.hasEnded || q.connSt.ended
 			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
 				page.name = q.connSt.pageName
 			}
@@ -1546,7 +1554,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
-	defer h.closeTabs(t, p.groupID, p.conn)
+	defer h.closeTabs(&t.end, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
 		h.dropHTTPPage(p.groupID)
