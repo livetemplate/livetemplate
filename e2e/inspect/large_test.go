@@ -72,7 +72,9 @@ window.run = async (kind, first, op, n) => {
 func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
 
 // TestLargeList: a change beside 10,000 rows with a form in each, and a sort of 10,000
-// rows, do not block the page for more than a second. In the shown document, Chrome needs 25 s to parse them.
+// rows, do not block the page for more than a second. The same is true for a sort in a
+// scrolled page with the focus in a row, because the client does not read the layout after
+// it. In the shown document, Chrome needs 25 s to parse them.
 //
 // With -measure it prints the times of the bundles, one after the other in turns:
 //
@@ -82,10 +84,10 @@ func TestLargeList(t *testing.T) {
 		kind, before, op string
 		n, times         int
 	}
-	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}}
+	updates := []update{{"forms", "", "beside", 10_000, 3}, {"plain", "", "sort", 10_000, 3}, {"fields", "focus", "sort", 10_000, 3}}
 	bundles := map[string][]byte{"the client": clientBundle(t)}
 	names := []string{"the client"}
-	limit := 3 * time.Minute
+	limit := 5 * time.Minute
 	if *measure != "" {
 		updates, limit = nil, 20*time.Minute
 		for _, n := range []int{1000, 10_000} {
@@ -145,6 +147,65 @@ func TestLargeList(t *testing.T) {
 				t.Errorf("%s with %d rows takes %.0f ms", u.op, u.n, median)
 			}
 		}
+	}
+}
+
+// TestScrollAfterMovedRows: after a sort, the page and a box with a scrollbar stay at their
+// position. Without a sort, the browser keeps the row at the top where the user sees it.
+func TestScrollAfterMovedRows(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>S</title><style>li, p { height: 20px; margin: 0 } .box { height: 200px; overflow: auto }</style></head><body><script src="/client.js"></script><script>
+const row = (k) => ({ 0: k, 1: k }), keys = Array.from({ length: 200 }, (_, i) => "k" + i);
+const shown = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+const mixed = { 1: [["o", keys.map((_, i) => "k" + (i * 79) % 200)]] }, back = { 1: [["o", keys]] }, above = { 1: [["p", [row("new")]]] };
+const cases = [
+  ["a sort", [mixed], 405, "k22", "k180"],
+  ["two sorts at once", [mixed, back], 405, "k18", "k20"],
+  ["a new row above", [above], 425, null, "k20"], // Chrome does not do it for this page as a whole
+  ["a sort, and a new row above at once", [mixed, above], 425, "k22", "k180"],
+];
+window.run = async () => {
+  const wrong = [];
+  for (const inBox of [false, true]) for (const [name, updates, at, first, firstInBox] of cases) {
+    if (!inBox && !first) continue;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const client = new LiveTemplateClient.LiveTemplateClient({ logLevel: "silent" });
+    client.wrapperElement = host;
+    const s = inBox ? ["<p>", '</p><div class="box"><ul style="margin: 0">', "</ul></div>"] : ["<p>", '</p><ul style="margin: 0">', "</ul>"];
+    client.updateDOM(host, { s, 0: "a", 1: { s: ['<li data-key="', '">', "</li>"], d: keys.map(row), m: { idKey: "0" } } });
+    const box = inBox ? host.querySelector(".box") : document.scrollingElement;
+    await shown();
+    box.scrollTop = 405;
+    await shown();
+    for (const update of updates) client.updateDOM(host, update);
+    await shown();
+    const top = inBox ? box.getBoundingClientRect().top : 0;
+    const key = [...host.querySelectorAll("li")].find((li) => li.getBoundingClientRect().bottom > top).dataset.key;
+    const got = [box.scrollTop, key].join(), want = [at, inBox ? firstInBox : first].join();
+    if (got !== want) wrong.push(name + (inBox ? " in a box" : "") + ": got " + got + ", want " + want);
+    if (document.getAnimations().length) wrong.push(name + ": an animation stays");
+    host.remove();
+  }
+  return wrong.join("\n");
+};
+</script></body></html>`
+	bundle := clientBundle(t)
+	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(bundle)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(page))
+	})
+	var wrong string
+	if err := chromedp.Run(ctx, chromedp.Navigate(serve(t, mux)), chromedp.Evaluate(`run()`, &wrong, awaitPromise)); err != nil {
+		t.Fatal(err)
+	}
+	if wrong != "" {
+		t.Error("\n" + wrong)
 	}
 }
 

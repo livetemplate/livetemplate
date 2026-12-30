@@ -371,7 +371,7 @@ To change a different element, name it with `data-lvt-target`. It takes `#id`, o
 
 | Method | Description | Param |
 |--------|-------------|-------|
-| `reset` | Calls `form.reset()` | None |
+| `reset` | Resets the form. On `success`, `done` or `error`, it keeps what the user typed after the send | None |
 | `addClass` | Adds CSS class(es) | Space-separated classes |
 | `removeClass` | Removes CSS class(es) | Space-separated classes |
 | `toggleClass` | Toggles CSS class(es) | Space-separated classes |
@@ -1124,7 +1124,7 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 
 **Note:** `{trigger}` can be a lifecycle state (`pending`, `success`, `error`, `done`), any native DOM event (`click`, `focusin`, `focusout`, `mouseenter`, `mouseleave`, etc.), or the synthetic `click-away`. For action-specific: `lvt-el:reset:on:create-todo:success`.
 
-A reset on `success`, `done` or `error` keeps the text that the user typed after the send, as a successful form does. A reset on a click or on a different DOM event removes all text.
+A reset on `success`, `done` or `error` keeps the text that the user typed after the send, as a successful form does. This is also so for a second form that the attribute resets. A reset on a click or on a different DOM event removes all text.
 
 ### Modifier Attributes (`lvt-mod:`)
 
