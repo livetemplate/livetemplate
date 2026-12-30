@@ -427,8 +427,8 @@ func TestTabAfterAWebSocket(t *testing.T) {
 	p.act("look", nil)
 	browser := &browserPage{srv: srv, group: "g1", token: p.token}
 	browser.connect(t, "/")
-	if n := len(keptTabs(h)); n != 0 {
-		t.Errorf("core keeps %d tabs beside their WebSocket", n)
+	if tabs := keptTabs(h)["g1"]; len(tabs) != 0 && tabs[0].page != nil {
+		t.Error("core keeps a copy beside the WebSocket")
 	}
 	p.shows = 0 // the page shows a message of the WebSocket
 	if !isFullPage(p.act("look", nil)) || isFullPage(p.act("look", nil)) {
@@ -528,7 +528,7 @@ func TestCopiesHaveALimit(t *testing.T) {
 		t.Errorf("one browser pushed out %d of %d tabs", others+mine.byAge.Len()-len(s.tabs), others)
 	}
 	for _, key := range slices.Collect(maps.Keys(s.tabs)) {
-		s.drop(key)
+		s.dropPage(key)
 	}
 	if s.bytes != 0 || len(s.browsers) != 0 || s.byAge.Len() != 0 {
 		t.Errorf("without tabs, %d bytes and %d browsers stay", s.bytes, len(s.browsers))

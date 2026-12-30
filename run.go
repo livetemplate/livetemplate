@@ -108,9 +108,10 @@ type livePage struct {
 	waited  *postedAction       // over HTTP, the action waited for a WebSocket that closed
 	beside  *session.Connection // over HTTP, the WebSocket of the page, which was busy
 
-	tab   tabKey // over HTTP, without a WebSocket, see httpTabs
-	shows uint64 // the number of the answer that this tab shows
-	since uint64 // the last answer before this request loaded its data
+	kept  *keptAnswer // over HTTP, if the action has a number
+	tab   tabKey      // over HTTP, without a WebSocket, see httpTabs
+	shows uint64      // the number of the answer that this tab shows
+	since uint64      // the last answer before this request loaded its data
 }
 
 // socket gives the WebSocket of the page, or nil.

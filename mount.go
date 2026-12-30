@@ -1165,6 +1165,15 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 	defer h.closeTabs(&q.end, groupID, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
+	var kept *keptAnswer
+	if sent.action != 0 && token.id != "" && r.Method == http.MethodPost {
+		first := h.firstRequest(w, r, h.tabOf(token, groupID, userID), sent.action)
+		if first == nil {
+			return
+		}
+		defer first.end()
+		w, q.w, kept = first, first, first.kept
+	}
 	// The action runs on the page with the WebSocket, so this request only asks for the right.
 	var own *session.Connection
 	if number != 0 {
@@ -1470,9 +1479,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// The parser of a form stops before the end of the body. Only after the end does
 	// net/http see that the browser goes away. If middleware read the form, it can have
 	// closed the body or taken it away.
-	if !readBefore && (number != 0 || counted != nil && r.Context().Err() != nil) {
+	if !readBefore && (kept != nil || counted != nil && r.Context().Err() != nil) {
 		_, err := io.CopyN(io.Discard, r.Body, 64<<10)
-		if err == io.EOF || number == 0 {
+		if err == io.EOF || kept == nil {
 			err = nil
 		}
 		if err == nil && counted != nil && !counted.isWhole(w, r) {
@@ -1503,6 +1512,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			own = conn
 			waited = newPosted()
 			if waited.run(conn) {
+				kept.final = true
 				defer waited.closeTabs(h, groupID)
 				waited.answer(h)
 				return
@@ -1513,22 +1523,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			if conn.HasLeft() || waited.notRun {
 				continue
 			}
-			if waited.isAgain { // the WebSocket brings the answer
-				removeKeptUploads(uploadRegistry, false)
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
 			beside = conn
 			break
 		}
 		// The app closed the page, for example because the user signed out in the meantime.
 		// Then the action must not run.
 		if own != nil && own.ClosedByApp.Load() {
+			kept.final = true
 			removeKeptUploads(uploadRegistry, false)
 			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
 			return
 		}
-		// The browser can be gone, for example after a reload, but the body is complete, so the
+	}
+	if kept != nil {
+		// The browser can be gone, or send the request again, but the body is complete. So the
 		// store and the app still work for this action.
 		ctx, end := context.WithCancel(context.WithoutCancel(asked))
 		defer end()
@@ -1543,14 +1551,19 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		http.Error(w, "The page has no WebSocket", http.StatusGone)
 		return
 	}
+	limitTime(w, r, false) // until the answer, see answerAction
 	// Only now, because other actions can run while the body arrives.
 	if !q.open() {
+		limitTime(w, r, true)
 		removeKeptUploads(uploadRegistry, false)
 		return
 	}
 
+	if kept != nil {
+		kept.final = true
+	}
 	p := livePage{
-		connState: q.connSt, h: h, uploads: uploadRegistry,
+		connState: q.connSt, h: h, kept: kept, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited, beside: beside,
 		shows: sent.shows, since: q.since,
 	}

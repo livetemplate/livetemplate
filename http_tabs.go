@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"container/list"
+	"slices"
 	"sync"
 	"time"
 	"weak"
@@ -45,6 +46,7 @@ type httpTabs struct {
 	tabs     map[tabKey]*httpTab
 	byAge    list.List // of *httpTab, the newest first
 	browsers map[string]*tabsOfBrowser
+	ended    list.List // of *keptAnswer, the oldest first
 	bytes    int
 	order    uint64 // of the last answer
 
@@ -64,6 +66,9 @@ type httpTab struct {
 	newest uint64 // the number of the newest answer to this tab
 	bytes  int
 	used   time.Time
+
+	answers []*keptAnswer
+	running int // of answers
 
 	inAll, inBrowser *list.Element
 }
@@ -99,6 +104,9 @@ func (s *httpTabs) take(key tabKey, shows, since uint64) (page *Page, order uint
 	if tab == nil {
 		return nil, s.order, true
 	}
+	if i := slices.IndexFunc(tab.answers, func(a *keptAnswer) bool { return a.inEnded != nil && a.order == shows && shows != 0 }); i >= 0 {
+		s.dropAnswer(tab.answers[i]) // it arrived
+	}
 	if tab.newest = s.order; tab.page != nil && tab.shows == shows {
 		page, tab.page = tab.page, nil
 		s.resize(tab)
@@ -118,14 +126,26 @@ func (s *httpTabs) put(key tabKey, page *Page, shows uint64) {
 	if tab.shows > shows {
 		return
 	}
-	tab.page, tab.shows = page, shows
+	tab.page, tab.shows, tab.newest = page, shows, max(tab.newest, shows)
 	s.resize(tab)
+	s.shrink(tab)
+}
+
+// shrink makes room after tab got larger. A tab stays while its action runs.
+func (s *httpTabs) shrink(tab *httpTab) {
 	for s.bytes > s.limit {
 		from := &s.byAge
-		if own := s.browsers[key.owner.groupID]; own != nil && own.bytes > s.limitOfBrowser {
+		if own := s.browsers[tab.key.owner.groupID]; own != nil && own.bytes > s.limitOfBrowser {
 			from = &own.byAge
 		}
-		s.remove(from.Back().Value.(*httpTab))
+		oldest := from.Back()
+		for oldest != nil && oldest.Value.(*httpTab).running > 0 {
+			oldest = oldest.Prev()
+		}
+		if oldest == nil {
+			return
+		}
+		s.forget(oldest.Value.(*httpTab))
 	}
 }
 
@@ -153,13 +173,23 @@ func (s *httpTabs) resize(tab *httpTab) {
 	if tab.page != nil {
 		bytes += tab.page.bytes()
 	}
+	for _, a := range tab.answers {
+		bytes += a.bytes()
+	}
 	s.bytes += bytes - tab.bytes
 	s.browsers[tab.key.owner.groupID].bytes += bytes - tab.bytes
 	tab.bytes = bytes
 }
 
-func (s *httpTabs) remove(tab *httpTab) {
+// tidy counts the memory of a tab again, or removes the tab if core keeps nothing of it.
+func (s *httpTabs) tidy(tab *httpTab) {
 	own := s.browsers[tab.key.owner.groupID]
+	if tab.page != nil || len(tab.answers) > 0 || s.tabs[tab.key] != tab {
+		if s.tabs[tab.key] == tab {
+			s.resize(tab)
+		}
+		return
+	}
 	s.bytes -= tab.bytes
 	own.bytes -= tab.bytes
 	delete(s.tabs, tab.key)
@@ -170,12 +200,24 @@ func (s *httpTabs) remove(tab *httpTab) {
 	}
 }
 
-// drop forgets what a tab shows, because a WebSocket now has its page.
-func (s *httpTabs) drop(key tabKey) {
+// forget frees what core keeps of a tab, without the answers of actions that still run.
+func (s *httpTabs) forget(tab *httpTab) {
+	for _, a := range slices.Clone(tab.answers) {
+		if a.inEnded != nil {
+			s.dropAnswer(a)
+		}
+	}
+	tab.page = nil
+	s.tidy(tab)
+}
+
+// dropPage forgets what a tab shows, because a WebSocket now has its page.
+func (s *httpTabs) dropPage(key tabKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if tab := s.tabs[key]; tab != nil {
-		s.remove(tab)
+		tab.page = nil
+		s.tidy(tab)
 	}
 }
 
@@ -200,7 +242,7 @@ func (s *httpTabs) dropAll(tabs *list.List, goes func(*httpTab) bool) {
 		tab := e.Value.(*httpTab)
 		e = e.Next()
 		if goes(tab) {
-			s.remove(tab)
+			s.forget(tab)
 		}
 	}
 }

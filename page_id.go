@@ -18,8 +18,8 @@ const (
 	pageParam  = "lvt-page"   // in the address of a WebSocket and of a request for JSON
 	pageHeader = "X-Lvt-Page" // in a POST
 
-	// numberHeader has the number of an action in a POST. The client sends it only while
-	// its WebSocket is open. It says: answer on my WebSocket.
+	// numberHeader has the number of an action in a POST, see keptAnswer. Without showsHeader, it
+	// also says: my WebSocket is open, so answer there.
 	numberHeader = "X-Lvt-N"
 
 	// showsHeader has the number of the last answer that the page shows, or 0. The client sends

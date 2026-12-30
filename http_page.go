@@ -43,9 +43,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
 		}, fieldsOf(before))
 	}
-	if p.waited != nil {
-		p.waited.waits(false)
-	}
+	limitTime(p.w, p.request, true)
 	var refused *actionRefusedError
 	isRefused := errors.As(res.err, &refused)
 	if isRefused {
@@ -117,12 +115,19 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 		if p.page, res.order, took = tabsOfProcess.take(p.tab, p.shows, since); took {
 			break
 		}
-		if p.catchUp(t) {
+		limitTime(p.w, p.request, false)
+		isGone := p.catchUp(t)
+		limitTime(p.w, p.request, true)
+		if isGone {
+			sendAddress(p.w, hexEscapeNonASCII(p.ownAddress()), true)
 			return
 		}
 	}
 	if p.page == nil {
 		p.page = h.config.Template.NewPage()
+	}
+	if p.kept != nil {
+		p.kept.order = res.order
 	}
 	p.page.uploads = p.uploads
 	msg, _, err := p.message(t, res)
@@ -136,7 +141,7 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 
 // catchUp runs Mount again, because a different answer of the tab went out after this request
 // loaded its data. Without it, a slow action shows an old value over the one of a fast action.
-// It returns true if it wrote the answer, because the user must not see the page any more.
+// It returns true if the user must not see the page any more.
 func (p *livePage) catchUp(t *turn) bool {
 	p.since = tabsOfProcess.now()
 	ts := p.h.beginTabSync(p)
@@ -146,7 +151,6 @@ func (p *livePage) catchUp(t *turn) bool {
 		p.over = p.over || err == errSessionOver
 	}
 	if err := p.refresh(t); isGone(err) {
-		sendAddress(p.w, hexEscapeNonASCII(p.ownAddress()), true)
 		return true
 	}
 	ts.persist(t.ctx)

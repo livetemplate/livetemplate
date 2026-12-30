@@ -61,7 +61,6 @@ type socket struct {
 	page           *Page
 	uploadRegistry uploadRegistry
 	folders        []*uploadFolder // of the actions that came over HTTP, see keepFiles
-	posts          []postedEnd     // of the last actions that came over HTTP, see postedEnd
 	live           livePage
 	postedCtx      context.Context    // ends with the connection, nil before the first of these actions
 	limit          *messageLimit      // nil without a limit
@@ -662,7 +661,7 @@ func (s *socket) sendFirstTree() bool {
 	}
 
 	s.page.shown = s.connSt.state
-	tabsOfProcess.drop(s.h.tabOf(s.token, s.groupID, s.userID)) // from an earlier time without a WebSocket
+	tabsOfProcess.dropPage(s.h.tabOf(s.token, s.groupID, s.userID)) // from an earlier time without a WebSocket
 	err = tr.send(responseBytes, func(msg []byte) (string, error) { return s.connection.Deliver(WSTextMessage, msg, true) })
 	tr.finish()
 	if err != nil {

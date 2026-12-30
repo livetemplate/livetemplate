@@ -946,14 +946,8 @@ func TestPostedTwice(t *testing.T) {
 			first := p.saveFile(action, n)
 			runs, kept := s.c.runs.Load(), files()
 			second := p.saveFile(action, n)
-			if first.status == http.StatusOK && action != "leave" { // the browser already knows the place of the update
-				first.status = http.StatusNoContent
-				if action == "save" {
-					first.header.Set(doneHeader, "1")
-				}
-			}
-			if first.status != second.status || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
-				first.header.Get(doneHeader) != second.header.Get(doneHeader) {
+			if first.status != second.status || first.body != second.body || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
+				first.header.Get(placeHeader) != second.header.Get(placeHeader) {
 				t.Errorf("the second answer is %v, want %v", second, first)
 			}
 			if got := s.c.runs.Load(); got != runs {
@@ -970,9 +964,9 @@ func TestPostedTwice(t *testing.T) {
 	}
 	// After a redirect with status 307 or 308, the browser sends the form to the new address.
 	runs := s.c.runs.Load()
-	for _, want := range []int{http.StatusOK, http.StatusNoContent} {
+	for range 2 {
 		body, contentType := fileForm("save", "a.txt", 5)
-		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 1), want)
+		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 1), http.StatusOK)
 	}
 	if got := s.c.runs.Load(); got != runs+1 {
 		t.Errorf("the method ran %d times for a different address, want 1", got-runs)
@@ -1419,11 +1413,11 @@ func TestPostedTo307(t *testing.T) {
 					}
 					at = next.String()
 				}
-				for _, status := range []int{http.StatusOK, http.StatusNoContent} { // the second one is a request that the browser repeats
+				for i := range 2 { // the second one is a request that the browser repeats
 					body, contentType := fileForm("save", "a.txt", 5)
 					got := p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1)
-					wantStatus(t, "the last step", got, status)
-					if status == http.StatusOK {
+					wantStatus(t, "the last step", got, http.StatusOK)
+					if i == 0 {
 						wantIn(t, "the update", asText(ws.brought(t, "the last step", got)), "note-ready")
 					}
 				}
@@ -1582,14 +1576,14 @@ func TestPostedToOwnPage(t *testing.T) {
 			wantIn(t, "the click", asText(ws.update(t)), "open")
 
 			var update map[string]any
-			for _, done := range []string{"", "1"} { // the second one is a request that the browser repeats
+			for i := range 2 { // the second one is a request that the browser repeats
 				got := p.saveTo(t, 1, test.to)
-				if done == "" {
+				if i == 0 {
 					update = ws.brought(t, "the file", got)
 				} else {
-					wantStatus(t, "the repeated request", got, http.StatusNoContent)
+					wantStatus(t, "the repeated request", got, http.StatusOK)
 				}
-				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != done || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
+				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != "" || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
 					t.Errorf("the headers are %v", got.header)
 				}
 			}
