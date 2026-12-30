@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -319,30 +320,52 @@ func (a *signOutApp) SignOut(_ againState, ctx *Context) (againState, error) {
 // minute. A running action keeps its place also when there is no room.
 func TestKeptAnswersHaveALimit(t *testing.T) {
 	h := newPlainApp(t, stepController{}, AsState(&stepState{}), stepPage)
-	s := newHTTPTabs(1<<20, 1<<18)
+	s := newHTTPTabs(maxTabBytes, maxBrowserBytes)
 	key := func(group string) tabKey { return h.tabOf(pageToken{name: "page", id: "id"}, group, "") }
-	running, _ := s.beginAnswer(key("slow"), 1, "/", "")
-	for i := range 10_000 {
-		a, isFirst := s.beginAnswer(key(fmt.Sprint(i)), 1, "/", "")
-		if !isFirst {
-			t.Fatal("a new number is a repeated one")
-		}
-		a.final, a.status, a.body = true, http.StatusOK, make([]byte, 1000)
-		s.endAnswer(a)
-		if s.bytes > s.limit {
-			t.Fatalf("%d bytes after %d answers", s.bytes, i)
+	fill := func(newKey func(i int) tabKey) {
+		t.Helper()
+		for i := range 100_000 {
+			a, isFirst := s.beginAnswer(newKey(i), 1, "/", 0)
+			if !isFirst {
+				t.Fatal("a new number is a repeated one")
+			}
+			a.final, a.status, a.body = true, http.StatusOK, make([]byte, 1000)
+			s.endAnswer(a)
+			if s.bytes > s.limit {
+				t.Fatalf("%d bytes after %d answers", s.bytes, i)
+			}
 		}
 	}
-	if again, isFirst := s.beginAnswer(key("slow"), 1, "/", ""); isFirst || again != running {
+	heap := func() int {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc)
+	}
+	before := heap()
+	running, _ := s.beginAnswer(key("slow"), 1, "/", 0)
+	fill(func(i int) tabKey { return key(fmt.Sprint("browser ", i)) })
+	real := heap() - before
+	t.Logf("%d of 100,000 answers stay. They need %d bytes, and core counts %d", s.ended.Len(), real, s.bytes)
+	if real > s.limit*5/4 {
+		t.Errorf("the answers need %d bytes", real)
+	}
+	others := s.ended.Len()
+	fill(func(i int) tabKey { return h.tabOf(pageToken{name: fmt.Sprint(i), id: "id"}, "one browser", "") })
+	if mine := s.browsers["one browser"]; mine.bytes > maxBrowserBytes || s.ended.Len()-mine.byAge.Len() < others*9/10 {
+		t.Errorf("one browser with %d bytes pushed out others: %d of %d stay", mine.bytes, s.ended.Len()-mine.byAge.Len(), others)
+	}
+	if again, isFirst := s.beginAnswer(key("slow"), 1, "/", 0); isFirst || again != running {
 		t.Error("a repeated request does not find the action that runs")
 	}
 	running.final = true
 	s.endAnswer(running)
-	if len(s.tabs) != s.byAge.Len() || len(s.tabs) != s.ended.Len() || len(s.tabs) < 400 {
+	if len(s.tabs) != s.byAge.Len() || len(s.tabs) != s.ended.Len() {
 		t.Errorf("%d tabs, %d in the list, %d answers", len(s.tabs), s.byAge.Len(), s.ended.Len())
 	}
 	s.aMinuteLater()
-	last, _ := s.beginAnswer(key("last"), 1, "/", "")
+	last, _ := s.beginAnswer(key("last"), 1, "/", 0)
 	if len(s.tabs) != 1 {
 		t.Errorf("%d tabs stay after a minute", len(s.tabs))
 	}

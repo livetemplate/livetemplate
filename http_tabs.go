@@ -64,11 +64,12 @@ type httpTab struct {
 	page   *Page  // what the browser shows after the answer with the number shows, or nil
 	shows  uint64 // see page
 	newest uint64 // the number of the newest answer to this tab
-	bytes  int
+	bytes  int    // of all that core keeps of the tab
 	used   time.Time
 
-	answers []*keptAnswer
-	running int // of answers
+	pageBytes int // of page
+	answers   []*keptAnswer
+	running   int // of answers
 
 	inAll, inBrowser *list.Element
 }
@@ -108,8 +109,8 @@ func (s *httpTabs) take(key tabKey, shows, since uint64) (page *Page, order uint
 		s.dropAnswer(tab.answers[i]) // it arrived
 	}
 	if tab.newest = s.order; tab.page != nil && tab.shows == shows {
-		page, tab.page = tab.page, nil
-		s.resize(tab)
+		page = tab.page
+		s.keep(tab, nil)
 	}
 	return page, s.order, true
 }
@@ -126,9 +127,22 @@ func (s *httpTabs) put(key tabKey, page *Page, shows uint64) {
 	if tab.shows > shows {
 		return
 	}
-	tab.page, tab.shows, tab.newest = page, shows, max(tab.newest, shows)
-	s.resize(tab)
+	tab.shows, tab.newest = shows, max(tab.newest, shows)
+	s.keep(tab, page)
 	s.shrink(tab)
+}
+
+// keep puts page in the place of the page of a tab.
+func (s *httpTabs) keep(tab *httpTab, page *Page) {
+	if page == tab.page {
+		return
+	}
+	size := 0
+	if page != nil {
+		size = page.bytes()
+	}
+	s.resize(tab, size-tab.pageBytes)
+	tab.page, tab.pageBytes = page, size
 }
 
 // shrink makes room after tab got larger. A tab stays while its action runs.
@@ -160,7 +174,7 @@ func (s *httpTabs) tab(key tabKey) *httpTab {
 		}
 		tab = &httpTab{key: key}
 		s.tabs[key], tab.inAll, tab.inBrowser = tab, s.byAge.PushFront(tab), own.byAge.PushFront(tab)
-		s.resize(tab)
+		s.resize(tab, tabBytes)
 	}
 	s.byAge.MoveToFront(tab.inAll)
 	s.browsers[key.owner.groupID].byAge.MoveToFront(tab.inBrowser)
@@ -168,30 +182,20 @@ func (s *httpTabs) tab(key tabKey) *httpTab {
 	return tab
 }
 
-func (s *httpTabs) resize(tab *httpTab) {
-	bytes := tabBytes
-	if tab.page != nil {
-		bytes += tab.page.bytes()
-	}
-	for _, a := range tab.answers {
-		bytes += a.bytes()
-	}
-	s.bytes += bytes - tab.bytes
-	s.browsers[tab.key.owner.groupID].bytes += bytes - tab.bytes
-	tab.bytes = bytes
+// resize counts more bytes for a tab, or less.
+func (s *httpTabs) resize(tab *httpTab, more int) {
+	tab.bytes += more
+	s.bytes += more
+	s.browsers[tab.key.owner.groupID].bytes += more
 }
 
-// tidy counts the memory of a tab again, or removes the tab if core keeps nothing of it.
+// tidy removes a tab of which core keeps nothing.
 func (s *httpTabs) tidy(tab *httpTab) {
-	own := s.browsers[tab.key.owner.groupID]
 	if tab.page != nil || len(tab.answers) > 0 || s.tabs[tab.key] != tab {
-		if s.tabs[tab.key] == tab {
-			s.resize(tab)
-		}
 		return
 	}
-	s.bytes -= tab.bytes
-	own.bytes -= tab.bytes
+	s.resize(tab, -tab.bytes)
+	own := s.browsers[tab.key.owner.groupID]
 	delete(s.tabs, tab.key)
 	s.byAge.Remove(tab.inAll)
 	own.byAge.Remove(tab.inBrowser)
@@ -207,7 +211,7 @@ func (s *httpTabs) forget(tab *httpTab) {
 			s.dropAnswer(a)
 		}
 	}
-	tab.page = nil
+	s.keep(tab, nil)
 	s.tidy(tab)
 }
 
@@ -216,7 +220,7 @@ func (s *httpTabs) dropPage(key tabKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if tab := s.tabs[key]; tab != nil {
-		tab.page = nil
+		s.keep(tab, nil)
 		s.tidy(tab)
 	}
 }

@@ -10,6 +10,8 @@ Done: the audits, the answers of the owner (2026-12-25), and the code and the sp
 
 Phase F is done too (2026-12-30). A page with 20 rows needs 22 KB, and 74 KB in v0.39.12. Core no longer keeps a copy of a long text. The state of the app still has the text.
 
+Part E1 of Phase E is done in core (2026-12-30), without the page with "Loading" on plain `http`. Its trial did not run. Part E2 in the client is open.
+
 Two more attacks on 2026-12-27 compared this branch with v0.39.12, one on stored fields and one on forms with a file. Their breaks are repaired: a form with a file never waits long for its page, a page starts fresh after a visit to a different page, a sign-out reaches each store of the process, and a reload shows the fields of one tab. The tests of both attacks then ran again on both versions. The owner decided on the same day that two clicks at the same moment in two tabs get no new rule, because stored data gets a plan of its own.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
@@ -746,18 +748,18 @@ This phase has two parts, so that core does not wait for the client:
 - **E2, after M5d Phase C:** the client sends `X-Lvt-Shows` and `X-Lvt-N`, and asks for the full page after a gap. The tests in Chrome belong here. M5d Phase E needs both parts.
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with one answer: it has the result, and no "Loading". After a lost answer, 0 of 40 pages are wrong.
+- [x] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with one answer: it has the result, and no "Loading". After a lost answer, 0 of 40 pages are wrong.
 - [x] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning.
 - [x] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work, and the page shows the error of the app and no "Loading". `TestWorkWithoutABrowser` and `TestSignOutDuringAsyncOverHTTP` (new): the work also ends without a browser and at a sign-out.
-- [ ] `TestNoSecondRun` (new) in Chrome, with a small client of the test that sends the number: the connection closes during the method, or the write limit is shorter than the method. With HTTP/1.1 and HTTP/2, each click runs one time, and the page gets the result.
+- [x] `TestNoSecondRun` (new) in Chrome, with a small client of the test that sends the number: the connection closes during the method, or the write limit is shorter than the method. With HTTP/1.1 and HTTP/2, each click runs one time, and the page gets the result. The same is so for the work of an `Async`. Without the number, the method runs two times.
 - [x] `TestRepeatedAction` (new) and the other tests in `kept_answers_test.go`, on both transports: an action with an error, a panic, a redirect, a cookie and a file. A repeat gets the same answer, waits for a slow method, and runs again after one minute. `TestSlowActionAfterTheWriteLimit` (new), with HTTP/1.1 and HTTP/2: the answer arrives after a method that is longer than the `WriteTimeout`.
-- [ ] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body. `TestMountRefusesBeforeTheBody` (new): `OnUpload` never runs for a person whom `Mount` refuses.
-- [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
-- [ ] `TestCopiesHaveALimit` (new): 100,000 browsers without a cookie keep at most 64 MB of copies and answers. One browser with many page names does not push out the others. A tab without a copy gets a full page, and then small answers again.
-- [ ] A person who loses the rights in `Mount` gets no more data with the next action.
+- [x] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body. `TestMountRefusesBeforeTheBody` (new): `OnUpload` never runs for a person whom `Mount` refuses.
+- [x] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket (`TestOneRowOverHTTPAndWebSocket`).
+- [x] `TestCopiesHaveALimit` and `TestKeptAnswersHaveALimit` (new): 100,000 browsers without a cookie keep at most 64 MB of copies and answers. One browser with many page names does not push out the others. A tab without a copy gets a full page, and then small answers again.
+- [x] A person who loses the rights in `Mount` gets no more data with the next action (`TestLostRightOverHTTP`).
 - [ ] The trial for plain `http`: what Firefox, the engine of Safari and known robots send with a page load. If a known robot then gets "Loading" in place of the data, core stays as it is. If not, `TestSlowPageOnPlainHTTP` (new) in Chrome: the page shows at once, and the work runs one time. The page then also has `Upgrade-Insecure-Requests` in `Vary`.
-- [ ] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both.
-- [ ] One list of actions gives the same errors and the same `success` on both transports. The test does not compare the number or the fields, because without a WebSocket each action starts from `Mount`. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
+- [x] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both (`TestSlowAndFastActionOverHTTP`, `TestClickDuringTheWork`).
+- [x] One list of actions gives the same errors and the same `success` on both transports (`TestSameResultOnBothTransports`). The test does not compare the number or the fields, because without a WebSocket each action starts from `Mount`. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
 ### Phase F: the memory
 
