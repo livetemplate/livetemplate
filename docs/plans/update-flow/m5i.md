@@ -39,7 +39,7 @@ The test with 1.5 GB used large pages, with 1 MB for each one. Core cannot measu
 | Opens a page with a slow report in `Async` | **"Loading" shows for ever** | The page shows at once, and the report comes when it is ready |
 | Opens a room without the right to see it | "Failed to initialize application state", status 500 | "Forbidden", status 403 (question 6) |
 | Reloads the page | Fields with a tag stay | The page starts from its address and the database |
-| Clicks "Show more" in an app with PocketBase, and reloads the page | The longer list stays | The list is short again. Without a WebSocket, "Show more" adds rows only one time (read) |
+| Clicks "Show more" in an app with PocketBase, and reloads the page | The longer list stays | The longer list stays, because the address has its length |
 
 Typed text stays after a break if its field is still on the page. If the user types in an opened row, the row closes, and the text is lost (tested in the client). Today this occurs only if the field that opens the row has no tag.
 
@@ -89,7 +89,7 @@ On question 3: core could keep the page between two clicks. In the test, this fa
 - **An app with the tags does not start.** The message names each field and its new place. Our apps have 117 such fields. For 50 of them, only the tag goes away.
 - **An app that keeps data only in the tags needs a database.** This is true for 45 of the 117 fields, for example the counter in our docs.
 - **A plain field goes away** at a reload, at a restart of the server, and at each break. A field with a tag stays for 24 hours today. This is important for a row with a form, because its typed text goes too. The address keeps such a row open.
-- **"Show more" of the PocketBase module** starts from the first rows after a reload and after a break. Without a WebSocket, it adds rows only one time (read). The repair is planned for the release after M5.
+- **"Show more" of the PocketBase module** changes only its own tab. Today, a second tab of the same user gets the longer list too. You decided this on 2026-12-29.
 - **Data that an action loads can get old**, because core cannot load it again. After a break it goes away, as today.
 - **An app with its own session store** removes it, because nothing uses it any more.
 

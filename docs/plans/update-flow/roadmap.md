@@ -53,7 +53,7 @@ Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then
 | 2. One source of events, `Feed` | An open page needs no goroutine (a small thread of Go) for its events. After a link from room 1 to room 2, no event of room 1 comes | [M5g](m5g.md) |
 | 3. A page goes on after a short break | An opened row stays open after a tunnel | [Design](details/m5i.md#for-the-release-after-m5) |
 | 4. "Loading" at once without a WebSocket | The user can click on while a slow report runs | [Design](details/m5d.md#for-the-release-after-m5) |
-| 5. Two extras in apps from lvt | "Show more" stays after a reload. The app knows the memory limit of its container | ["Show more"](details/m5i.md#for-the-release-after-m5), [memory limit](details/m5h.md#for-the-release-after-m5) |
+| 5. The memory limit, in apps from lvt | The app knows the memory limit of its container | [Design](details/m5h.md#for-the-release-after-m5) |
 | Possibly later: shared lists | A change for many viewers of the same list is faster | [The last part below](#after-m5-core-runs-the-page-itself) |
 
 [M5](m5.md#what-moves-to-the-release-after-m5) says what a user sees until then.

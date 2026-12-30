@@ -24,7 +24,7 @@ The phases run in this sequence:
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
 | B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built, not merged |
-| C | The typed layer of lvtpb. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
+| C | The typed layer of lvtpb, and "Show more" in the address. A new app gets PocketBase when it needs a database | lvt | B | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C | ☐ |
 | A | Moves to [the release after M5](#for-the-release-after-m5) | | | |
 | G | All suites, the speed, the docs | all | B, C, F | ☐ |
@@ -151,9 +151,10 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 19. An app with a tag `lvt:"persist"` does not start. The compiler does not check tags, so the start is the first moment. The error names each field and the four new places: `Mount`, the address, the database, or a plain field. It says that a plain field goes away at a reload and at each break, and that the address keeps a field after both. For `sync` it also names `Publish`, because the tab sync goes with the tags.
     - because: a tag that does nothing loses data, and nobody sees it
     - alternative: a line in the log | because: nobody reads it
-20. "Show more" in the address moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). In M5, the number of rows shown (`.Shown` in `lvtpb.State`) is a plain field, and Phase F removes its tag.
+20. lvtpb moves the number of rows shown (`.Shown`) into the address, and its tag goes away. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran in a trial, on the branch `m5i-store`). This is a part of Phase C.
     - because: with the tag, an app does not start (decision 19)
-    - The cost: after a reload or a break, the list has its first rows only. A second tab does not follow. Without a WebSocket, each click starts from the first rows, so "Show more" never shows a third part (read, `lvtpb/live.go :: window`). Today all three work
+    - A second tab does not follow any more (owner, 2026-12-29)
+    - alternative: a plain field in M5, and the address in the release after it | because: "Show more" works today in each app with PocketBase and a paged list. With a plain field, a reload or a break shows only the first rows. Without a WebSocket, each click starts from the first rows again (read, `lvtpb/live.go :: window`)
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
@@ -240,7 +241,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ### Phase C: PocketBase
 - Audit: read what `lvt new --pocketbase` and the kits write into `main.go`, and try to add PocketBase to a finished app. Decide how a page of lvtpb gets a state of the app. Today each page has `lvtpb.State`, so the trial served its page beside lvtpb. Try the shared read with a list rule that uses the time.
-- Implementation: decisions 12 to 15 and 20.
+- Implementation: decisions 12 to 15 and 20. Decision 20 is step 7 in the list of steps on the branch `m5i-store`.
 - [ ] `/simplify` on the diff.
 - [ ] `TestTyped` (new): create, find, update, delete, a relation, the error of one field, and a write from the dashboard. Also a create rule with `isset`, and `Find` with a filter text and a limit.
 - [ ] `TestOldCopy` (new): a job saves an older copy of a record that moved to a different list. Both lists are right. In the first trial, one stayed old (ran).
@@ -249,6 +250,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `BenchmarkLive_ManyLists` is not slower than on the commit before.
 - [ ] `TestNewWithoutDatabase` (new): an app from `lvt new` compiles, and its `go.mod` names no database.
 - [ ] `TestAddPocketBase` (new): `lvt gen store` adds PocketBase to this app, and it compiles. With a changed `main.go`, the command changes no file and shows the lines.
+- [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload and after a break.
+- [ ] `TestPaging_ShowMoreWithJavaScriptOff` (today) passes without the tag of `.Shown`. `TestPaging_ShowMoreInTwoTabs` (today) has its new result, and the changelog names it.
 - Learn:
 
 ### Phase F: the tags go away
@@ -261,7 +264,6 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `TestEndSession` and `TestEndSession_OtherServer` (today) pass without their lines about records. `TestEndSession_OtherApp` (today): two apps in one process, and two apps with one Redis for messages, do not close pages of each other.
 - [ ] `TestFormSteps` (new) in Chrome, without JavaScript: the example with hidden fields has three steps, Back, a reload, an error of a field, and two tabs at the same time.
 - [ ] `TestRowInTheAddress` (new) in Chrome: a row with its number in the address stays open after a break, and the typed text in it stays. A row in a plain field closes.
-- [ ] The tests of "Show more" in lvtpb pass without the tag of `.Shown`. The tests for a reload and for a second tab have their new result, and the changelog names it.
 - [ ] `TestInspectPlainField` (new): the tool marks the action over HTTP of decision 21, and not the same action over a WebSocket.
 - [ ] Each example of docs passes its browser tests. The counter uses a database.
 - Learn:
@@ -282,7 +284,6 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 - Data that an action loads into the state gets no refresh, until the page starts again (ran).
 - After a break, a row in a plain field closes, and the text in it that is not saved is lost. The app can put the row into the address. The release after M5 repairs the case that nothing else changed.
-- "Show more" of lvtpb has the three gaps of decision 20. The release after M5 repairs them.
 - A refresh writes over text that is not saved, if `Mount` sets the same field (ran). A `Remount` does this today, but a signal comes more often. The browser keeps the text of the field that has the cursor.
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
@@ -415,9 +416,3 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - [ ] `BenchmarkTurn` (new): a click on 20 and 1,000 rows is not slower than on the commit before. 10,000 pages that come back together are not slower than on v0.39.12.
 - [ ] The full suite of core passes with `-race` on this rule. The new attack found nothing, or the stop rule applied.
 - Learn:
-
-### Decision 20: "Show more" in the address
-
-lvtpb moves the number of rows shown (`.Shown`) into the address. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran in a trial, on the branch `m5i-store`). A second tab does not follow (owner, 2026-12-29).
-
-- [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.

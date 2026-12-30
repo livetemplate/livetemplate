@@ -262,7 +262,6 @@ The owner moved four parts out of M5 on 2026-12-30. The design of each one stays
 | `Feed` | [m5g.md](m5g.md) | the core part, on the branch `m5-feed`. It does not go into M5 | `Stream` as in v0.39.12, with [two known gaps](m5b.md#known-gaps) |
 | A page after a break | [M5i, decisions 3 to 5 and Phase A](m5i.md#for-the-release-after-m5) | two trials of older designs | each page starts again |
 | Two pieces of an answer without a WebSocket | [M5d, decision 18](m5d.md#for-the-release-after-m5) | the reader in the client, `transport/answer.ts` | [one answer](m5b.md), decision 15 |
-| "Show more" in the address | [M5i, decision 20](m5i.md#for-the-release-after-m5) | a trial | a plain field |
 | The memory limit of a container | [M5h, decision 21](m5h.md#for-the-release-after-m5) | nothing | nothing, as today |
 | Shared lists, possibly later | [The plan of the runner](../../template-runner.md#the-list-for-many-viewers) | a small proof | each viewer builds its list |
 
