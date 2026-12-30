@@ -13,6 +13,7 @@ The pages of the steps M3a, M3b, M4 and M5 also have questions at their end.
 | The server (Go) and the client (TypeScript) both have code that changes a list. A browser can also run Go code, if I compile it to WebAssembly. The page then loads more data. Do I write Merge and Render in Go, so that the server and the browser use the same code? I recommend this only if the two codes continue to give different results. | After M4 |
 | Do I make GitHub run the browser tests in problem 5? I recommend yes. | Before M1b |
 | Do I add a step for problems 1 to 3 in the next section? | After M5 |
+| Does the release of lvt with [Go types for PocketBase](details/m5i.md#pocketbase-with-go-types-after-m5) come out before the runner of core? I recommend yes, if a new attack finds nothing. It also closes the [open point about teams](m5.md#what-stays-open). | After M5 |
 
 ## Problems that no step fixes
 

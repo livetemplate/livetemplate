@@ -23,7 +23,7 @@ Done: the trial of the feed, the attack on it, the audit against the code of 202
 | A | The feed with its rooms, and the queue. No change for an app | core | nothing | ☑ |
 | B | The new `Stream`, and the right to a room. The old `Stream` goes | core | A | ☐ |
 | C | A source that opens, hangs or ends, for each room | core | B | ☐ |
-| D | The PocketBase module, the example and the docs | lvt, docs | B, and the end of the store work of [M5i](m5i.md) in lvt | ☐ |
+| D | The PocketBase module, the example and the docs | lvt, docs | B. Not at the same time as the [Go types for PocketBase](m5i.md#pocketbase-with-go-types-after-m5), because both change `lvtpb/livelist.go` | ☐ |
 | E | The attack, the speed and all suites | all | C, D | ☐ |
 
 A can join the main line alone. B breaks the compile step of lvt and docs, so B and C stay on the branch `m5-feed`. The main line keeps the old `Stream` until B, C and D join it together.
@@ -206,7 +206,7 @@ Each phase ends with a line "Learn" for surprises.
 
 ### Phase D: lvt and docs
 
-- Audit: read `live.go` and `livelist.go` after the store work joined. Find the goroutine and the channel of each page that go away.
+- Audit: read `live.go` and `livelist.go` again. The Go types for PocketBase change them, if they come out first. Find the goroutine and the channel of each page that go away.
 - Implementation: a feed in the shared list of lvtpb, stream-ticker with a feed, and the pages of the docs.
 - [ ] `/simplify` on the diff.
 - [ ] The browser tests of lvtpb and stream-ticker pass. One page closes, and a second one still gets events.
