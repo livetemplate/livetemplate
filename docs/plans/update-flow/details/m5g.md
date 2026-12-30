@@ -53,12 +53,15 @@ This is the result for the code on `m5-join`, 7e01af5d:
    - because: with one list for all streams of a page, a noisy feed removed 78 of 100 events of a quiet one (ran)
 3. The queue gets an entry with the number of the last event that it can apply. A `Send` makes a new entry only if a different request came after the last one. Else it raises the number of the entry that waits.
    - because: in the trial, an event came before an older `Publish` (ran). With the number, an event can come later than a newer `Publish`, but never before an older one (open)
-   - To see if a different request came, each request adds one to a counter of the connection, before it goes into the queue. A Go channel cannot show this
+   - A Go channel does not show its end, so the connection counts its requests. A request counts after it is in the queue or in `hold`, and before the function returns. Entries of streams do not count
+     - because: if it counts before, a `Send` of a different goroutine can put its entry in front of this `Publish`. A later event then goes into this entry (read)
+   - `Send` reads the count before it puts an entry into the queue, and keeps it with the entry. The entry is the last one only while the count is the same
+   - The loop takes an entry under the lock with which `Send` raises its number. Else an event can be lost
    - The entry goes through `EnqueueDispatchMerged`, with one reserved action name for each stream. So a full queue holds at most one entry for each stream
    - alternative: a new queue with a lock in place of the channel | because: it changes the way of each click and each `Publish`, for a gain that no test asks for
 4. A page follows the feed at the moment of the call of `Stream`, and its events wait until the method ends. After an error of the method, the new streams end and the old ones stay.
    - because: a change between the call and the end of `Mount` is then not lost. The trial did this (ran)
-   - If the app loads its data before it calls `Stream`, a change between the two is lost. So the feed keeps the time of its last `Send`. If this is after the start of `Mount`, the page gets the mark (open)
+   - If the app loads its data before it calls `Stream`, a change between the two is lost. So the feed keeps the time of its last `Send`. If this is after the start of `Mount`, the page gets the mark (open). This is only for a feed that the page did not follow before under this key. Else a busy feed makes `Mount` run without end
 5. An entry applies all its events and makes one update. If the function of the app returns an error, the state stays as before this event, and the next event comes. | alternative: none considered
 
 **Which stream a page has**
@@ -69,7 +72,7 @@ This is the result for the code on `m5-join`, 7e01af5d:
 7. For the same key, the new call decides. If the feed is the same, nothing opens again, and only the function of the app is new. There is one exception: a refresh leaves a stream that an action started.
    - because: today, a refresh that asks for source B leaves the page at source A (ran)
    - because: in the trial, a page followed room A again after a burst in room B, which its action had chosen (ran)
-   - A feed that `Mount` makes is new each time, so it opens again at each refresh. The limit of `maxRefreshes` ends this after three (open). The log names the stream, and the docs say that a feed belongs to the controller
+   - A feed that `Mount` makes is new each time, so it opens again at each refresh. The mark after `Open` has the depth of its `Mount` plus one, and stops after `maxRefreshes`, which is three (open). Today only `Changed` looks at this limit. The log names the stream, and the docs say that a feed belongs to the controller
 
 **A page that is behind**
 
@@ -119,7 +122,8 @@ Each phase ends with a line "Learn" for surprises.
 - Audit: write `TestFeedOrder` first, and run it on the trial. It must fail there.
 - Implementation: decisions 2, 3, 8 and 9 in `internal/session`, with a counter in each function that puts a request into the queue. No function for apps changes.
 - [ ] `/simplify` on the diff.
-- [ ] `TestFeedOrder`: one goroutine makes 1,000 random calls of `Publish` and `Send`, and the page is slow, so its queue is full. No event comes before an older `Publish` that arrived, and the events of a feed keep their order. With `-race`.
+- [ ] `TestFeedOrder`: four goroutines each make 1,000 random calls of `Publish` and `Send`, with a short and with a full queue. For each goroutine, no event comes before an older `Publish` that arrived. The events of a feed keep their order, and none is lost. With `-race`.
+- [ ] The test finds two planted faults: a request counts before it is in the queue, and the loop takes an entry without the lock. A hook between the two steps, as `afterHeldSend`, makes this certain.
 - [ ] `TestFeedTwoStreams`: two streams of a page with a full queue. A noisy feed takes no event away from a quiet one.
 - [ ] `TestFeedBehind`: 256 events wait and all come. With 257, or with 1 MB and one byte, all go, and the page gets one mark. After 1 million more events, the page keeps no event.
 - [ ] `TestFeedManySends`: 8 goroutines send while 100 pages come and go, with `-race`. No page stays in the feed.
@@ -133,7 +137,7 @@ Each phase ends with a line "Learn" for surprises.
 - [ ] `/simplify` on the diff.
 - [ ] `TestStreamFollowsLink`: after a link from room 1 to room 2 with two keys, the page gets no event of room 1. Also with one key and two feeds, and after a `Mount` with an error, which changes nothing.
 - [ ] `TestStreamRefresh`, three cases: `Mount` asks for a different feed and gets it. `Mount` asks for the same feed, and nothing opens again. An action chose a feed, and it stays after a burst (from `TestAtk_BurstSwitchesFeedBack`).
-- [ ] `TestStreamNoGap`: a change comes before `Mount` reads, after it, and between the load and a late call of `Stream`. Each page shows the last value.
+- [ ] `TestStreamNoGap`: a change comes before `Mount` reads, after it, and between the load and a late call of `Stream`. Each page shows the last value. With a busy feed and a late call, `Mount` runs at most two times for a new page.
 - [ ] `TestStreamSlowAction`: an action takes 1.5 seconds while 2,000 events arrive. The page then shows the current data, `Mount` ran at most two more times, and the log has one warning.
 - [ ] `TestStreamAfterClose`: a call with a kept `ctx` after the page closed or after a sign-out leaves no page in the feed.
 - [ ] These tests of today pass on the new `Stream`: `ResetField`, the number of an action, a panic, `Async` beside a stream, and `EndSession`.
@@ -210,7 +214,7 @@ Defaults: 256 events, 1 MB, and pauses from 100 ms to 30 s.
 
 - **High: a page gets the events of a room that the user left.** This occurs today. Act: decision 6, `TestStreamFollowsLink`, and the attack of Phase E.
 - **Medium: an app has a source with only events, and a slow page misses some.** Act: the log names the stream, and the docs say that `Mount` loads the current data.
-- **Medium: the numbers of the entries have a race.** Act: `TestFeedOrder` with `-race` comes before the code. If it finds an order that the numbers cannot give, the audit of Phase A looks at the queue with a lock.
+- **Medium: the numbers of the entries have a race.** Act: `TestFeedOrder` with `-race` comes before the code. If the numbers cannot give this order, the audit of Phase A looks at the queue with a lock.
 
 ## Sources
 
