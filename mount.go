@@ -928,14 +928,7 @@ func (q *pageRequest) open() bool {
 	if isPageLoad {
 		connectKind = ConnectKindInitialMount
 	}
-	lifecycleCtx := NewContext(ctx, "", q.query).withConnectRequest(q.connectReq)
-	lifecycleCtx.shared.inRequest = true
-	lifecycleCtx = lifecycleCtx.WithUserID(q.userID)
-	lifecycleCtx = lifecycleCtx.WithGroupID(groupID)
-	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
-	lifecycleCtx = lifecycleCtx.WithFlashSetter(connSt)
-	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(h, groupID).of(connSt))
-	lifecycleCtx = lifecycleCtx.WithConnectKind(connectKind)
+	lifecycleCtx := q.mountContext(connSt, connectKind)
 
 	if isPageLoad {
 		// A page load's Mount can set cookies and redirect, as an HTTP
@@ -979,26 +972,7 @@ func (q *pageRequest) open() bool {
 			h.parkPendingFlash(browserKey{groupID, q.userID}, connSt.carried) // it went away with the session
 		}
 		if err != nil {
-			notFound := isPageLoad && errors.Is(err, ErrNotFound)
-			refused, isRefused := refusalOf(err)
-			switch {
-			case notFound:
-			case isRefused:
-				logFailed(slog.LevelWarn, "Mount subscribed to a topic that TopicACL refuses, so the answer is 403", err,
-					slog.String("topic", refused.Topic))
-			default:
-				h.metrics.ErrorEncountered()
-				logFailed(slog.LevelError, "Mount failed", err)
-			}
-			switch {
-			case lifecycleCtx.didRedirect(): // the redirect is the response
-			case notFound:
-				h.notFound(w, r)
-			case isRefused:
-				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-			default:
-				http.Error(w, "Failed to initialize application state", http.StatusInternalServerError)
-			}
+			q.refuse(lifecycleCtx, err)
 			return false
 		}
 		connSt.state = newState
@@ -1024,6 +998,76 @@ func (q *pageRequest) open() bool {
 		}
 	}
 	return true
+}
+
+func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context {
+	ctx := NewContext(q.r.Context(), "", q.query).withConnectRequest(q.connectReq)
+	ctx.shared.inRequest, ctx.shared.beforeAction = true, q.r.Method == http.MethodPost
+	ctx.userID, ctx.groupID, ctx.connectKind = q.userID, q.groupID, kind
+	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r), connSt
+	ctx.session = newLocalSession(q.h, q.groupID).of(connSt)
+	return ctx
+}
+
+// mountRefuses asks Mount if this person still has the right to the page. The action runs on the
+// page of a WebSocket, which has its data, but an app can check the right only in Mount. So Mount
+// runs as before each action over HTTP, with a state of its own that starts from the stored
+// fields. Only its error counts: this state and all that Mount asked for go away, and
+// EndSession does nothing. It returns true if it wrote the answer.
+func (q *pageRequest) mountRefuses() bool {
+	h, ctx := q.h, q.r.Context()
+	state, _, ok, err := h.loadPage(ctx, q.groupID, h.pageName(q.r, q.token), "", readByPage)
+	if err == nil && !ok {
+		state, err = h.cloneStateTyped()
+	}
+	if err != nil {
+		http.Error(q.w, err.Error(), http.StatusInternalServerError)
+		return true
+	}
+	connSt := &connState{messages: map[string]string{}, groupID: q.groupID}
+	connSt.life.Store(h.life(q.groupID))
+	mountCtx := q.mountContext(connSt, ConnectKindAction)
+	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get()) // a check can read a form value, but not the file
+	mountCtx.shared.canEnd(h, endsAgain)
+	_, err = connSt.reads.mount(h, state, mountCtx, false)
+	if err != nil {
+		q.refuse(mountCtx, err)
+	}
+	mountCtx.shared.ended.Store(true)
+	return err != nil
+}
+
+// refuse answers a request whose Mount failed. An action gets the answer of a page load.
+func (q *pageRequest) refuse(ctx *Context, err error) {
+	h, isAnswer := q.h, ctx.IsHTTP() || ctx.shared.beforeAction // the browser itself asks for an asset
+	if to := ctx.shared.sendsTo; to != nil {
+		ctx = h.withHTTP(ctx, q.w, q.r)
+		ctx.shared.inGuard = true
+		// With a different status, the browser could send the action to this page.
+		if ctx.Redirect(*to, http.StatusSeeOther) == nil && errors.Is(err, ErrNoHTTPContext) {
+			return
+		}
+	}
+	notFound := isAnswer && errors.Is(err, ErrNotFound)
+	refused, isRefused := refusalOf(err)
+	switch {
+	case notFound:
+	case isRefused:
+		logFailed(slog.LevelWarn, "Mount subscribed to a topic that TopicACL refuses, so the answer is 403", err,
+			slog.String("topic", refused.Topic))
+	default:
+		h.metrics.ErrorEncountered()
+		logFailed(slog.LevelError, "Mount failed", err)
+	}
+	switch {
+	case ctx.didRedirect(): // the redirect is the response
+	case notFound:
+		h.notFound(q.w, q.r)
+	case isRefused:
+		http.Error(q.w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	default:
+		http.Error(q.w, "Failed to initialize application state", http.StatusInternalServerError)
+	}
 }
 
 func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, number uint64) {
@@ -1079,14 +1123,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 	defer h.closeTabs(&q.end, groupID, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
-	// The page with the WebSocket has the data, so this request needs no Mount.
+	// The action runs on the page with the WebSocket, so this request only asks for the right.
 	var own *session.Connection
 	if number != 0 {
 		if own = h.connectionOf(token, userID, groupID); own != nil && !isSameLogin(own, r) {
 			own = nil
 		}
 	}
-	if own == nil && !q.open() {
+	if own == nil && !q.open() || own != nil && q.mountRefuses() {
 		return
 	}
 	ctx, queryData, connectReq := r.Context(), q.query, q.connectReq

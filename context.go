@@ -128,12 +128,14 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
-	inGuard    bool   // WithActionGuard runs
-	inRequest  bool   // of HTTP, see calledInRequest
-	redirected uint16 // the status that Redirect wrote, or 0
-	canRenew   bool   // the WebSocket of the page can show a redirect to its own path
-	renew      *renewal
-	resets     fieldResets
+	inGuard      bool    // WithActionGuard runs, or Mount refused the action
+	inRequest    bool    // of HTTP, see calledInRequest
+	beforeAction bool    // Mount runs for an action over HTTP
+	sendsTo      *string // that Mount called Redirect with this address
+	redirected   uint16  // the status that Redirect wrote, or 0
+	canRenew     bool    // the WebSocket of the page can show a redirect to its own path
+	renew        *renewal
+	resets       fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
 	// or Stream then asks for with this Context gets no answer, so core only counts it.
@@ -504,12 +506,17 @@ func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 //
 // A flash set before the call shows on the page the redirect lands on.
 //
-// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket.
+// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket. In the Mount before an
+// action over HTTP, return this error too: core then refuses the action, and the browser loads url.
 // Returns ErrInvalidRedirectCode if code is not 3xx.
 // Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
 // protocol-relative URL (open-redirect guards — see isValidRedirectURL).
 func (c *Context) Redirect(url string, code int) error {
 	if !c.IsHTTP() {
+		if c.shared != nil && c.shared.beforeAction {
+			to := url
+			c.shared.sendsTo = &to
+		}
 		return ErrNoHTTPContext
 	}
 	if code < 300 || code >= 400 {

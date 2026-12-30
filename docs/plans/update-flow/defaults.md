@@ -20,7 +20,7 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 | A large text stays in memory after it was shown | Uses `temporary_assigns` | Core keeps a hash of it. The text in the state stays, once for all pages if the app shares it | Built in M5b, Phase F |
 | An idle page needs memory | Sets `hibernate_after` | Measured: 22 KB for a page with 20 rows. In v0.39.12 it was 74 KB | Built in M5b, Phase F |
 | Memory stays high after many updates | Sets `fullsweep_after`, or starts the garbage collector by hand | Measured: a page keeps 0.8 KB more after 100 updates, and 10,000 updates do not make it larger. Go frees the rest after about 2 minutes | Nothing to do |
-| A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself.** The page stays for 1 to 16 minutes, and longer behind a proxy that does not test its connections | A question for the owner, for M5d |
+| A laptop closes, and its page stays on the server | Relies on a timeout | **Core does not find this by itself.** The page stays for 1 to 16 minutes, and longer behind a proxy that does not test its connections. After M5d, core closes it after about 3 minutes | M5d, Phase D |
 | Work in the background holds old data | Copies single values before the work | Core gives `Async` no state, and a test checks it. A function of the app can still hold it | Built in M5b, Phase F |
 | The program does not know the memory limit of its container | Sets many options of the Elixir runtime | **An app from lvt gets a limit in Kubernetes, but Go does not know it** | New work in the generator, with M5h |
 
@@ -28,8 +28,8 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 
 | Trap | What a LiveView developer does | LiveTemplate | Step |
 |---|---|---|---|
-| `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** for a fast query. After M5h, a slow query in `Async` runs one time | Open, not in M5 (owner, 2026-12-27) |
-| A slow query holds the first page | Uses `assign_async` | **The same trap** | M5h |
+| `Mount` runs two times, so a slow query runs two times | Asks `connected?` before each query | **The same trap** for a fast query. A slow query in `Async` runs one time | Open, not in M5 (owner, 2026-12-27) |
+| A slow query holds the first page | Uses `assign_async` | The app puts the query into `Async` in `Mount`. The page shows at once, and the data comes as an update. On plain `http`, the page waits ([M5h](details/m5h.md), decision 11). Without `Async` the query still holds the page, and the tool marks a `Mount` over 100 ms | Done: `TestAsyncInMount`, and `TestSlowPage` in Chrome |
 | After one change, each viewer runs the same query | Adds a cache, and must clear it at each change | **The same trap**, if the method after `Publish` reads the database | M5g |
 | After a restart of the server, all viewers load at the same moment | Sets `drainer`, and changes the wait times | The client waits at most 1 second, a time of chance. **The server closes all pages at once** | M5d for the client, M5h for the server |
 | A small mistake in the template sends too much | Follows rules for the use of `assigns` | No rules, because core compares the results. The price: each update runs the whole template | M5g, for viewers with equal pages |
@@ -42,10 +42,10 @@ I read the articles and our code for this list. "Measured" marks what I tested. 
 |---|---|---|---|
 | Typed text goes away after a break | Gives each form an `id` and a `phx-change` | The text stays | M4b and M5d |
 | Data of the page goes away after a break | Moves it to the address, to the database or to a library | Only fields with an `lvt` tag stay. After M5i, the page goes on if `Mount` gives the same data as before | M5i (owner, 2026-12-27) |
-| `subscribe` runs two times | Asks `connected?` first | **A refused topic at the first page load gives an error 500** | M5h |
+| `subscribe` runs two times | Asks `connected?` first | No check is necessary. A refused topic at the first page load gives "Forbidden" with the status 403 | Done: `TestRefusedTopic`, and `TestRefusedTopicAfterABreak` in Chrome |
 | The page and the connection check the user in two places | Writes the check two times | One `Authenticator` is for both | Done |
 | After a sign-out, other tabs stay open | Sets `live_socket_id` and sends a message | `ctx.EndSession()` closes them | M5b |
-| A person sends an action without a button for it | Checks the rights in each method | `WithActionGuard` checks all actions in one place. **Nothing reminds a developer who forgets it** | M5h |
+| A person sends an action without a button for it | Checks the rights in each method | `WithActionGuard` checks all actions in one place. **No warning reminds a developer who forgets it**, but the page of `WithInspect` lists each action and says if there is a guard | Built in M5h, Phase D |
 | Rows appear two times or in the wrong place | Follows a contract of `id` and `phx-update` | No contract. A list without keys works | M4b |
 | A menu or a dialog asks the server | Uses `Phoenix.LiveView.JS` | HTML and `lvt-el` do this in the browser | Done |
 
