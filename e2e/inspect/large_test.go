@@ -230,6 +230,74 @@ window.run = async () => {
   return wrong.join("\n");
 };
 </script></body></html>`
+	runScrollPage(t, page)
+}
+
+// TestScrollWhenScriptsReadTheLayout: a script of the page can read the layout in the middle of
+// a sort. The box then stays at its position too, also a form and one with column-reverse.
+func TestScrollWhenScriptsReadTheLayout(t *testing.T) {
+	const page = `<!DOCTYPE html><html><head><title>S</title><style>li { height: 20px; margin: 0; flex: none } ul { margin: 0; padding: 0 } .box { height: 200px; overflow: auto } .up { display: flex; flex-direction: column-reverse }</style></head><body><script src="/client.js"></script><script>
+let reads = 0;
+const read = () => { reads++; document.body.offsetHeight; };
+customElements.define("x-attribute", class extends HTMLElement { static observedAttributes = ["v"]; attributeChangedCallback() { if (this.isConnected) read(); } });
+customElements.define("x-connected", class extends HTMLElement { connectedCallback() { read(); } });
+const row = (k, inside = "") => ({ 0: k, 1: k, 2: inside }), keys = Array.from({ length: 200 }, (_, i) => "k" + i);
+const shown = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+// The row that the user sees stays, and the rows above it move below it. If the client moves the row itself, Chrome does not follow it.
+const sorted = [...keys.slice(19), ...keys.slice(0, 19)], toTheTop = ["k150", ...keys.filter((k) => k !== "k150")];
+const BOX = ['<div class="box"><ul>', "</ul></div>"], attribute = { 2: { 0: "b" } };
+// The name, the box, the start, the order, more of the update, the place after it, and whether a script reads the layout.
+// For connectedCallback, a new row at the end has the element. For blur, the field with the focus goes.
+const cases = [
+  ["attributeChangedCallback", BOX, 405, sorted, attribute, 405, true],
+  ["connectedCallback", BOX, 405, sorted, {}, 405, true],
+  ["blur", BOX, 405, sorted, {}, 405, true],
+  ["one row to the top, and attributeChangedCallback", BOX, 405, toTheTop, attribute, 425, true],
+  ["one row to the top, and connectedCallback", BOX, 405, toTheTop, {}, 425, true],
+  ["a form with a field animate", ['<form class="box"><input name="animate"><ul>', "</ul></form>"], 405, sorted, {}, 405, false],
+  ["a box with column-reverse", ['<ul class="box up">', "</ul>"], -405, sorted, {}, -405, false],
+  ["one row to the start of a box with column-reverse", ['<ul class="box up">', "</ul>"], -405, toTheTop, {}, -425, false],
+  ["a list in a box with column-reverse", ['<div class="box up"><ul style="flex: none">', "</ul></div>"], -405, sorted, {}, -405, false],
+  ["a list with column-reverse in a box", ['<div class="box"><ul class="up">', "</ul></div>"], 405, sorted, {}, 405, false],
+];
+window.run = async () => {
+  const wrong = [];
+  for (const [name, [open, close], at, order, more, want, reading] of cases) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const client = new LiveTemplateClient.LiveTemplateClient({ logLevel: "silent" });
+    client.wrapperElement = host;
+    client.updateDOM(host, { s: ["<p>", "</p>" + open, close, ""], 0: "a", 1: { s: ['<li data-key="', '"><input value="', '">', "</li>"], d: keys.map((k) => row(k)), m: { idKey: "0" } }, 2: { s: ['<x-attribute v="', '"></x-attribute>'], 0: "a" } });
+    const box = host.querySelector(".box");
+    await shown();
+    box.scrollTop = at;
+    await shown();
+    const operations = [["o", order]];
+    if (name.endsWith("connectedCallback")) operations.push(["a", [row("new", { s: ["<x-connected></x-connected>"] })]]);
+    if (name === "blur") {
+      const field = host.querySelector('[data-key="k22"] input');
+      field.focus({ preventScroll: true });
+      field.addEventListener("blur", read);
+      operations.unshift(["r", "k22"]);
+      operations[1][1] = order.filter((k) => k !== "k22");
+    }
+    reads = 0;
+    client.updateDOM(host, { 1: operations, ...more });
+    if (reading !== reads > 0) wrong.push(name + ": the layout was read " + reads + " times");
+    await shown();
+    if (box.scrollTop !== want) wrong.push(name + ": got " + box.scrollTop + ", want " + want);
+    if (document.getAnimations().length) wrong.push(name + ": an animation stays");
+    host.remove();
+  }
+  return wrong.join("\n");
+};
+</script></body></html>`
+	runScrollPage(t, page)
+}
+
+// runScrollPage opens a page that has the client, and shows what its function run finds wrong.
+func runScrollPage(t *testing.T, page string) {
+	t.Helper()
 	bundle := clientBundle(t)
 	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
 	mux := http.NewServeMux()
