@@ -46,7 +46,7 @@ See [Session Reference — State Safety](session.md#state-safety) for the full e
 | Limitation | Detail | Workaround |
 |-----------|--------|-----------|
 | Tabs don't update each other by default | Each connection owns its state independently (peer fan-out is opt-in) | Tag the field [`lvt:"persist,sync"`](session.md#sync-fields-follow-the-sessions-other-tabs), or subscribe to `ctx.SelfTopic()` in `Mount`, then `ctx.Publish(ctx.SelfTopic(), "Action", data)` from the action that mutated shared state |
-| Concurrent HTTP requests serialized | Per-group mutex in HTTP mode processes one action at a time | By design — prevents data races on shared state |
+| Actions over HTTP can run at the same time | Without a WebSocket, each request starts from the stored fields and runs `Mount`. If two requests change the same stored field, the last save counts | Keep data that several requests change in your database |
 
 See [Session Reference](session.md) for session stores and connection management.
 
@@ -61,6 +61,7 @@ Some features are only available in one transport mode. This is by design — ea
 | `ctx.SetCookie()` / `ctx.GetCookie()` / `ctx.DeleteCookie()` | `ctx.Publish()` peer fan-out (HTTP POSTs queue+drain locally; cross-tab dispatch requires a live WS receiver) |
 | `ctx.Redirect()` | Server push via `Session.TriggerAction()` |
 | Query params merged with form data | Real-time bidirectional communication |
+| | `livetemplate.Stream()` |
 
 Use `ctx.IsHTTP()` to check which transport is active in an action method.
 

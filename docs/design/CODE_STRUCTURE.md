@@ -32,6 +32,7 @@ These files are the package `livetemplate`, which an app imports.
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
+| `http_work.go` | The work of an `Async` that an action over HTTP asked for |
 | `kept_answers.go` | The last answers to the actions over HTTP, because a browser can send the same request again |
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
 | `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs, and for the page if the form ran beside a slow click |

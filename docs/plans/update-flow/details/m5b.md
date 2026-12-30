@@ -347,7 +347,8 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
       - because: apps from the generator have a limit of 15 seconds, and over a WebSocket such work has no limit
       - If a middleware has no `Unwrap`, core cannot do this, and the log has one warning. M5f Phase C repairs the middleware of the generator
     - The work ends if no request waits for its answer for 5 seconds | because: Chrome sends a request again at once, and the second one needs the result. The method itself goes on
-    - `Shutdown` ends the work too, as over a WebSocket. `Server.Shutdown` alone waits for it
+    - `Shutdown` ends the work when it closes the last page. Then `apply` runs with the error, so the page keeps no "Loading". `Server.Shutdown` alone waits for the work
+    - If nobody waits or the session is over, `apply` does not run, as after a WebSocket that closed
     - A stream over HTTP gives a warning in the log
 16. `IsInitialMount`, `IsNewConnect`, `IsReconnect` and `ConnectKind` stay, with exactly the meaning of v0.39.12. Owner, 2026-12-26.
     - A WebSocket has `IsReconnect` if core found stored fields for its page. If core found none, it has `IsNewConnect`. The JSON request for the first tree has `IsInitialMount`, as the page load
@@ -746,8 +747,8 @@ This phase has two parts, so that core does not wait for the client:
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with one answer: it has the result, and no "Loading". After a lost answer, 0 of 40 pages are wrong.
-- [ ] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning.
-- [ ] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work.
+- [x] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning.
+- [x] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work, and the page shows the error of the app and no "Loading". `TestWorkWithoutABrowser` and `TestSignOutDuringAsyncOverHTTP` (new): the work also ends without a browser and at a sign-out.
 - [ ] `TestNoSecondRun` (new) in Chrome, with a small client of the test that sends the number: the connection closes during the method, or the write limit is shorter than the method. With HTTP/1.1 and HTTP/2, each click runs one time, and the page gets the result.
 - [x] `TestRepeatedAction` (new) and the other tests in `kept_answers_test.go`, on both transports: an action with an error, a panic, a redirect, a cookie and a file. A repeat gets the same answer, waits for a slow method, and runs again after one minute. `TestSlowActionAfterTheWriteLimit` (new), with HTTP/1.1 and HTTP/2: the answer arrives after a method that is longer than the `WriteTimeout`.
 - [ ] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body. `TestMountRefusesBeforeTheBody` (new): `OnUpload` never runs for a person whom `Mount` refuses.
@@ -949,7 +950,7 @@ Causes. "Own" means only the errors of its own upload field:
 | Event of a stream | no | none | no | no | yes | no | no | yes | the log |
 | Full page | no | none | no | no | no | no | no | no | none |
 
-The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. The same is true for a stream in a result and in `OnUpload`. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async waits for Phase E. A topic check gets the request in an action, a link, a remount, a tab sync, and the end of an upload over HTTP.
+The bold cells are different from today on a WebSocket. A link, a remount and a tab sync run `Mount`. A tab sync saves only if `Mount` changed a stored field. The start, the parts and the cancel of an upload are no cause, and stay in the upload code. A "no" for Publish or Async writes a line in the log, if the app calls it and the method does not fail. The same is true for a stream in a result and in `OnUpload`. If the method fails, nothing that it asked for happens, so there is no such line. Its error goes to the place in the last column. `OnUpload` has "no" for Publish, Async and streams. Over HTTP, the lines are the same, but a stream does not start, and an Async is a part of the request (decision 15). A topic check gets the request in an action, a link, a remount, a tab sync, and the end of an upload over HTTP.
 
 Status over HTTP. The client reads a body only with a status of 2xx:
 

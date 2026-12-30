@@ -70,7 +70,7 @@ func (c *PhotoController) Save(state PhotoState, ctx *livetemplate.Context) (Pho
 }
 ```
 
-A page without a WebSocket does not run an `Async`. There, do the work in the method.
+On a page without a WebSocket, the answer to the form waits for the `Async` and has its result.
 
 Core removes the whole folder of the file. If your app writes other files beside
 `entry.TempPath`, move them too.

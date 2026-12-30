@@ -183,7 +183,9 @@ func (o *outcome) isNotFound() bool {
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
 	if t.cause == causeAsync {
-		if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
+		if p.page == nil {
+			// Over HTTP, see workInRequest.
+		} else if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
 			p.page.working--
 		} else if p.page.mount.stale { // the result goes away, and Mount asks again from the new data
 			t.cause, t.ctx, t.msg.Data = causeRemount, p.asyncContext(), p.mountData
@@ -535,9 +537,10 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	}
 	ops := ctx.pendingAsyncOps()
 	if p.socket() == nil {
-		if len(ops) > 0 {
-			slog.Warn("Async() calls are ignored on HTTP POST (Async requires a WebSocket connection)",
-				t.attrs(slog.Int("dropped", len(ops)))...)
+		res.async = ops
+		if n := len(ctx.pendingStreamOps()); n > 0 {
+			slog.Warn("Stream() calls are ignored in an action over HTTP, because the page has no WebSocket",
+				t.attrs(slog.Int("dropped", n))...)
 		}
 		return
 	}

@@ -1006,7 +1006,7 @@ const (
 	undeclared    = `nosuch: upload "nosuch" not configured`
 	mountFailed   = "Failed to initialize application state"
 
-	logAsyncInPost   = "WARN Async() calls are ignored on HTTP POST (Async requires a WebSocket connection) action="
+	logStreamInPost  = "WARN Stream() calls are ignored in an action over HTTP, because the page has no WebSocket action="
 	logAsyncInPush   = "WARN Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers) action="
 	logPublishInPush = "ERROR Publish calls inside a dispatched action are ignored (prevents broadcast storms) action="
 	logServesPanic   = "net/http: panic serving: boom"
@@ -1028,9 +1028,8 @@ const (
 	plainText      = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
 )
 
-// eachCause is the table. The rules m and r are in the plan. Two faults of today show in many lines, and a later
-// phase repairs them. The page that hears a Publish saves its old "stored" again
-// (Phase C). An Async over HTTP never runs (Phase E).
+// eachCause is the table. The rules m and r are in the plan. One fault of today shows in many lines, and a later
+// phase repairs it: the page that hears a Publish saves its old "stored" again (Phase C).
 func eachCause() []cause {
 	generalError := func(text string) string { return firstValues + " general=" + text }
 	replyWithError := func(action, text string) string {
@@ -1051,12 +1050,12 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r6", name: "action", over: "HTTP", do: overHTTP(action("act")), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema"},
-			page:   "count=1 stored=1 synced=1 text=acted loading=false",
+			page:   "count=1 stored=1 synced=1 text=acted async loading=false",
 			answer: jsonReply,
 			this:   []string{`reply to "act": full page`},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		// The action runs on the page of the WebSocket.
 		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
@@ -1104,14 +1103,14 @@ func eachCause() []cause {
 			this:   []string{`reply to "act": full page`, "push: synced=1", "push: text=heard"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		{rule: "m7 r6", name: "action", over: "form", do: asForm("act"), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema"},
 			answer: backToPage,
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		{rule: "m7 r6", name: "action that calls TriggerAction", over: "socket", before: showErrors, do: onSocket(action("tell")), want: effects{
 			ran:   []string{"guard tell"},
@@ -1604,12 +1603,12 @@ func eachCause() []cause {
 		}},
 		{rule: "m5 r6", name: "end of an upload", over: "HTTP", before: startHTTPUpload("photo"), do: endHTTPUpload, want: effects{
 			ran:    []string{mountOfPost, "guard upload_photo_complete", "UploadPhotoComplete"},
-			page:   "count=1 stored=1 synced=1 text=1 photo loading=false",
+			page:   "count=1 stored=1 synced=1 text=1 photo async loading=false",
 			answer: jsonReply,
 			this:   []string{`reply to "upload_photo_complete": full page`},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "upload_photo_complete"},
+			log:    []string{logStreamInPost + "upload_photo_complete"},
 		}},
 		{rule: "m5 r2", name: "end of an upload without a method", over: "socket", before: startSocketUpload("silent"), do: endSocketUpload, want: effects{
 			page:   firstValues + " name=too short",

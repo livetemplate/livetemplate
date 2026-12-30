@@ -209,6 +209,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - If a fast action of a tab ends while a slow one runs, `Mount` runs one more time for the answer of the slow one. So this answer has the change of the fast one too.
   - All copies of a process need at most 64 MB, for example for 26,000 tabs with 20 rows. Then the oldest one goes, and the next answer to this tab has the full page.
   - The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
+- **`Async` works in an action without a WebSocket.** Before, core did not start the work. A page that showed "Loading" kept it for ever, and only the log had a warning. Now the answer to the action waits for the work and has the result.
+  - In the result, `ctx.Redirect`, `ctx.SetCookie` and `ctx.SetFlash` work then too.
+  - The `WriteTimeout` of the server does not count while the work runs. If middleware hides this from core, the log has a warning.
+  - The work ends at `Shutdown`, and 5 seconds after the browser left.
+  - A `Stream` still does not start in an action without a WebSocket. This now gives a warning.
 - **One click over HTTP runs its action one time.** If a server closes a connection without an answer, for example after its `WriteTimeout`, Chrome sends the same request again by itself. An action then ran up to three times. Now core keeps the answer, and the second request gets it. If the action still runs, the second request waits. It needs the new client, which gives each action a number.
   - Core keeps an answer for one minute at most, and only for the same page with the same cookies.
   - The `WriteTimeout` of the server does not count while an action over HTTP runs. The answer then has the full time. Middleware that wraps the `http.ResponseWriter` needs a method `Unwrap` for this.

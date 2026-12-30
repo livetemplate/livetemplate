@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,10 +24,11 @@ type keptAnswer struct {
 	address string // because a redirect with status 307 sends the same number to a different one
 	login   string // of the request: a different person can use the browser now
 
-	ended chan struct{} // closed at the end of the first request; the fields below stay then
-	final bool          // the method ran, so it must not run again
-	order uint64        // see send.UpdateResponse.Order, or 0
-	next  string        // after a redirect with status 307 or 308: the browser sends the number there again
+	waiting atomic.Int32  // the requests that wait for the first one
+	ended   chan struct{} // closed at the end of the first request; the fields below stay then
+	final   bool          // the method ran, so it must not run again
+	order   uint64        // see send.UpdateResponse.Order, or 0
+	next    string        // after a redirect with status 307 or 308: the browser sends the number there again
 
 	status int // 0 says that the method ended with http.ErrAbortHandler
 	header []headerChange
@@ -143,9 +145,13 @@ func (h *liveHandler) firstRequest(w http.ResponseWriter, r *http.Request, key t
 		}
 		readSmall(r)
 		limitTime(w, r, false)
+		kept.waiting.Add(1)
 		select {
 		case <-kept.ended:
 		case <-r.Context().Done():
+		}
+		kept.waiting.Add(-1)
+		if r.Context().Err() != nil {
 			return nil
 		}
 		limitTime(w, r, true)

@@ -38,6 +38,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	defer h.closeTabs(&t.end, p.groupID, p.conn)
 	before := p.state
 	res := p.run(t)
+	p.workInRequest(t, &res)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
 			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,

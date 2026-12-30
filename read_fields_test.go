@@ -95,8 +95,12 @@ func TestReadFields(t *testing.T) {
 			r.Header.Set("Accept", "application/json")
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if got := read(w.Body.Bytes()); got != test.want {
-				t.Errorf("over HTTP: got %s, want %s in %s", got, test.want, w.Body)
+			want := test.want
+			if test.way == "in work that goes on" { // the same answer has the result of this work
+				want = `["title"]`
+			}
+			if got := read(w.Body.Bytes()); got != want {
+				t.Errorf("over HTTP: got %s, want %s in %s", got, want, w.Body)
 			}
 
 			// With an open socket, the loop of the page runs the action and the request brings the update.

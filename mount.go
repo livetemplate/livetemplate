@@ -254,6 +254,7 @@ type liveHandler struct {
 	closeBy         time.Time      // when the last page gets its close message, with shutdownMu
 
 	warnNoReadLimit sync.Once
+	warnWriteLimit  sync.Once
 
 	directUploads
 
