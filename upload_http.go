@@ -1,7 +1,6 @@
 package livetemplate
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -30,7 +30,7 @@ const (
 // startUpload answers an upload_start over HTTP, as handleUploadStart does over a WebSocket.
 func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 	h, w, r, connectReq := q.h, q.w, q.r, q.connectReq
-	userID, groupID, queryData, ctx := q.userID, q.groupID, q.query, q.r.Context()
+	userID, groupID, queryData, started := q.userID, q.groupID, q.query, time.Now()
 	refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
 	if redirected {
 		return
@@ -53,18 +53,8 @@ func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
-	} else if err := h.keepDirect(ctx, groupID, h.directPage(r), response); err != nil {
-		if !isPanic(err) {
-			slog.Error(directStoreFailed,
-				slog.String("component", "upload_handler"),
-				slog.String("upload_name", response.UploadName),
-				slog.Any("error", err))
-		}
-		for i := range response.Entries {
-			if e := &response.Entries[i]; e.External != nil {
-				e.Valid, e.External, e.Error = false, nil, cannotTakeUpload
-			}
-		}
+	} else {
+		h.sealDirect(r, groupID, userID, started, response)
 	}
 	startJSON(w)
 	if err := jsonutil.API.NewEncoder(w).Encode(response); err != nil {
@@ -77,14 +67,14 @@ func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 // endUpload reads the end of a Direct upload over HTTP. It returns the message, and the
 // action to run with the errors of its files. ok is false if it wrote the answer.
 func (q *pageRequest) endUpload(uploadRegistry uploadRegistry) (body []byte, httpUploadCompleteAction string, httpUploadCompleteErrs []FieldError, ok bool) {
-	h, w, r, groupID, ctx := q.h, q.w, q.r, q.groupID, q.r.Context()
+	w, r := q.w, q.r
 	var readErr error
 	body, readErr = io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
 	if readErr != nil {
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return
 	}
-	name, fieldErrs, buildErr := h.reconstructHTTPUploadComplete(ctx, body, groupID, h.directPage(r), uploadRegistry)
+	name, fieldErrs, buildErr := q.reconstructHTTPUploadComplete(body, uploadRegistry)
 	if buildErr != nil {
 		http.Error(w, buildErr.Error(), http.StatusBadRequest)
 		return
@@ -289,12 +279,11 @@ func recordUploadEntry(uploadRegistry uploadRegistry, field string, entry *uploa
 
 // reconstructHTTPUploadComplete handles the end of a Direct upload without a
 // WebSocket (issue #448). Each HTTP request has a fresh registry, so the entry of
-// upload_start is gone. The browser sends the address that it uploaded to, and the
-// SessionStore has the file for which the server gave this address. An address that
-// this session did not get on this page for this field is an error, and no action sees
-// it: an app can open the address on the server. It returns the name of the field and
-// the errors to show before the completion action runs.
-func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []byte, groupID, page string, uploadRegistry uploadRegistry) (string, []FieldError, error) {
+// upload_start is gone, and the browser sends it back, see sealedFile. A file that
+// this session did not start is an error, and no action sees it: an app can open the
+// address on the server. It returns the name of the field and the errors to show
+// before the completion action runs.
+func (q *pageRequest) reconstructHTTPUploadComplete(body []byte, uploadRegistry uploadRegistry) (string, []FieldError, error) {
 	msg, err := upload.ParseUploadCompleteHTTPMessage(body)
 	if err != nil {
 		return "", nil, err
@@ -312,15 +301,10 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 		return msg.UploadName, fieldErrs, nil
 	}
 	var unknown []upload.CompletedEntryMeta
-	store := coreStore{h.config.SessionStore}
-	ended, storeErr := store.mark(ctx, store.session(groupID))
-	for _, meta := range msg.Entries {
-		file, err := h.directUpload(ctx, directFileKey(groupID, page, msg.UploadName, meta.Ref, meta.ClientName))
-		if err != nil {
-			storeErr = err
-		}
-		if file.ID == "" || storeErr != nil || !versionTime(file.version).After(versionTime(ended)) { // an address from before a sign-out
-			unknown = append(unknown, meta)
+	files, storeErr := q.h.openDirect(q.r, q.groupID, q.userID, msg)
+	for i, file := range files {
+		if file == nil {
+			unknown = append(unknown, msg.Entries[i])
 			continue
 		}
 		if u.GetEntry(file.ID) != nil { // the same file two times
@@ -330,10 +314,10 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 		}
 		if err := recordUploadEntry(uploadRegistry, msg.UploadName, &uploadtypes.UploadEntry{
 			ID:          file.ID,
-			ClientName:  meta.ClientName,
+			ClientName:  file.Name,
 			ClientType:  file.Type,
-			ClientSize:  meta.Size,
-			ExternalRef: meta.Ref,
+			ClientSize:  file.Size,
+			ExternalRef: file.Address,
 			Done:        true,
 			Progress:    100,
 		}); err != nil {
@@ -342,7 +326,7 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 	}
 	if len(unknown) > 0 {
 		if !isPanic(storeErr) {
-			slog.Warn("Refused the address of a direct upload: this session did not get it on this page for this field and file name, or it is too old. Several servers must share one SessionStore",
+			slog.Warn("Refused the end of a direct upload: this session and user did not start it on this page for this field, or it is too old. Several servers need one broadcaster, see WithPubSubBroadcaster",
 				slog.String("component", "upload_handler"),
 				slog.String("upload_name", msg.UploadName),
 				slog.Int("files", len(unknown)),

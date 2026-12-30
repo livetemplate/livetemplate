@@ -1,6 +1,9 @@
 package pubsub
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Broadcaster defines the interface for distributed broadcasting.
 //
@@ -33,6 +36,15 @@ type GroupActionBroadcaster interface {
 
 	// RegisterGroupActionHandler starts listening for group action messages.
 	RegisterGroupActionHandler(handler GroupActionHandler) error
+}
+
+// KeySharer gives all instances of an app one secret. If a Broadcaster has this method, a
+// Direct upload without a WebSocket can end on a different instance, and after a restart.
+type KeySharer interface {
+	// SharedKey returns the secret of the app. If there is none yet, mine becomes the
+	// secret. It has 32 bytes or more. Nobody else must see it. Livetemplate asks again from
+	// time to time, so the store of the secret can lose it.
+	SharedKey(ctx context.Context, mine []byte) ([]byte, error)
 }
 
 // DynamicSubscriber allows subscribing to scoped channels at runtime.

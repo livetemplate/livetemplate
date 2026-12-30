@@ -189,7 +189,7 @@ func newRightWorld(t *testing.T, way string, servers int) *rightWorld {
 	if err := json.Unmarshal([]byte(got.body), &start); err != nil || len(start.Entries) != 1 || start.Entries[0].External == nil {
 		t.Fatalf("the start: %v %s", err, got.body)
 	}
-	end := fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{"client_name":"a.txt","type":"text/plain","size":5,"ref":%q}]}`, start.Entries[0].External.URL)
+	end := fmt.Sprintf(`{"action":"upload_complete","upload_name":"doc","entries":[{"client_name":"a.txt","type":"text/plain","size":5,"sealed":%q}]}`, start.Entries[0].Sealed)
 	w.send = func() answered { n++; return to(end, "application/json", "complete", n) }
 	return w
 }

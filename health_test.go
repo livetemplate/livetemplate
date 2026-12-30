@@ -405,3 +405,14 @@ func TestHealth_TwoServers(t *testing.T) {
 		t.Errorf("the checks left %v", store.rows)
 	}
 }
+
+// badStore is a store that gives back something else.
+type badStore struct {
+	SessionStore
+	get func([]byte) []byte
+}
+
+func (s badStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
+	data, version, err := s.SessionStore.Get(ctx, session, page)
+	return s.get(data), version, err
+}

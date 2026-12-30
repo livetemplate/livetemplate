@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -32,7 +33,7 @@ func (h *liveHandler) handleUploadAction(ctx context.Context, rawData []byte, ms
 
 	switch msg.Action {
 	case "upload_start":
-		return true, h.handleUploadStart(ctx, rawData, state, uploadRegistry, connection)
+		return true, h.handleUploadStart(rawData, state, uploadRegistry, connection)
 	case "upload_chunk":
 		return true, h.handleUploadChunk(rawData, state, uploadRegistry, connection)
 	case "upload_complete":
@@ -44,7 +45,8 @@ func (h *liveHandler) handleUploadAction(ctx context.Context, rawData []byte, ms
 
 // handleUploadStart processes upload_start action from WebSocket client.
 // Client sends file metadata, server creates upload entries and responds with entry IDs.
-func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
+func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
+	started := time.Now()
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(state.opened)
@@ -70,7 +72,7 @@ func (h *liveHandler) handleUploadStart(ctx context.Context, rawData []byte, sta
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	h.keepDirectLater(ctx, connection.GroupID, h.directPage(state.opened.r), response)
+	h.sealDirect(state.opened.r, connection.GroupID, connection.UserID, started, response)
 
 	if err := replyUploadStart(connection, response); err != nil {
 		return err
@@ -193,7 +195,7 @@ func (h *liveHandler) buildUploadStartResponse(rawData []byte, uploadDir string,
 		refusal := countErr
 		if refusal == nil {
 			info.External, refusal = h.takeFile(uploadInstance, entry, add, uploadDir, overHTTP)
-			info.ClientType = entry.ClientType
+			info.ClientType, info.ClientSize = entry.ClientType, entry.ClientSize
 		}
 		if refusal != nil {
 			info.Error = refusal.Error()

@@ -37,7 +37,7 @@
   },
   {
     "name": "the start of an upload to a storage",
-    "message": "{\"upload_name\":\"photo\",\"entries\":[{\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"valid\":true,\"error\":\"\",\"auto_upload\":false,\"mode\":\"direct\",\"external\":{\"uploader\":\"s3\",\"url\":\"https://files.example/a\",\"fields\":null,\"headers\":{\"Content-Type\":\"image/png\"}}}]}"
+    "message": "{\"upload_name\":\"photo\",\"entries\":[{\"entry_id\":\"e1\",\"client_name\":\"a.png\",\"valid\":true,\"error\":\"\",\"auto_upload\":false,\"mode\":\"direct\",\"external\":{\"uploader\":\"s3\",\"url\":\"https://files.example/a\",\"fields\":null,\"headers\":{\"Content-Type\":\"image/png\"}},\"sealed\":\"text\"}]}"
   },
   {
     "name": "the start of an upload",

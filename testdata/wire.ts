@@ -96,6 +96,7 @@ export interface UploadEntryInfo {
   auto_upload: boolean;
   mode: string;
   external?: ExternalUploadMeta;
+  sealed?: string;
 }
 
 export interface UploadStartResponse {
@@ -169,8 +170,7 @@ export interface UploadCompleteMessage {
 
 export interface CompletedEntryMeta {
   client_name: string;
-  size: number;
-  ref: string;
+  sealed: string;
 }
 
 export interface UploadCompleteHTTPMessage {

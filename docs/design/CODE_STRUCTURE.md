@@ -76,7 +76,7 @@ These files are the package `livetemplate`, which an app imports.
 | `upload.go` | The types of an upload |
 | `upload_messages.go` | The messages of an upload over a WebSocket, and the answer to its start on both transports |
 | `upload_http.go` | An upload over HTTP: its start, its end, and the files of a form |
-| `direct_uploads.go` | The addresses that core gave for Direct uploads, in the session store |
+| `direct_uploads.go` | Direct uploads without a WebSocket: the sealed file that the browser keeps, and the secret of the servers |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |
 | `inspect_app.go` | What a page offers, and the time of `Mount`, for the tool |
