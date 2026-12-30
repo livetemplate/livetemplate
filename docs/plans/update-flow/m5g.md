@@ -78,6 +78,8 @@ There are two rules:
 
 An action of a user takes 2 seconds, and 2,000 events arrive in this time. If more than 256 events or 1 MB wait for one stream of a page, core forgets them. It then runs `Mount` again, so the page shows the current data. Without this limit, one page kept 103 MB in the trial.
 
+Core counts the texts and the slices of an event. It does not count what is behind a pointer, because the app can change this data at the same time. For such events, only the limit of 256 works. If each one has 100 KB, a slow page can keep 25 MB.
+
 The cost: old lines that only the events had are lost, for example the lines of a log. No other page waits, and `Send` does not wait.
 
 ## What can break

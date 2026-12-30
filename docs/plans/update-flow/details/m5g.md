@@ -116,7 +116,7 @@ This is the result for the code on `m5-join`, 7e01af5d:
     - because: a name from the browser can be empty
     - alternative: `room/*` follows all rooms | because: nobody needs it now. The app can send to a second feed for such a page
 17. A feed without a room asks for no right, because a browser cannot name it. Only the code of the app has the value. If it needs a right, the app gives it a room with a fixed name: `c.audit.In("audit")`.
-18. A feed forgets a room when its last page leaves. A `Send` to a room without a page keeps nothing but its time. | alternative: none considered
+18. A feed forgets a room when its last page leaves. A `Send` to a room without a page keeps nothing but its time (decision 4, Phase B). | alternative: none considered
 
 ## Files to modify
 
@@ -148,7 +148,7 @@ Each phase ends with a line "Learn" for surprises.
 - Each room has its own lock. A `Send` holds it until each page of the room has the event, so all pages have one order, and a large room does not stop a small one.
 - [x] `/simplify` on the diff, in one pass by one agent.
 - [x] `TestFeedOrder`: four goroutines each make 1,000 random calls of `Publish` and `Send`, with a short and with a full queue. For each goroutine, no event comes before an older `Publish` that arrived. The events of a feed keep their order, and none is lost. With `-race`.
-- [x] The tests find three planted faults. A hook between two steps, as `afterHeldSend`, makes this certain (`TestFeedSteps`, `TestFeedOrder`). 20 more planted faults are found too.
+- [x] The tests find three planted faults. A hook between two steps, as `afterHeldSend`, makes this certain (`TestFeedSteps`, `TestFeedOrder`). 19 more planted faults are found too.
   - A request counts before it is in the queue
   - The loop takes an entry without the lock
   - An event always goes into the entry that waits, as in the trial
@@ -173,11 +173,12 @@ Each phase ends with a line "Learn" for surprises.
   - `Send` must not read behind a pointer (decision 8). The first plan said the opposite.
   - A feed does not see that a connection closes. So Phase B needs a mark in `pageTopics` that the page is closed, before it calls `Leave`. Else a late `Stream` leaves a page in the feed.
   - `Connection.Reload` is the way to the mark of a page. Nobody sets it yet, so Phase B does.
+  - In a full queue, the entries of streams count for the 64 places of `EnqueueDispatch`. A page with 64 streams that all wait can lose a `Publish` there. Phase B must keep the two apart.
 
 ### Phase B: the new `Stream`
 
 - Audit: list each test that calls the old `Stream`, and what it proves. No proof goes away. The trial removed one: a page closes, and a different one still gets events.
-- Implementation: decisions 1, 4 to 7 and 14 to 17. `runStream`, `runningStream`, `errStreamSuperseded` and the wait of a stream in `EnqueueDispatchWait` go away.
+- Implementation: decisions 1, 4 to 7 and 14 to 17. The table of times of decision 4 goes into `internal/session/feed.go`. `runStream`, `runningStream`, `errStreamSuperseded` and the wait of a stream in `EnqueueDispatchWait` go away.
 - [ ] `/simplify` on the diff.
 - [ ] `TestStreamFollowsLink`: after a link from room 1 to room 2 with two keys, the page gets no event of room 1. It fails on the `Stream` of today. Also with one key and two rooms, with one key and two feeds, and after a `Mount` with an error, which changes nothing.
 - [ ] `TestStreamRight`: `TopicACL` refuses a room. The answer to the first request is 403, and a page with a WebSocket gets `topic_forbidden` and no event. Also without a rule, and with the `SelfTopic` of a different user.
