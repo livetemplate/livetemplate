@@ -172,6 +172,34 @@ func (b slowSubscriber) SubscribeToGroupAction(groupID string) error {
 	return b.RedisBroadcaster.SubscribeToGroupAction(groupID)
 }
 
+// countingSubscriber counts the subscriptions.
+type countingSubscriber struct {
+	*pubsub.RedisBroadcaster
+	n *atomic.Int32
+}
+
+func (b countingSubscriber) SubscribeToGroupAction(groupID string) error {
+	b.n.Add(1)
+	return b.RedisBroadcaster.SubscribeToGroupAction(groupID)
+}
+
+// Each subscription is a call to Redis, so a request that gets no WebSocket makes none.
+func TestRefusedSocketDoesNotSubscribe(t *testing.T) {
+	_, s := endServers(t, true)
+	var n atomic.Int32
+	s.h.config.PubSubBroadcaster = countingSubscriber{s.h.config.PubSubBroadcaster.(*pubsub.RedisBroadcaster), &n}
+	page := loadPageOf(t, s.Server, "/", "g1")
+	res, body := page.do(t, http.MethodGet, "/", nil, http.Header{
+		"Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Version": {"13"}, "Sec-Websocket-Key": {"too short"}})
+	if res.StatusCode != http.StatusBadRequest || n.Load() != 0 {
+		t.Errorf("status %d %s with %d subscriptions", res.StatusCode, body, n.Load())
+	}
+	page.connect(t, "/")
+	if n.Load() != 1 {
+		t.Errorf("a WebSocket made %d subscriptions", n.Load())
+	}
+}
+
 // The sign-out comes while a WebSocket opens: after core loaded the page, and before a sign-out
 // can find the connection. A message of the other server that comes too early is lost.
 func TestEndSession_WhileASocketOpens(t *testing.T) {

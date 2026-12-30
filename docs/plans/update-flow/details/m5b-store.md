@@ -6,7 +6,7 @@ The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page
 
 ## State
 
-Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Step 9 is done too: the docs and both changelogs. Open: the last box below, which M5b measures again at its end.
+Done: the design, its trials, the corrections after an attack on it, and steps 1 to 5. The page name has the prefix, the store has one record for each page, v0.39.12 works beside it, and a form with a file needs one read. The SQL example of step 9 is done too. Steps 6 and 7 are also done: `ctx.EndSession()`, the message to other servers, and code 4001 in core. Step 8 is done in the client, with its tests in Chrome. Step 9 is done too: the docs and both changelogs. Decisions 31 to 33 are done in core and in the client, with their tests in Chrome. Open: the last box below, which M5b measures again at its end.
 
 ## Decisions
 
@@ -130,7 +130,10 @@ Done: the design, its trials, the corrections after an attack on it, and steps 1
 23. After the action ended, for example in a goroutine, the method returns an error. It also does this in `OnUpload` and in the guard of an upload, because the action comes after them and has no answer yet. In a unit test without a handler, it returns nil.
 31. The page name has a stamp: a hash of the session in which the page began, and the time. If this session ended later, core refuses the page. A WebSocket closes with 4001. A request over HTTP gets 410 with the header `X-Lvt-Ended`, before core reads its body. Core does this also with the login of the next person.
     - because: a tab can sleep or have no network during the sign-out. Without this rule, it connects as the next person, shows the typed text of the first one, and saves it (ran in Chrome, with this core and with v0.39.12)
-    - alternative: a sign in the first message, after which the client drops the text and does not load | because: that page still has old elements, so each kind of kept value needs a rule of its own. With a refusal, the client empties the whole page
+    - alternative: a sign in the first message, after which the client drops the text and does not load
+      - because: that page still has old elements, so each kind of kept value needs a rule of its own. With a refusal, the client empties the whole page
+    - The client can still send the text one time: over HTTP, while the WebSocket is down. Core refuses it unread
+      - alternative: ask core first | because: each click without a WebSocket then needs one more request
     - alternative: compare only the login | because: the same person can sign in again, and an app can have no login
     - The client empties the page, forgets the saves that wait, the chosen files and the `data-lvt-redact` values, and loads after one second. A page with `~end`, an embed, and a page that never had a connection connect again as a new page | because: they cannot load, or could load without end
     - The page that calls `EndSession` gets a new stamp with its answer. The client then drops the typed text and the files, and keeps the page. Core drops the uploads that are not complete
@@ -238,18 +241,19 @@ Phase C is up to 13% faster in this test with one client. Code that is the same 
 
 `ctx.EndSession()` came after these numbers. A click then costs 0.2 microseconds more in core, 19.0 in place of 18.8. In the test above with Redis, no difference is left. Medians of 14 runs before and after it: 421 and 419 for a click with 50 bytes, 510 and 505 with 8 KB.
 
-Decision 31 came later. Medians of 9 turns with a real connection and a Redis in the same process, in microseconds. "Again" is the code before it, as a control:
+Decision 31 came later. The table has medians of 15 turns with a real connection and a Redis in the same process, in microseconds. "Again" is the code before it, as a control:
 
 | Way | Before | After | Again |
 |---|---|---|---|
-| Click on a WebSocket, stored fields | 582 | 585 | 560 |
-| Click on a WebSocket, 400 clicks, no stored fields | 102 | 99 | 95 |
-| Click over HTTP, stored fields | 522 | 519 | 501 |
-| Click over HTTP, no stored fields | 357 | 536 | 336 |
-| New WebSocket, stored fields | 1,150 | 1,037 | 1,136 |
-| New WebSocket, no stored fields | 897 | 931 | 853 |
+| Stored fields: click on a WebSocket | 204 | 211 | 207 |
+| Stored fields: click over HTTP | 159 | 166 | 162 |
+| Stored fields: new WebSocket | 394 | 366 | 401 |
+| No stored fields: click on a WebSocket | 36 | 36 | 36 |
+| No stored fields: first click over HTTP | 109 | 153 | 107 |
+| No stored fields: click over HTTP | 87 | 137 | 88 |
+| No stored fields: new WebSocket | 282 | 307 | 285 |
 
-Only the click over HTTP without stored fields is slower than the control, by one call to Redis. With the memory store, no difference is left there.
+An app with Redis and without stored fields is slower in two ways, because of one more call to Redis. A click over HTTP waits for this call. A new WebSocket makes it beside the subscription, so it does not wait longer for the network. With the memory store and stored fields, two runs show a page load 0% to 11% slower and a new WebSocket 2% to 10% slower. The two controls of the same code differ there by up to 11%.
 
 A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
 

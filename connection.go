@@ -166,10 +166,10 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		return false
 	}
 	s.opened, s.life = time.Now(), s.h.life(s.groupID)
-	s.subscribe()
 	if !s.upgrade(w) || !s.acquireSlot() {
 		return false
 	}
+	s.subscribe()
 	pageName := s.h.pageName(s.r, s.token)
 	typedState, known, restored, ok := s.loadState(s.r.Context(), pageName)
 	if !ok {

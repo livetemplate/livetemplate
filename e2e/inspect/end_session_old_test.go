@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -230,7 +231,7 @@ func TestEndSession_TabThatSlept(t *testing.T) {
 					time.Sleep(6 * time.Second) // longer than each timer of the page
 					waitFor(t, old, "the tab after the break", ready)
 					saved := a.taken()
-					t.Logf("saved before: %s; after: %s; the tab sent the text %d times", before, saved, sent.count())
+					t.Logf("saved before: %s; after: %s; the tab sent the text over %q", before, saved, sent.list())
 					if !ends {
 						if !eval[bool](t, old, hasPrivate) || !strings.Contains(before+saved, `alice has "PRIVATE`) {
 							t.Errorf("the control lost the text: %s %s", saved, eval[string](t, old, allTexts))
@@ -246,6 +247,9 @@ func TestEndSession_TabThatSlept(t *testing.T) {
 					if strings.Contains(saved, "PRIVATE") {
 						t.Errorf("the server took %s", saved)
 					}
+					if slices.ContainsFunc(sent.list(), func(way string) bool { return strings.HasPrefix(way, "WebSocket") }) {
+						t.Errorf("the tab sent the text to the next session over %q", sent.list())
+					}
 					if path == "/host" && eval[string](t, old, "window.marker+document.title") != "first loadHost" {
 						t.Error("the page around the app loaded again")
 					}
@@ -257,19 +261,25 @@ func TestEndSession_TabThatSlept(t *testing.T) {
 	}
 }
 
-// sentTexts counts what a tab sends with the text of the first user.
+// sentTexts has the ways on which a tab sends the text of the first user.
 type sentTexts struct {
-	mu sync.Mutex
-	n  int
+	mu   sync.Mutex
+	ways []string
 }
 
 func (s *sentTexts) listen(ctx context.Context) {
 	chromedp.ListenTarget(ctx, func(ev any) {
-		text := ""
+		text, way := "", ""
 		switch ev := ev.(type) {
+		case *network.EventWebSocketCreated:
+			s.mu.Lock()
+			s.ways = append(s.ways, "(new WebSocket)")
+			s.mu.Unlock()
 		case *network.EventWebSocketFrameSent:
+			way = "WebSocket " + ev.RequestID.String()
 			text = ev.Response.PayloadData
 		case *network.EventRequestWillBeSent:
+			way = ev.Request.Method
 			for _, part := range ev.Request.PostDataEntries {
 				body, _ := base64.StdEncoding.DecodeString(part.Bytes)
 				text += string(body)
@@ -277,16 +287,16 @@ func (s *sentTexts) listen(ctx context.Context) {
 		}
 		if strings.Contains(text, "PRIVATE") {
 			s.mu.Lock()
-			s.n++
+			s.ways = append(s.ways, way)
 			s.mu.Unlock()
 		}
 	})
 }
 
-func (s *sentTexts) count() int {
+func (s *sentTexts) list() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.n
+	return slices.Clone(s.ways)
 }
 
 // TestEndSession_RedactedValue: a value of data-lvt-redact stays in the tab of the user. It is
