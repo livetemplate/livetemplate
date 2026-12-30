@@ -319,7 +319,7 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 ### Phase C: the client uses them
 
 - [ ] `/simplify` on the diff.
-- [x] `TestClickInChrome` (`e2e/inspect/events_test.go` in core) has each row of "What the user sees" of the short page, with a WebSocket and without one. The row that needs M5d has the words "until M5e Phase F".
+- [x] `TestClickInChrome` (`e2e/inspect/events_test.go` in core) has each row of "What the user sees" of the short page, with a WebSocket and without one. Over HTTP, the test does not check the sequence of the actions. This needs M5d and has the words "until M5e Phase F".
   - The tests are in core and not in lvt, because core and client can then change together
 - [x] `TestSaveBeforeLink` in Chrome: type a text and click a link at once, 25 times with each transport, and with a save that takes 50 ms. The next page shows the full text each time. The same with the keyboard, and with a link that the browser opens. The prefetch does not exist, so this part is not in the test.
 - [ ] `TestHeldSaveInABreak` (new) in Chrome: the connection ends during the pause, and the page after it shows a different record. No record gets the text, and the note shows.
@@ -335,23 +335,24 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 What this phase showed (2026-12-30):
 
 - **A save and a link race.** The assumption about it was right: with a save that takes 50 ms, each next page came with the old text. The client now opens the link after the answer to the save, and waits at most one second.
-- **Over HTTP, a click right after the typing can overtake the save.** The client sends the save first, but these are two requests at the same time. The line of requests of M5d closes this.
+- **Over HTTP, a click right after the typing can overtake the save.** The client sends the save first, but these are two requests at the same time. If the click opens the next record before the save arrives, an app that saves into the open record puts the text into the wrong one. The line of requests of M5d closes this, so M5e does not come out without it.
 - **The size.** With gzip, the browser file of v0.39.8 has 43.6 kB, the one before M5e has 84.3 kB, and with M5e it has 93.6 kB. M5e adds 9.3 kB. The time to load it on a slow phone is not measured. The criterion stays open until the owner decides.
 - **The speed**, in ms of script for each act, in Chrome, in turns with v0.39.8 as the control:
 
 | Act | v0.39.8 | Before M5e | With M5e |
 |---|---|---|---|
-| A letter in a form of 300 fields, with `Change()` | 0.37 | 0.56 | 0.80 |
-| The same, 300 letters | 0.29 | 0.39 | 0.54 |
-| A click on a button in 10,000 rows | 7.5 | 7.0 | 7.3 |
-| A click on a row in 10,000 rows | 8.1 | 7.8 | 8.1 |
-| A key with 500 elements that listen to the window | 1.5 | 1.7 | 1.5 |
-| A key in one of 500 fields with `lvt-key` | 0.28 | 0.51 | 0.70 |
-| A submit of 300 fields | 10.1 | 5.1 | 5.8 |
+| A letter in a form of 300 fields, with `Change()` | 0.36 | 0.55 | 0.82 |
+| The same, 300 letters (measured one change earlier) | 0.29 | 0.39 | 0.54 |
+| The same, with a pause and an answer after each letter | 3.7 | 4.3 | 4.8 |
+| A click on a button in 10,000 rows | 7.5 | 7.1 | 7.4 |
+| A click on a row in 10,000 rows | 8.3 | 7.7 | 8.5 |
+| A key with 500 elements that listen to the window | 1.5 | 1.7 | 1.4 |
+| A key in one of 500 fields with `lvt-key` | 0.29 | 0.50 | 0.74 |
+| A submit of 300 fields | 11.0 | 5.5 | 5.8 |
 
 The connect of a page with 10,000 rows takes 1,440 to 1,450 ms with v0.39.8, 1,430 ms before M5e and 1,495 ms with M5e. With 500 rows, it takes 155, 190 and 195 ms. The first update no longer searches the full page for `lvt-on:`. Before this change, M5e needed 1,555 ms.
 
-A letter takes the browser 12 ms in this form, so the 0.4 ms are 4% of it. M4b and M5e each add about half of them.
+A letter takes the browser 12 ms in this form, so the 0.45 ms are 4% of it. M4b adds 0.2 ms, and M5e the rest.
 
 ### Phase D: attributes, kits, docs
 
@@ -414,6 +415,7 @@ What the docs need:
 - A script empties its editor in the event `formdata`, and an update comes while a save waits. The save then has no text of the editor. The docs say that such a listener only adds values.
 
 - The rows of a list have no `data-key`, and the user goes on in a different row while a save waits. The save can then make one more record with a part of the text. v0.39.8 writes the text into the row of a different person. A `data-key` on each row closes it (random test on 2026-12-30).
+- A link outside the app, a search form of plain HTML and a page that a script opens send the save first, but they do not wait for its answer. A slow save can then be missing on the next page. Only a link in the app waits.
 
 ## Contract
 

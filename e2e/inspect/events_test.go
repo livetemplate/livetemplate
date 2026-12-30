@@ -170,8 +170,8 @@ func TestClickInChrome(t *testing.T) {
 			calls("Delete in the row", `delete{"value":"61977923"}`)
 			run(chromedp.Click("#label", chromedp.ByQuery))
 			calls("the label of a checkbox in the row", `toggle{"done":"7"}`)
-			run(chromedp.DoubleClick("li b"))
-			calls("a double click", `row{"id":"0123"}`, `edit{}`) // chromedp makes only the second click of it
+			run(chromedp.Click("li b"), chromedp.DoubleClick("li b")) // DoubleClick makes only the second click
+			calls("a double click", `row{"id":"0123"}`, `row{"id":"0123"}`, `edit{}`)
 
 			run(chromedp.SendKeys("[name=title]", "ab"))
 			run(key(input.KeyRawDown, false, 229), key(input.KeyUp, false, 229))
