@@ -334,6 +334,8 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 - [ ] `event-delegation.test.ts`, `cancelled.test.ts`, `waiting-form.test.ts` and `form-methods.test.ts` pass. The commit names the decision for each changed test. They also cover `method="dialog"`, `lvt-mod:skip-when-typing`, the two keys of a drag, and the start of an upload at the submit.
 - [x] Two apps on one page, side by side and one in the other: each click goes to one app one time. After `disconnect` of one, the other works. Back and `#` in the page do not change an app with `embedded: true`.
 - [x] `package.test.ts` builds a page with esbuild and its usual settings. The import has the class and connects nothing.
+- [x] `read-gate.test.ts` in the client finds no direct read of an element that can be a form, and it finds each of 15 planted ones.
+- [x] `TestFormWithEachName` (`e2e/inspect`) in Chrome: forms with a field for each of the 398 names of a form's members send, open again and keep the cursor.
 - [x] `git grep -nE 'parseValue|changeAutoWirer|updateDocumentTitle|__lvt_delegated|rateLimitedHandlers'` in the source of the client finds nothing.
 - [ ] Each of the four duties has a test: `update`, `isOther`, `forget` and `flush`. The client says nothing about rows, because without `update` a text can go into a different record.
 - [x] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
@@ -344,7 +346,12 @@ What this phase showed (2026-12-30):
 
 - **A save and a link race.** The assumption about it was right: with a save that takes 50 ms, each next page came with the old text. The client now opens the link after the answer to the save, and waits at most one second.
 - **Over HTTP, a click right after the typing can overtake the save.** The client sends the save first, but these are two requests at the same time. If the click opens the next record before the save arrives, an app that saves into the open record puts the text into the wrong one. The line of requests of M5d closes this, so M5e does not come out without it.
-- **The size.** With gzip, the browser file of v0.39.8 has 43.6 kB, the one before M5e has 84.3 kB, and with M5e it has 93.6 kB. M5e adds 9.3 kB. The time to load it on a slow phone is not measured. The criterion stays open until the owner decides.
+- **A form field can hide a function of its form.** With `<input name="id">`, `form.id` is this input. With a field for each name that a form has, the client threw an error, and the browser loaded the page again. With v0.39.8, the page hung (ran in Chrome). So only `utils/read-node.ts` in the client reads an element that can be a form.
+  - A test looks at the types in the source, and fails for a direct read in any other file. In the unit tests, each form is a trap. It also finds a read whose type is `any`
+    - alternative: more fields with such names in the tests | because: jsdom does not let a field hide these names, so such a test proves nothing
+  - Only a form goes to the prototype. A custom element keeps its own `value` and `focus`
+    - alternative: the prototype for each element | because: a component with its own `focus` then loses it
+- **The size.** With gzip, the browser file of v0.39.8 has 43.6 kB, the one before M5e has 84.3 kB, and with M5e it has 93.4 kB. M5e adds 9.1 kB. The time to load it on a slow phone is not measured. The criterion stays open until the owner decides.
 - **The speed**, in ms of script for each act, in Chrome, in turns with v0.39.8 as the control:
 
 | Act | v0.39.8 | Before M5e | With M5e |
