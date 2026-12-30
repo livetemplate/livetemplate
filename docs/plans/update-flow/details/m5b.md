@@ -329,34 +329,42 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 
 **The memory (Phase F)**
 
-17. The writer goroutine starts when there is something to send, and ends when the queue is empty. `Pong` also starts it.
-18. A connection keeps one copy of the first request. It reads with a buffer of 1024 bytes, as before.
+17. Shared workers write the messages, so an idle connection has no goroutine that writes. `Pong` also calls a worker.
+    - alternative: a new goroutine for each write | because: Go must grow its small stack each time
+    - While more work waits, a worker lets other goroutines go first after 1 ms | because: without this, the timers of the app came late
+    - If the queue of a page is full, an update that is no reply waits 10 ms for room. Then the connection closes, as before | because: a stream without a pause closed browsers that read at once
+18. Core copies the first request only when an app asks for it, and frees the two buffers of 4 KB that `net/http` keeps. It reads with a buffer of 1024 bytes, as before.
     - alternative: a buffer of 256 bytes | because: it saves about 0.8 KB, but a message of 250 to 2,000 bytes then needs one more read
-19. The handler ends when the WebSocket opens, and a goroutine of core continues. It is the last commit of the phase, and it goes in only if its criteria pass. Owner, 2026-12-25: yes, if the criteria pass.
-    - It must be safe with every router and every middleware, and the app must not have to know about it. Tests with three routers alone do not prove this
-    - because: this saves the most memory, 58 to 37 KB for each viewer
-    - One more `recover` is around the start and the end of the connection, because `net/http` does not catch a panic there any more
-    - The context of `Mount` and `OnConnect` ends with the connection. An action does not stop when a tab closes
-    - The context of an action keeps the values of the request, but it does not end with the handler. The danger is a value whose memory the router uses again for a different request
-    - The audit of the phase compares three ways. Core finds such a value and refuses it with an error. Or core gives an action only values that cannot change. Or the handler stays, and only its memory gets smaller
-    - A missing value must never look like "allowed"
-    - If no way is safe for every router, the handler stays. A sentence in the docs is not a repair
-    - alternative: the handler stays | because: it needs approximately 52 KB for each viewer. This number is an estimate, because decisions 17 and 18 were measured only after decision 19
-20. The event loop does not start on demand.
-    - because: it saves 5 KB more, but updates were 2% to 32% slower in its best version
+19. The handler of `net/http` stays until the connection ends, and it reads the messages of the browser.
+    - alternative: the handler ends when the WebSocket opens | because: with a router that uses its memory again, an action can then read the values of a different request. No way is safe for every router
+    - The start and the end of the connection run in a worker, where `net/http` does not catch a panic. So a `recover` is around them
+20. The workers of decision 17 also run `Mount`, the actions, the pushes and the streams. A page without a message has no goroutine for them.
+    - A method that waits holds up only its own page. The number of workers has no limit, and one more comes while work waits
+    - alternative: one goroutine for each page with a reserve of stack | because: it needs more than half of the memory of a page
 21. This plan does not change the cost of a stream, about 6 KB for each viewer. A trial found a way for news that needs no goroutine for each viewer. It goes into [M5g](m5.md#m5g-news-and-shared-updates).
     - The owner's rule of 2026-12-25: speed and memory do not depend on a choice of the app, and only the fastest way is available. A stream must cost less than a `Publish`
+22. The server copy has a sum in place of each text of more than 128 bytes: its length and 128 bits of hash. Decided in Phase F, 2026-12-30.
+    - because: core needs an old text only to compare it. The browser has the text, and the inspect tool keeps its own trees
+    - The keys of the hash are new in each process, and no sum leaves the server. So nobody can prepare two texts with one sum
+    - A long text that did not change needs no copy during an update | because: with the hash alone, an update made as much garbage as before, and Go collected more often
+    - A sum in a message is an error, not a wrong text on the page
+    - alternative: SHA-256 | because: it needs 75 microseconds for 100 KB, and this hash needs 19
+    - alternative: one shared copy for equal pages, here | because: it saves 1.3 KB for 20 rows. When equal pages share their lists in [M5g](m5.md#m5g-news-and-shared-updates), they can share the copy too
+23. Core does nothing special for a quiet page. Decided in Phase F, 2026-12-30.
+    - because: after 100 updates and 20 quiet seconds, a page keeps 0.8 KB more than before them. The limit for a repair was 1 KB
 
 ## Files to modify
 
 | Repo | Files | Decisions |
 |---|---|---|
 | core | `run.go` (new), `mount.go`, `connection.go`, `dispatch.go`, `lifecycle.go`, `page.go`, `async.go`, `stream.go`, `topic_runtime.go`, `session_impl.go`, `direct_uploads.go`, `each_cause_test.go` | 1 to 9, 15 |
-| core | `stored_fields.go` (new), `state.go`, `session_stores.go`, `internal/session/registry.go` | 2, 10 to 13, 15, 17, 18 |
+| core | `stored_fields.go` (new), `state.go`, `session_stores.go`, `internal/session/registry.go` | 2, 10 to 13, 15 |
+| core | `internal/session/workers.go` (new), `connection.go`, `run.go`, `ws_gorilla.go` | 17 to 20 |
+| core | `internal/build/sum.go` (new), `internal/parse/recorder.go`, `internal/diff/`, `page.go` | 22 |
 | core | `page_id.go` (new), `internal/send/response.go`, `internal/send/message.go`, `internal/upload/protocol.go` | 7, 8, 12 to 14 |
 | core | `posted.go` (new), `takeover.go` (new), `posted_end_test.go` (new), `e2e/inspect/file_form_test.go` (new) | 13 |
 | core | `context.go`, `topic_context.go`, `template.go`, `mount.go` | 12 to 14, 16, 19 |
-| core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 19 |
+| core | `e2e/connmem/` (new, the program that measures the memory), `e2e/routers/` (new, with its own `go.mod`, so core gets no new dependency), `.github/workflows/routers-e2e.yml` (new) | 17 to 20 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/page.htm`, `inspect/exampleapp/data/`, `e2e/inspect/` | 4 |
 | core | `CLAUDE.md`, `docs/design/update-flow-details.md`, `docs/design/CODE_STRUCTURE.md`, `docs/references/`, `docs/specifications/tree-update-specification.md`, `docs/guides/new-contributor-walkthrough.md`, `docs/guides/progressive-complexity.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | all |
 | client | `livetemplate-client.ts`, `dom/observer-manager.ts`, `transport/`, `upload/`, `types.ts`, `state/decode.ts` (from M4a), `state/open-actions.ts` (from M4b), `state/socket-sequence.ts` (new), `state/repair.ts` | 2, 5, 7, 8, 12 to 15 |
@@ -370,7 +378,6 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 - The browser suites of handcar and tinkerdown did not run with the new versions. handcar comes from a core that is many versions old.
 - Phase E: how core knows that a client can read an answer in two pieces. A page that was open during the update has the older client, which reads only one JSON value. The header `X-Lvt-Page` can be this sign.
 - Phase E: Firefox, Safari, proxies and older middleware accept the status 103.
-- PocketBase gives its own objects back after the handler. Find out if a request that core keeps can read them (decision 19).
 
 ## Phases
 
@@ -382,7 +389,7 @@ Each phase starts with its audit, and changes this plan before the code. `heavy`
 - [ ] All tests of core pass with no changed test, also with `-race`. The browser tests of docs pass.
 - [x] The speed, `connmem` and the comparison of 35 cases pass.
 
-What this phase showed: small functions made an update for 1,000 viewers 25% slower, because the garbage collector halves the stack of a waiting loop. A reserve of 3 KB on this stack stops it. A viewer needs 57.9 KB, and 49.9 KB without the reserve. The numbers in decision 19 are older, so Phase F measures them again.
+What this phase showed: small functions made an update for 1,000 viewers 25% slower, because the garbage collector halves the stack of a waiting loop. A reserve of 3 KB on this stack stops it. A viewer needs 57.9 KB, and 49.9 KB without the reserve. Phase F removes the reserve.
 
 ### Phase B: one function
 
@@ -740,20 +747,64 @@ Measured again with the last code (2026-12-29, the same rented computer, default
 - The 8% to 12% of the list above did not show again.
 - With 1,000 pages, a page needs 22.4 KB after 5 updates. In the base it needs 48.8 KB, and in v0.39.12 72.6 KB.
 
+Built too (2026-12-30): the server copy has sums in place of long texts (decision 22). `TestLongTexts` and `TestCopyWithSums` compare thousands of updates of random pages with the full page. These and three smaller tests find each of nine planted faults.
+
+The memory of a page, heap and stacks after 5 updates (2026-12-30, a rented computer, 1,000 pages, and 300 for 1,000 rows in v0.39.12). A difference of 1.5 KB is noise:
+
+| Page | v0.39.12 | Before decision 22 | Now |
+|---|---|---|---|
+| 20 rows | 74.2 KB | 22.5 KB | 22.3 KB |
+| 100 rows | 116 KB | 35.9 KB | 37.3 KB |
+| 1,000 rows | 620 KB | 183 KB | 183 KB |
+| 20 rows and a text of 100 KB | 383 KB | 232 KB | 127 KB |
+| The same text with characters that HTML escapes | 807 KB | 303 KB | 128 KB |
+| The same, and the app shares the text between its pages | 700 KB | 198 KB | 22 KB |
+
+The speed of decision 22, in 3 rounds in turns with v0.39.12, the code before it, and that code again as control. The numbers are the fastest and the slowest median in milliseconds, on 1 processor:
+
+| Update | v0.39.12 | Before | Control | Now |
+|---|---|---|---|---|
+| 100 pages, 20 rows, one value changed | 30.6 to 32.0 | 14.2 to 16.9 | 14.3 to 15.1 | 13.9 to 14.9 |
+| 100 pages, a text of 100 KB stays, the title changed | 54.7 to 65.4 | 35.0 to 35.7 | 35.1 to 38.2 | 34.4 to 38.8 |
+| 100 pages, each gets another text of 100 KB | 113 to 118 | 54.4 to 89.6 | 55.0 to 60.9 | 59.5 to 64.4 |
+| 1 page, 1,000 rows with a list in each, one value changed | 41.5 to 43.4 | 10.1 to 10.5 | 10.4 to 10.5 | 10.4 to 10.6 |
+| The same with a text of 600 bytes in each row, the title changed | 16.7 to 18.4 | 9.8 to 10.4 | 9.9 to 10.1 | 10.9 to 11.1 |
+
+- A page without a long text needs the same time as before, and makes the same garbage.
+- An update that must make many hashes takes approximately 10% more time than the code before. No case is slower than v0.39.12.
+
+What a page does over time:
+
+- **10,000 updates.** With 200 pages, the heap for each page grows from 13.9 to 15.3 KB. With 20 pages, it grows from 13.9 to 23.2 KB, and after 40,000 updates it is 24.2 KB. So the process grows by 200 to 280 KB in total, and not each page. `TestPageDoesNotGrow` checks one page.
+- **A list that grows and gets small.** From 20 to 5,000 rows and back, a page needs 24.8, 851 and then 27.0 KB. `TestSmallListFreesItsRows` checks it.
+- **Many updates and then quiet.** A page needs 22.4 KB before 100 updates, and 23.2 KB after them and 20 quiet seconds. Until Go collects by itself, after approximately 2 minutes, the process keeps more.
+- **Long work.** `Async` and `Stream` hold no old state while they run. `TestLongWorkHoldsNoOldState` checks it.
+- **A browser that reads nothing.** Its queue has 50 messages. With small messages, the page needs 42 KB until the connection closes. With messages of 100 KB it needs 5.6 MB, because the limit counts messages and not bytes. After the end, the memory is free. In v0.39.12 it was 5.7 MB.
+
+How long the server keeps the page of a browser that vanished without a word:
+
+| Way to the server | No update | One small update each second |
+|---|---|---|
+| Direct | 147 s | 443 to 451 s. In v0.39.12, 268 to 271 s |
+| A proxy that tests its connections | 147 s | 943 s |
+| nginx with its defaults | 56 s | 943 s |
+| A proxy that does not test them | More than 1,500 s | 943 s |
+
+The operating system finds these browsers, and core does nothing. The client sends a ping each 20 seconds, so core can see the silence. Whether core closes such a page is a question for the owner, and the work belongs to M5d.
+
 Open:
 
 - The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
 
 - [ ] `/simplify` on the diff.
-- [ ] The audit first measures decisions 17 and 18 with the handler that stays, and writes the numbers here.
-- [ ] `connmem` with 1,000 viewers and two streams: at most 32 KB for each viewer after 5 updates. Without streams and before the first update: at most 18 KB. If decision 19 does not go in, the audit of this phase sets a limit below the 57.9 KB of Phase A.
-- [ ] The audit looks for a way without the reserve of 3 KB that is as fast. For example, a few goroutines with a large stack make the updates of all viewers. After M5g, one shared update needs no large stack for each viewer.
-- [ ] `TestPanicOfTheApp` passes after the handler ended, also for the start and the end of the connection.
-- [ ] Of the real routers, only chi can show the fault, because PocketBase makes a new event for each request. The fourth router below is the important one. A trial with an early return failed with chi and with the fourth router in each run.
-- [ ] A topic check gets the original request, and not the copy of decision 18. With an early return it read the address of a different request. The repair is part of decision 19.
-- [ ] `TestRequestValuesAfterOpen` with `net/http`, chi and the router of PocketBase: while 100 other requests arrive, an action reads the values of its own request, or gets an error. A fourth router, made for this test, uses all of its memory again and changes it at once. If one case shows a value of a different request, this commit does not go in, and the owner gets the result.
-- [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` wait for the end of the connection and not for the handler.
-- [ ] The speed, with `heavy --measure`, for each of the three commits. In the trial, an update to 1,000 viewers with 20 rows on 8 processors was approximately 15% slower with the changes of this phase. The audit finds the cause first.
+- [ ] `connmem` with 1,000 viewers after 5 updates: at most 34 KB for each viewer with two streams, and at most 24 KB without streams.
+- [ ] These tests pass with `-race`: `TestMethodsThatWaitForEachOther`, `TestSlowMethodHoldsNobody`, `TestNoLostMessage`, `TestMessageBeforeMount`, `TestTurnOnlyWhileOpen`, `TestWorkersLetOthersGoFirst`, `TestUpdatesFasterThanTheSocket` and `TestEachMessageRuns`.
+- [ ] `TestPanicOfTheApp`, `TestReaderPanics` and `TestCloseOfTheLibraryPanics` pass with `-race`. A panic at the start or at the end of a connection does not stop the process.
+- [ ] `TestRequestValuesAfterOpen` passes in core and in `e2e/routers/`. The routers are chi, the one of PocketBase, and one that uses its memory again at once.
+- [ ] `TestLongTexts`, `TestCopyWithSums`, `TestRetainLeavesTheRows`, `TestHashOfASum` and `TestLongTextNeedsNoMemory` pass with `-race`.
+- [ ] `TestPageDoesNotGrow`, `TestSmallListFreesItsRows` and `TestLongWorkHoldsNoOldState` pass with `-race`.
+- [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` pass.
+- [ ] The speed of each step, in turns with v0.39.12 and with the code before it: no update is slower than in v0.39.12.
 
 ### Phase G: end
 

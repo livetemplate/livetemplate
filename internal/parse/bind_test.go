@@ -91,7 +91,7 @@ func TestErrorPlace(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("the page with %s\n got %v\nwant %s", c.body, err, c.want)
 		}
-		_, err = p.Update(dataOf(state), false)
+		_, err = p.Update(dataOf(state), nil, false)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("an update with %s\n got %v\nwant %s", c.body, err, c.want)
 		}
@@ -185,7 +185,7 @@ func TestPageForEachType(t *testing.T) {
 	pages := make([]*page, 20)
 	for i := range pages {
 		wg.Go(func() {
-			if _, err := p.Update(dataOf(bindState{Title: "t"}), false); err != nil {
+			if _, err := p.Update(dataOf(bindState{Title: "t"}), nil, false); err != nil {
 				t.Error(err)
 			}
 			pages[i], _ = p.of(reflect.TypeFor[*bindState]()).page()
@@ -224,7 +224,7 @@ func TestTreeOfTemplateThatCallsItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Update(dataOf([]node{{Name: "a", Kids: []node{{Name: "b"}}}}), false)
+	out, err := p.Update(dataOf([]node{{Name: "a", Kids: []node{{Name: "b"}}}}), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

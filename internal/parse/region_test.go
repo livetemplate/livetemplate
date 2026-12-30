@@ -125,7 +125,7 @@ func TestTitleRunsNoLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Update(dataOf(map[string]any{"V": "v", "L": []string{"a", "b"}}), false)
+	out, err := p.Update(dataOf(map[string]any{"V": "v", "L": []string{"a", "b"}}), nil, false)
 	if err != nil || out.Title == nil || *out.Title != "v" || calls != 0 {
 		t.Errorf("the title is %v, and the loop called its function %d times: %v", out.Title, calls, err)
 	}
@@ -138,7 +138,7 @@ func TestStaticPageHasNoTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := p.Update(dataOf("v"), false); err == nil {
+	if out, err := p.Update(dataOf("v"), nil, false); err == nil {
 		t.Errorf("got the tree %v and no error", out.Tree)
 	}
 }
@@ -175,7 +175,7 @@ func TestTitle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			update, err := tmpl.Update(dataOf(data), true)
+			update, err := tmpl.Update(dataOf(data), nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
