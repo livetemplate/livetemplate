@@ -45,7 +45,7 @@ In each step, I examine your apps for these problems and fix them.
 
 ## The release after M5
 
-Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then comes out about two days earlier, and the repairs of the leaks do not need these parts. The faster way to run a page comes first in that release.
+Four parts of M5 move to the next release, as you decided on 2026-12-30. M5 then comes out sooner, and the repairs of the leaks do not need these parts. The faster way to run a page comes first in that release.
 
 | Part | What the user or the developer gets | More |
 |---|---|---|

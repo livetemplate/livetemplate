@@ -403,7 +403,7 @@ A new attack tests the finished phase before it goes into a branch. This is the 
   - Choose the limit for the memory of all pages that wait
 - Implementation: decisions 3 to 5.
 - [ ] `/simplify` on the diff.
-- [ ] `TestAfterABreak` (new): each line of the table for a break in [Contract](#contract).
+- [ ] `TestAfterABreak` (new): each line of the table in [Decisions 3 to 5](#decisions-3-to-5-a-page-after-a-break).
 - [ ] `TestAfterABreakTwin` (new): 300 seeds with `-race`, also with `Async`, `Stream` and a link. After each break, the page is equal to its twin without a break, or to a page that starts again. It is never a mix. A state with a map that a different goroutine writes gives no race.
 - [ ] `TestNextPerson` (new): the 17 cases of the second trial, the cookie names of decision 5, and an unknown header. A second person cannot close the page.
 - [ ] `TestSignOutWhileAPageWaits` (new): a sign-out on server B reaches a page that waits on server A. Also without a broadcaster and with an equal cookie. In the second trial, this case leaked (ran).
@@ -418,6 +418,6 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 
 ### Decision 20: "Show more" in the address
 
-lvtpb moves the number of rows shown (`.Shown`) into the address. "Show more" is a link with the number, and works without JavaScript (open).
+lvtpb moves the number of rows shown (`.Shown`) into the address. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran in a trial, on the branch `m5i-store`). A second tab does not follow (owner, 2026-12-29).
 
 - [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.
