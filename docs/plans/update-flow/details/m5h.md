@@ -110,10 +110,10 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - alternative: show the page without the news | because: the docs of `Subscribe` tell the app to use the topic as its access control. The app can load the data before the check, and today only the status 500 hides it
     - `Subscribe` still returns the error. An app that wants the page without news handles it in `Mount`, without `IsInitialMount` (read)
     - The guard in `controller-pattern.md` goes. It is worse than the trap: it skips the check in the page load, so the page can show the data to all people (read)
-16. On a socket, a refused topic keeps the page open without the news, as today. [M5d](m5d.md) Phase C shows a note after a break, so the text of the user stays.
+16. On a socket, a refused topic keeps the page open without the news, as today. After a break, a page with the client of M5d loads again and shows 403. If it has text that is not sent, it stays with a note ([M5d](m5d.md), decisions 20 and 21).
     - An error of the check, for example from the database, is a fault with the status 500. It is not "Forbidden"
     - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
-    - alternative: the client loads the page again after a break, and the user sees 403 | because: a short fault of the database then took each open page away, with the text of its user (ran)
+    - because: a short fault of the database is an error of the check, and no refusal. So it takes no page away. In an earlier trial, such a fault took each open page away, with the text of its user (ran)
 
 **The check of rights (Phase D)**
 

@@ -84,7 +84,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
      - alternative: the usual way without it | because: a small page then shows 25 to 29 ms later than today (ran)
      - alternative: `prerender` | because: it was not better on the small page without delay (ran), and it runs the scripts of a page that the user can leave unopened
      - The cost: `Mount` also runs if the user moves away and does not open the link. A browser without speculation rules loads the page at the click
-   - A fetched page has four dangers. Each has one repair (all ran in Chrome, 2026-12-30):
+   - A fetched page has four dangers. Each has one repair. All ran in Chrome on 2026-12-30, on a plain server, and the one for the flash with core:
      - **A link that changes data by GET.** The browser fetched a sign-out link when the button went down, also if the user moved away. It also did so at the start of a scroll and after a long touch, with touch events of the developer tools. The rule leaves out a link with `rel="nofollow"`, `download` or `target`, a link in `lvt-nav:no-intercept`, and an address with `logout`, `signout`, `log-out` or `sign-out`
        - because: the address of a sign-out frequently belongs to a different handler, so core cannot refuse the request
        - lvt generates `<a href="/auth/logout">` today (read, `internal/generator/auth.go`). The new code uses a form with POST, and the route keeps GET for the pages of today
@@ -92,11 +92,12 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
        - The cost: an address with a different name, for example `/bye`, needs `rel="nofollow"`. The docs say so
      - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs if the client itself opens the address. So the one function in which the client loads a page first removes the rule. The page was then new. The rule does not come back in this page, because a new rule brings the old page back
        - The answer of core to `ctx.EndSession()` over HTTP has the header `Clear-Site-Data: "prefetchCache"`. The other tabs then drop their fetched pages too. A browser without this value ignores it
+       - A sign-out that does not call `EndSession` must send this header itself. The generated `HandleLogout` does not call it (read), so it gets the header. The docs name it for apps with their own handler
        - alternative: no fetch after the first action of a page | because: links of a page with many clicks are then slow
      - **A flash that an unopened page uses up.** If a request has `Sec-Purpose: prefetch` and the cookie `lvt-flash`, core answers with 503 and changes nothing. The browser then loads the page at the click. In the trial with core, the flash showed on the next page, and without the rule it was gone
        - alternative: status 204 | because: the click then does nothing
        - alternative: build the page and keep the cookie | because: the opened page then shows the flash, and the next page shows it a second time
-     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule, and the console shows an error. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`
+     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`
        - alternative: the header `Speculation-Rules` from core. It passes each policy (ran) | because: the browser then loads one more file, and core has no address of its own for it. It can come later without a break
 
 **One state (Phases B and C)**
@@ -185,7 +186,10 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 17. The client sends one action, and then waits for its answer before the next one. A request with a file goes beside this line, and so does the request for the full page.
     - because: two requests at the same moment can lose a change and can arrive in the wrong order (ran). M5b decision 10 needs this
     - alternative: core puts the requests in order | because: two servers with one store cannot do it without a common lock
-    - Chrome sends a request a second time by itself, if the connection closes without one byte of an answer. Before an action over HTTP runs, core sends the status 103 against this. The rule, its limits and its tests are in decision 14 of [M5b](m5b.md), and the core part of M5b Phase E builds them. The client needs no code for it
+    - Chrome sends a request a second time by itself, if the connection closes without one byte of an answer. Before an action over HTTP runs, core sends the status 103 against this. In a trial over HTTP/2, 72 of 72 requests ran two times without it, and one time with it (ran)
+      - Core follows `Unwrap` to the innermost writer. It sends 103 only if this writer has `SetReadDeadline`, and not over HTTP/1.0 | because: other ways turned 303, 404 and 204 into 200 behind some middleware (ran in the audit of M5f)
+      - No proxy except the one of Go ran (open). If one breaks the answer, 103 goes, and the second run is a known gap
+      - Decision 14 of [M5b](m5b.md) has the tests, and the core part of M5b Phase E builds it. The client needs no code
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
 18. Core sends the answer in two pieces, if the action asked for slow work with `Async`. The first piece ends the action, so "Loading" shows and the line goes on. The second one brings the result. The JSON request for the first tree does the same, if `Mount` has an `Async`.
@@ -228,6 +232,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
     - After 10 seconds without a connection: "No connection. This page can show old data." The state `http` is a connection. A hidden tab counts from the return of the user. | because: most breaks are shorter, and each restart of the server otherwise shows a note to each user
     - If the connection is good, but a `Mount` after a signal or a `Remount` failed: "New data did not arrive. This page can show old data." This is the answer of the owner in [M5i](m5i.md)
       - Core sends `{"old":true}` at the second failure in a row, or at the first one if nothing tries again. After the next good `Mount` it sends `{"old":false}`, also if the page did not change | because: a failed refresh sends nothing today, so the client cannot know it (read, `run.go :: settle`)
+      - Core sends it only to a client that has `lvt-wire` in its address, so an older client gets no unknown message
       - A new connection starts without the note. If its `Mount` fails, no first tree comes, and the text for no connection shows
     - Only one note shows. The sequence is: the page is gone, a new page waits, a lost click, old data
     - An app replaces the texts with `data-lvt-lost="offline"` and `data-lvt-lost="old"`
@@ -251,7 +256,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 | core | `async.go`, `http_page.go` (new?), `run.go`, as a part of M5b Phase E | 17, 18 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/exampleapp/data/`, `e2e/inspect/connection_test.go` (new?) | [Contract](#contract) |
 | core | `docs/design/update-flow-details.md`, `docs/references/navigate.md`, `docs/references/client-attributes.md`, `docs/references/server-actions.md`, `CHANGELOG.md` | all |
-| lvt | `internal/generator/auth.go` | 1 |
+| lvt | `internal/generator/auth.go`, `internal/kits/system/multi/templates/auth/handler.go.tmpl` | 1 |
 | lvt | The layout templates of the kits, their golden files, `testing/websocket.go`, `e2e/rendering_test.go`, `testing/chrome.go`, `e2e/connection_test.go` (new?) | 1, 8, 12, 14 |
 | docs | `content/client/index.md`, `content/reference/client-attributes.md`, `content/reference/navigate.md`, `content/recipes/ui-patterns/navigation/`, `e2e/helpers_test.go`, `examples/connection/` (new?) | 1, 8, 12, 14, 17 |
 
@@ -294,7 +299,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] `TestM5Nav` of the trial in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text.
 - [ ] `git grep handleNavigationResponse` in the client finds nothing.
 - [ ] The time from the click to the new page, in Chrome with 10 rounds in turns with the commit before. With a delay of 50 ms in each direction it is not slower. Without delay it is at most 42 ms slower.
-- [ ] `TestLinkPrefetch` (new) in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it, in the same tab and in a second one.
+- [ ] `TestLinkPrefetch` (new) in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it, in the same tab and in a second one. This is so with `EndSession`, and with the sign-out of a generated app.
 - [ ] `TestPrefetchLeavesOut` (new) in Chrome: a press, a scroll and a long touch on `/auth/logout`, on `rel="nofollow"` and on `download` send no request. A generated app of lvt signs out with a form.
 - [ ] `TestPrefetchKeepsFlash` (new) in Chrome: a flash, a press that ends beside the link, and then a page by its address. The flash shows one time.
 - [ ] In Chrome with `script-src 'nonce-x'`, the link is fetched. With `default-src 'self'`, the click opens the page.
@@ -316,7 +321,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 ### Phase C: the new connection
 
 - [ ] `/simplify` on the diff.
-- [ ] `TestGoneAfterABreak` (new) in Chrome: the record goes away during a break, a topic is refused, and the work of `Mount` says `ErrNotFound`. Each time the page shows 404 or 403 after one load. With `Mount` that fails only on the WebSocket, with a page that began over HTTP, and with an embed, no page loads two times. `TestGoneInChrome` still passes.
+- [ ] `TestGoneAfterABreak` (new) in Chrome: the record goes away during a break, a topic is refused, and the work of `Mount` says `ErrNotFound`. Each time the page shows 404 or 403 after one load. A page that began over HTTP, an embed and a first connection load no page again. A `Mount` that fails only on the WebSocket loads the page at most one time after each break. `TestGoneInChrome` still passes.
 - [ ] The tests of the first row of the table pass, except F4, which waits for Phase D. B8 and E4 pass in their new form.
 - [ ] A test compares the listeners, timers and observers before `connect` and after `disconnect`, also after five connections.
 - [ ] `TestConnectionInChrome` (new) with a real server: the server goes away for 1 second. The connection is back in less than 3 seconds after the stop, and the forms work.
@@ -379,6 +384,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 
 ## Known gaps
 
+- If an app has its own sign-out handler without `Clear-Site-Data`, a second tab can show a page of the old user that the browser fetched before (ran). The first connection then brings the data of the new user (open). A page without LiveTemplate stays until the next load.
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.
 - The first tree sends the page a second time, and without compression, if the app did not turn it on. This is the largest cost on a slow network, and no milestone has it.
 - Without a WebSocket, a request with a file goes beside the line. If a click at the same moment changes the same stored field, one change is lost. This is also a known gap of M5f. M5i removes the stored fields, and with them this gap.

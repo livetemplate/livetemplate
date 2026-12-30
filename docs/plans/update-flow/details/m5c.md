@@ -100,7 +100,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
    - The 5 seconds are a constant. The connection stays open, because after a download the page goes on
    - alternative: open at once, as today | because: of the second order
    - alternative: refuse all clicks for 5 seconds | because: after a download, the user goes on with the page
-8. After a redirect, the reply has no tree. The new data is saved and published, but not after an error. `Async` and streams of this action do not start. They, and events beside a redirect, write a line in the log.
+8. After a redirect to a different page, the reply has no tree. After one to the own path, it has the full page (decision 3). The new data is saved and published, but not after an error. `Async` and streams of this action do not start. They, and events beside a redirect, write a line in the log.
    - The redirect also goes out after an error or a panic, as M5b decided. An error of an action that opens no page stays an error
    - because: the page that would show the result goes away
    - A push can redirect too. It waits for unsent text (decision 22). An address of a different site needs its own method, `ctx.RedirectExternal(url)`. It takes only `http` and `https`, and no flash.
@@ -212,7 +212,7 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `context.go`, `action.go`, `run.go`, `http_page.go` (new? from M5b Phase E), `connection.go`, `async.go`, `stream.go`, `auth.go` (only the comment) | 1 to 13 |
+| core | `context.go`, `action.go`, `run.go`, `mount.go`, `http_page.go` (new? from M5b Phase E), `connection.go`, `async.go`, `stream.go`, `auth.go` (only the comment) | 1 to 13 |
 | core | `internal/wire/wire.go` (new?), `wire_types_test.go`, `testdata/wire.ts`, `internal/send/response.go`, `encode.go`, `message.go`, `internal/upload/protocol.go`, `topic_runtime.go` | 2, 11, 15 to 17 |
 | core | `redirect_test.go` (new?), `push_test.go` (new?), `each_cause_test.go`, `update_reply_test.go`, `json_answer_test.go`, `handle_test.go`, `internal/send/response_test.go` | 1 to 13 |
 | core | `inspect/stages.json`, `inspect/exampleapp/data/`, `e2e/inspect/`, `.github/workflows/cross-repo-test.yml`, `scripts/check-pair.sh` | 2, 16 |
@@ -262,7 +262,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `TestRedirectFlashOnlyNew` (new): on a WebSocket, an old flash does not go to the next page. After two redirects, one from an action and one from `Mount`, the flash of the action shows. A flash with `FlashExpiry` is gone at the first update after its time.
 - [ ] `TestPushOnce` (new, from the older trial): two more updates have no event. An event of a tab goes to no other tab. An `Async` and a stream can send events.
 - [ ] `TestRedirectInMount` (new): on a page load, a POST, a new connection, a link, `Remount` and a tab sync. After a POST, the method did not run.
-- [ ] In Chrome, with and without a WebSocket: a redirect loads the next page one time, and it shows its flash. On a WebSocket the flash stays until `ClearFlash`, as today. Without one, it goes with the next answer. `/notes#note-7` from `/notes` scrolls to the new note, also if the page came from a form POST. The server then gets one GET and no POST. After `Mount` redirects, Back goes to the page before, also after a link.
+- [ ] In Chrome, with and without a WebSocket: a redirect loads the next page one time, and it shows its flash. On a WebSocket the flash stays until `ClearFlash`, as today. Without one, it goes with the next answer. `/notes#note-7` from `/notes` scrolls to the new note, also if the page came from a form POST. With a WebSocket, no page loads. Without one, the server gets one GET and no POST. After `Mount` redirects, Back goes to the page before, also after a link.
 - [ ] `TestRedirectExternal` (new): it refuses `javascript:`, `//host` and an address without a host. It carries no flash. `Redirect` still refuses a different site.
 - [ ] `TestRedirectWithFiles` (new): an action with files, beside an open WebSocket. HTTP brings the redirect, and the WebSocket sends no update for it.
 - [ ] In Chrome: one page whose `Mount` redirects to itself stops after five redirects, with `redirect_loop`. Two pages that send the user to each other stop too. An app inside a different page does not open a new page.
