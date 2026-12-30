@@ -9,25 +9,23 @@ These words have one meaning here:
 - A file is **kept** if it arrived and the server still has it for a later submit.
 - The **page id** is the random id of one open page (M5b, decision 12). The **turn** of a page is its queue in the server: one action after the other.
 
-Marks: (ran) is a test of 2026-12-25, (read) is only read in the code, (open) waits for a phase that nobody built yet. The code changed during the audit, so this page names functions and no lines.
+Marks: (ran) is a test of 2026-12-25, (read) is only read in the code, (open) waits for a phase that nobody built yet. (ran, 2026-12-30) is a test of the second audit, with the code of that day. This page names functions and no lines.
 
 ## State
 
-The owner answered the five questions on 2026-12-26, each as recommended (a). Done: the audit with two small trials, and a review by a second agent with two more. The owner approved the page on 2026-12-26. Next: Phase A, `file-request.ts` and Phase C.
+The owner answered the five questions on 2026-12-26, each as recommended (a). The owner approved the page on 2026-12-26. Done: the code of Phases A and C, and `file-request.ts` on the branch `m5-transport` of the client. No app uses the code of Phase A yet, because `handleHTTP` still has the old readers. A second audit on 2026-12-30 corrected decisions 1, 3, 5, 8, 10, 11 and 14, mostly because no field is stored after [M5i](m5i.md). Next: `form-files.ts`, `file-rule.ts` and `progress.ts`, and then Phase D.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | One reader for all requests with files | core, only new files in `internal/upload/` | nothing | ☐ |
-| B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | `file-request.ts`: nothing. The others: see the phase | ☐ |
-| C | The generator and lvtpb | lvt | nothing | ☐ |
-| D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core | A, M5b Phases B to E, and one client branch with M5a and M4b Phase B | ☐ |
-| E | The client sends all files over HTTP. The old way goes | client, core | B, D, M4b Phase G, M5d Phases C and E, [M5e](m5e.md) Phase C, because both change the code for a submit | ☐ |
-| F | The rule for the input | client | E, M4b Phases B, D and E | ☐ |
+| A | One reader for all requests with files | core, only new files in `internal/upload/` | nothing | ☐ built, `/simplify` is open |
+| B | The client modules: the request with progress, which files a form sends, the rule for the input | client, only new files | nothing | ☐ `file-request.ts` is built |
+| C | The generator and lvtpb | lvt | nothing | ☐ built, `/simplify` is open |
+| D | The Chrome tests with the results of today. Then the server uses the reader and keeps files for a page | docs, core, client | A, and the core part of M5b Phase E. The sealed record waits for nothing | ☐ |
+| E | The client sends all files over HTTP. The old way goes | client, core, lvt, docs | B, D, M5d Phases C and E, [M5e](m5e.md) Phase C, because both change the code for a submit | ☐ |
+| F | The rule for the input | client | E | ☐ |
 | G | All suites, the speed, the docs | all | F | ☐ |
 
-Three parts can start before M5b and M4b are complete: Phase A, `file-request.ts` of Phase B, and Phase C. They change no file that M5a, M5b or M4b still changes (read). Each one gets its own worktree. Phase A starts from `m5b` in core, `file-request.ts` from `m4b` in the client, and Phase C from `m5` in lvt.
-
-M5b Phase B step 4 stays as it is, with the answer to a refused start on both transports. M5f later deletes the WebSocket half.
+The rest of Phase B can start now, because it has only new files, and M4b already gives the causes and the pairs. Today core answers a refused start on both transports, and M5f deletes the WebSocket half.
 
 ## What the audit found
 
@@ -39,7 +37,7 @@ M5b Phase B step 4 stays as it is, with the answer to a refused start on both tr
 | If a file changes on the disk after the choice, Chrome cannot read it any more. The request fails like a broken network, each time | ran |
 | Six uploads at once stop a click over HTTP until one ends, because Chrome opens six connections to a server. With two uploads, the click took 1 ms | ran |
 | Chrome shows the answer of a server that refuses a file of 30 MB before it read all of it. This was on one computer, without a proxy | ran |
-| Without a WebSocket, core loads the state and runs `Mount` before it reads the body. So an action after a long upload starts from old data (`handleHTTP`) | read |
+| Without a WebSocket, core runs `Mount` before it reads the body. After a slow body, `takeChanges` puts the newer stored fields into the state. After M5i there are none, so the action starts from old data (`handleHTTP`) | read |
 | If a middleware reads the form first, for example a check of a CSRF token, `MultipartReader` gives an error. The files are then in `r.MultipartForm` | ran |
 | The streaming reader cuts a text of more than 1 MB without an error, and it has no limit for the number of fields (`StreamMultipart`) | read |
 | PocketBase refuses a request of more than 32 MB, also for the pages of lvtpb. Its router also keeps a copy of each body: 16 MB in memory, and the rest in a file | read |
@@ -68,10 +66,10 @@ The progress moves, the page stays usable, and an error names its file:
 
 1. All messages of an upload go over HTTP, with and without a WebSocket. The WebSocket has no upload message any more. This removes `ChunkSize`, the parts, their budget in the rate limit, `cancel_upload`, and the progress that goes to all tabs.
    - alternative: only the bytes over HTTP | because: over the WebSocket, an answer can go to the wrong start (ran). `fetch` knows the answer of each request
-   - A file that the user chooses before the first message of the page waits for this message, because it brings the page id
+   - A file that the user chooses before the WebSocket opens waits for it, but only if the server must keep it for the page. The page id is already in the HTML. Without a WebSocket, and for a direct upload, nothing waits
 2. A file goes whole, and not in parts. At the choice, each file has its own request. A submit has all files that are not kept in one request, so the limit of a proxy is for their sum. The client sends at most two requests with files at once.
    - alternative: parts of 1 MB over HTTP | because: the server must then keep parts, and it cannot do this for a page without a WebSocket
-3. A start keeps nothing in the server, except the address of a direct upload (M5a, decision 11). It gives the mode, or the reason of a refusal.
+3. A start keeps nothing in the server. It gives the mode, or the reason of a refusal. For a direct upload, it also gives the address and its record (decision 11).
    - because: today an entry exists before its file. This entry takes the place of the next file, for example with `MaxEntries: 1` (ran)
    - One start has all new files of one choice, and the number of all files in the input. So core counts kept files too. Core gives one result for each file, in the same sequence. One empty file does not stop the others. This replaces the one refused entry of M5b, decision 8
    - A refused start is an action that failed: the page shows the reason in `.lvt.UploadError` on both transports
@@ -81,10 +79,11 @@ The progress moves, the page stays usable, and an error names its file:
    - Both inputs use the same start, the same checks and the same progress. A usual input for a direct upload also sends its bytes to the storage
    - If the app did not declare the field of a file input, core refuses the file, and the log names the field. A file that a middleware of the app already read belongs to the app, and core leaves it alone
      - because: today the file is lost, and the action reports success | alternative: only a line in the log
-5. A request with a file reads its body before it takes the turn of the page (open: M5b Phase D). Without a WebSocket, core loads the state and runs `Mount` after the body (open: M5b Phase E).
+5. A request with a file reads its body before it takes the turn of the page (built, `postedAction`). Without a WebSocket, core runs `Mount` after the body (open: M5b Phase E). `takeChanges` and `quickBody` then go.
    - because: otherwise each click waits for the bytes again. This is a condition for M5b, decision 13
    - `OnUpload` runs while the bytes arrive, so it is also outside the turn. It has no state today, and this stays (read). It sees the texts and the files that came before its file
    - If the body breaks after the file, `OnUpload` ran, but the action does not (ran). The docs say it
+   - The cost: without a WebSocket, a `Mount` that refuses the user does this only after the upload. `WithActionGuard` still runs before the first byte
    - alternative: none considered
 6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off while the body arrives and while the action runs. Just before the answer, core sets the write limit of the server, or none if the server has none. This also replaces a write limit that a middleware set for the route, and the docs say it.
    - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults. If the limit starts again before the action, a slow action loses its answer, also in a route whose middleware gave it more time (ran)
@@ -102,7 +101,7 @@ The progress moves, the page stays usable, and an error names its file:
    - A submit waits for the starts and the uploads of its own form. The form is locked, and other clicks go on. So a submit before the answer loses no file
    - If a new choice comes before the answer, the client ignores the old answer and stops the old request
    - alternative: core finds the files by the name of the field, as today | because: all forms of a page then share them, and record 2 gets the photo of record 1
-8. If the server does not have a kept file any more, it runs nothing and names the id. The client then sends the file again in the way of its mode, with the submit, one time (open: M5b Phase D). A direct upload goes to the storage again, and not to core.
+8. If the server does not have a kept file any more, it runs nothing and names the id. The client then sends the file again in the way of its mode, with the submit, one time (open). A direct upload goes to the storage again, and not to core.
    - This repairs a restart, a new connection, a second server and the limit of decision 10
    - After a lost answer, the client sends nothing again, because the action possibly ran
    - After a new WebSocket, the client treats the files that only the page kept as not sent
@@ -113,46 +112,64 @@ The progress moves, the page stays usable, and an error names its file:
      - because: Chrome has no way to remove a file from an input. Otherwise the user cannot save the form any more, also if the photo is optional
      - A file that the browser cannot read any more is the same case. After a failed request, the client reads one byte of the file to find this out, but not if the browser said that the full body went out. Each other failed request counts as "No answer". The error says "This file changed. Choose it again."
    - A form post without JavaScript follows the same rule: one refused file, and the action does not run
-10. The page keeps the files (open: M5b Phase D). An id ends in one of these cases, and no later action gets its file:
+10. The page keeps the files (open: Phase D). An id ends in one of these cases, and no later action gets its file:
     - A submit named it, and the action worked
     - A different action read it with `GetCompletedUploads` and worked. An action that does not read it ends nothing
     - The input is in no form, and `Upload<Field>Complete` worked
-    - The user replaced it. The next start names the old ids, and core deletes these files
+    - The user replaced it. The next start names the old ids. Core deletes only a file that this page still keeps
+      - because: a record of decision 11 says nothing about its use. If the answer to a Save got lost, the file already belongs to the app, and core must not delete it
     - The WebSocket of the page closed
-    - The bytes stay in the folder of the page until the WebSocket closes, as M5b decides (decision 13). So an Async and a later step can still open `TempPath`. A file in `Dir` stays, as today
+    - The bytes stay in the folder of the page until the WebSocket closes. So an Async and a later step can still open `TempPath`. A file in `Dir` stays, as today
+      - Today it is different: `keepFiles` in `posted.go` removes the folder of the last action at the next action with a file (read). Phase D changes it, with the limit of the next line. The limit does the same work, because one visitor then cannot fill the disk
     - For one field, this folder has at most 10 times `MaxEntries` files, and 1,000 if there is no `MaxEntries`. Files with an ended id go first, but not while their action or its Async runs. Then the oldest go, and decision 8 repairs this
       - because: today `MaxEntries` limits all files of a connection. Without a new limit, one browser can fill the disk. In M5b, a file stays until the WebSocket closes, so M5f makes this shorter for old files
     - `.lvt.Uploads` has the kept files of the field, and the refused ones with their reason until the next start. `ctx.HasUploads` is true if this action has a file
     - alternative: all files of a field end after each action | because: a like button would then remove the photo that waits in a form
-11. A file in the storage (Direct, Proxied) or in `Dir` can be kept without a WebSocket. Its record is in the `SessionStore`, as M5a does it for Direct (read; open: M5b Phase C). For `Dir`, core makes sure that the file exists on this server.
-    - because: otherwise a refused form sends the file again, and `OnUpload` runs two times for one file
-    - The id belongs to the session and the field. A different user cannot use it
+11. A file in the storage (Direct, Proxied) or in `Dir` can be kept without a WebSocket. The browser keeps its record as a sealed text, and no server stores it. The field of this text is `sealed`, beside the address. For `Dir`, core makes sure that the file exists on this server.
+    - because: otherwise a refused form sends the file again, and `OnUpload` runs two times for one file. The session store goes away with M5i Phase F
+    - The text has the id, the name, the type, the size, the place and an end after 24 hours. It is encrypted (AES-GCM), because the place in a storage can be private
+    - Its key comes from a secret and from the session, the user, the template, the path and the field. So the text of one person, page or field is of no use to a different one (ran, 2026-12-30)
+    - The secret is random for each process. With a broadcaster, all servers share one in Redis, through an optional method, as `DynamicSubscriber` does today. So an upload can end on a different server and after a restart (ran, 2026-12-30)
+      - If Redis is away, each server has its own secret. Core asks again at the next start, or at an end that it cannot open, but at most each 10 seconds. It also accepts the two secrets before the last one
+      - Without a broadcaster, an upload that ends after a restart or on a different server is "missing", and decision 8 sends the file again
+    - A start for one file is as fast as today, and one for 100 files needs 1.27 ms and not 1.08 ms. The answer for 100 files has 157 KB and not 72 KB, with addresses of 500 letters (ran, 2026-12-30). In the trial, `direct_uploads.go` has 184 lines and not 269, and all writes to the store go
+    - A text that comes two times is accepted two times, as today. The client can thus repeat a request whose answer got lost
+    - alternative: a signature on the address itself | because: the storage signs the address, and a change breaks it. An app can also have its own uploader that reads it
+    - alternative: a table in the memory of the server | because: it needs limits for each browser, and it fails with two servers
+    - With addresses of 1,500 letters, `MaxMessageSize` (1 MB) stops the end of about 460 files in one message, and today of about 660 (calculated). The client sends the ends in several messages
 12. A field with `lvt-upload-with` goes with the file in each mode, also to `Upload<Field>Complete`. The client reads it at the choice. This ends issue 508.
     - because: today the client reads it when the bytes go (read). An update between the two gives the file to a different record
 13. `Upload<Field>Complete` gets only the file of its own request. With three files, it runs three times, each time with one file.
 
 **When an input keeps its file**
 
-14. The client decides by the cause of an update, and not by the look of the page (open: M4b Phases B, D and E). The first line that fits decides. The owner accepted the last line in question 2.
+14. The client decides by the cause of an update, and not by the look of the page. The first line that fits decides. The owner accepted the last line in question 2.
 
     | | What occurs | The input |
     |---|---|---|
     | k1 | `ctx.ResetField` names it | empty |
     | k2 | It comes into a different row or a different form. M4b decides which rows and forms are the same | empty |
-    | k3 | An action used its file and worked: a submit of this form, a different action that read it, or `Upload<Field>Complete` for an input in no form | empty. It stays with `lvt-form:preserve`, or if the user chose the file after the action started |
-    | k4 | The update answers a submit of this form. Or the form itself has a `data-key`, and it is the same as before. For an input in no form, the key of its row counts | stays |
+    | k3 | An action used its file and worked: a submit of this form, a different action that read it, or `Upload<Field>Complete` for an input in no form. The line does not count with `lvt-form:preserve`, or if the user chose the file after the action started | empty |
+    | k4 | The update answers a refused submit of this form. Or the form itself has a `data-key`, and it is the same as before. For an input in no form, the key of its row counts | stays |
     | k5 | The `id` of the form or a sent value changes from one value to a different one. The name of the form does not count | empty |
     | k6 | The update answers an automatic save or an upload of this form | stays |
     | k7 | A sent value changes in a different way, for example from nothing to a value. Or the update answers a different action of this user, and it changes anything in the form | empty |
     | k8 | None of these | stays |
 
+    - k3 and k4 changed on 2026-12-30. Before, each answer to a submit kept a later file. If "Save and next" saved Ann and opened Bob, a photo that the user chose during the save went to Bob. A program compared the two tables with 576 cases. With the old one, a file went into a wrong record in 18 cases that the client can see. With the new one, in none (ran, the table only)
+      - The cost: 21 more cases now empty the input, because nobody can be sure that the record is the same. An example is a form without `data-key` that gets its first id, and the user chose the next photo during the save. This is also so with `lvt-form:preserve`. With `data-key` the photo stays (open, owner)
+    - In the answer to an automatic save, a visible field that the user changed does not count for k5. Otherwise the first save of a new name removes the photo. A hidden field, the `id` of the form and a button do count
     - A `data-key` around the form is not sufficient for k4, because one panel with a fixed key can show each record in turn
-    - A form for a new record gets its own random `data-key`. It stays after the first save, and each new record gets a different one. Then the text and the photo stay in the form, and a form that opens a different record is empty (ran, with the client of today). The docs show this first, and the generator of lvt writes it
+    - A form that saves a new record while the user types gets its own random `data-key`. It stays after the first save, and each new record gets a different one. Then the text and the photo stay in the form, and a form that opens a different record is empty (ran, with the client of today)
+      - The random text is in the address: the button "New" is a link to `/?new=x81k`, and `Mount` reads it. An app can also make the record at the click on "New", and use its id
+      - because: a key that `Mount` makes, without the address, changes each time `Mount` runs on an empty state. In Chrome, the typed text went away at each break of the WebSocket, and without a WebSocket at each click. With the key in the address it stayed (ran, 2026-12-30)
+      - A fixed key such as `new` is wrong here: after "New", the old text stood in the form of the next record (ran, 2026-12-30)
+      - A form that saves only with its button needs no random key, because k3 empties it. The generator writes only such forms (read). So the edit form gets the id of its record, and the form for a new record needs no key. The answer to question 6 of [m5f.md](../m5f.md) says that lvt writes the random key. The owner decides if it goes out (open)
     - If the key goes from `new`, `0` or an empty one to an id, it is a different record, as for each other change of a key. The console gives a warning if text or a file went away. The owner decided it on 2026-12-26
       - because: the client cannot know if the save made the record or opened an existing one. In a test with 17 pages in Chrome, a rule that always keeps the text put it into a wrong record on 9 of 9 pages. The best rule that compares values was wrong on 1 page, and lost text on 2 (ran)
     - k6 is after k5, because a `<select>` in the form can save by itself and open a different record
     - An automatic save is one that an `input` event or `Change()` starts. A `<select>` with `lvt-on:change` is a usual action ([M5e](m5e.md), decision 13)
-    - An Async result counts as the answer to its action, because it has the same number (M4b, decision 3). For this, `OpenActions` also remembers the form of an action that ended. Today it remembers only if the action was automatic (read)
+    - An Async result counts as the answer to its action, because it has the same number (M4b, decision 3). For this, `OpenActions` also remembers the form of an action that ended, and if core refused it. Today it remembers only if the action was automatic (read)
     - because: the attack broke each rule that compares only the page (ran). After a refused submit, core keeps the old data, so the record is the same
     - A sent value is a hidden field, or the value from the server in a different field. The name, value and `data-*` of a submit button count too. A value that the user typed does not count
     - k5 and k7 do not read rows in which the input is not, for example a list of attachments. A new or a removed row there empties nothing
@@ -160,7 +177,7 @@ The progress moves, the page stays usable, and an error names its file:
       - A new CSRF token, or a form `id` that goes from `step-0` to `step-1` (ran)
       - A submit was refused, and a click at a different place then removes its error. The client cannot see the difference to a different record without an error, because both change only a class or a text
     - alternative: the rule of M5a, which empties the input after each change | because: a refused form then loses the file, and the user must choose it again
-15. Patch notes a change only in a form with a chosen file (open: M4b Phase E). No update reads a form before it starts.
+15. Patch notes a change only in a form with a chosen file. No update reads a form before it starts.
     - because: a trial that read the forms first needed 436 ms and not 12 ms, with 2,000 rows and 20 files (ran)
 16. If the user chooses the same file again, Chrome sends `cancel` and no `change` (ran). The client listens to both. It sends the file again if it failed, or if its size or its time changed. The input then has a new file object with the new bytes (ran).
 
@@ -169,7 +186,7 @@ The progress moves, the page stays usable, and an error names its file:
 17. The client shows the progress itself. The template has `{{.lvt.UploadProgress "doc"}}`, or its own element with `data-lvt-upload-progress="doc"`. A `<progress>` gets its `value`, and each other element gets the CSS variable `--lvt-upload-progress`.
     - because: for a direct upload, and behind a proxy that collects the request, only the browser knows the progress (read). It also costs the server nothing, and it works without a WebSocket
     - `Progress` and `BytesRecv` of `UploadEntry` go. Today a bar with `{{.Progress}}` shows 0% and then 100% (ran)
-    - The client owns the value, as it owns a class of `lvt-el:`, so an update does not take it away (open: M4b Phase D)
+    - The client owns the value, as it owns a class of `lvt-el:`, so an update does not take it away
     - alternative: the client reports to the server, and the server sends updates | because: it needs a WebSocket and one update of the page for each step
 18. If a proxy refuses the size (status 413), the field shows an error: "This file is too large for the server." The console names the usual cause.
 
@@ -200,12 +217,12 @@ The progress moves, the page stays usable, and an error names its file:
 
 | Repo | Files | Decisions |
 |---|---|---|
-| core | `internal/upload/request.go` (new?), `internal/upload/streaming.go` (deleted), `internal/upload/registry.go`, `internal/upload/validate.go`, `internal/upload/multipart.go` (deleted), `internal/upload/progress.go` (deleted) | 6, 7, 10, 13, 19 |
-| core | `kept_files.go` (new?), `direct_uploads.go`, `run.go` (from M5b), `mount.go`, `connection.go`, `page_id.go` (from M5b), `upload.go`, `template.go`, `context.go` | 3 to 13, 19 |
-| core | `internal/upload/protocol.go` (or `internal/wire/wire.go`, if M5c Phase F is complete), `internal/send/message.go`, `internal/uploadtypes/`, `internal/context/context.go` | 1, 3, 4, 17 |
+| core | `internal/upload/request.go`, `internal/upload/streaming.go` (deleted), `internal/upload/registry.go`, `internal/upload/validate.go`, `internal/upload/multipart.go` (deleted), `internal/upload/progress.go` (deleted) | 6, 7, 10, 13, 19 |
+| core | `kept_files.go` (new?), `direct_uploads.go`, `posted.go`, `run.go`, `mount.go`, `connection.go`, `page_id.go`, `upload.go`, `template.go`, `context.go`, `pubsub/types.go`, `pubsub/redis.go` | 3 to 13, 19 |
+| core | `internal/upload/protocol.go`, `testdata/wire.ts` (made by `TestWireTypes`), `internal/send/message.go`, `internal/uploadtypes/`, `internal/context/context.go` | 1, 3, 4, 17 |
 | core | `inspect/stages.json` (the rules for a part and a reply of an upload), `docs/references/uploads.md`, `docs/references/client-attributes.md`, `docs/design/update-flow-details.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
-| client | `upload/form-files.ts` (new?), `upload/file-request.ts` (new?), `upload/file-rule.ts` (new?), `upload/progress.ts` (new?) | 2, 7 to 9, 14 to 17 |
-| client | `upload/upload-handler.ts`, `upload/types.ts`, `utils/chosen-files.ts` (deleted), `dom/event-delegation.ts`, `dom/form-methods.ts`, `dom/client-owned-state.ts`, `livetemplate-client.ts`, `state/decode.ts`, `state/open-actions.ts`, `state/patch.ts` (from M4b), `CHANGELOG.md` | 1, 4, 7 to 9, 12, 14 to 18 |
+| client | `upload/form-files.ts` (new?), `upload/file-request.ts` (branch `m5-transport`), `upload/file-rule.ts` (new?), `upload/progress.ts` (new?) | 2, 7 to 9, 14 to 17 |
+| client | `upload/upload-handler.ts`, `upload/types.ts`, `utils/chosen-files.ts` (deleted), `events/collect.ts` and `events/attach.ts` (from M5e), `dom/form-methods.ts`, `dom/client-owned-state.ts`, `livetemplate-client.ts`, `state/wire.ts`, `state/decode.ts`, `state/open-actions.ts`, `state/patch.ts`, `CHANGELOG.md` | 1, 4, 7 to 9, 12, 14 to 18 |
 | lvt | the `main.go.tmpl` of the kits `multi` and `single`, `internal/serve/server.go`, the resource templates of the kits, `lvtpb/records.go`, `lvtpb/register.go`, `e2e/files_test.go` (new?) | 4, 6, 10, 20 |
 | docs | `e2e/files_test.go` (new?), `examples/patterns`, `examples/avatar-upload`, `examples/upload-modes`, `examples/upload-autoupload`, `examples/upload-limits`, `content/reference/uploads.md`, `content/recipes/ui-patterns/forms/file-upload.md`, `content/recipes/apps/` | 4, 14, 17, 18 |
 
@@ -213,9 +230,9 @@ lvtpb loses its own test for a refused file, because decision 9 does this for ea
 
 ## Assumptions to verify before building
 
-- A start finds the page by the page id, and a refusal over HTTP becomes an update of this page (open: M5b Phases D and E).
+- A refusal over HTTP becomes an update of the page. With a WebSocket, a start finds this page by its page id. Without one, this needs M5b Phase E.
 - `OpenActions` can remember the form of an ended action without holding a removed page in memory.
-- Patch pairs an input with its own place if a form in front of it goes or comes (open: M4b Phase D). A row that takes the element of a removed row counts as new (M4b, decision 25).
+- Patch pairs an input with its own place if a form in front of it goes or comes. A row that takes the element of a removed row counts as new (M4b, decision 25).
 - `New` or `Handle` names a template that still reads `.Progress` of an upload. Core possibly does not see the type of these entries, and then it needs a check of its own.
 - Firefox and Safari send `cancel` for the same file. If not, the comparison at the submit is sufficient.
 - On a real network, Chrome shows the answer to a refused file, and not only a network error.
@@ -226,6 +243,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ### Phase A: the reader
 
+Built in `internal/upload/request.go`. The tests of this phase passed on 2026-12-30. Their boxes stay empty until `/simplify` ran.
+
 - [ ] `/simplify` on the diff.
 - [ ] `TestReadRequest` (new): each mode, two files with one name, a file before the text, and an empty file. Also an undeclared field, a Preview, and a form that a middleware already read. The files have the sequence of the request.
 - [ ] `TestReadLimits` (new): too large, wrong type, too many files, texts above `MaxMessageSize`, 1,001 texts. Each gives one error, and no file stays on the disk.
@@ -235,14 +254,16 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ### Phase B: the client modules
 
-`file-request.ts` starts now. `form-files.ts` waits for the commit of M5a, which has `fileInputs`. `file-rule.ts` waits for M4b Phases B and D, because they give the causes and the pairs. `progress.ts` waits for M4b Phase D, because an update removes what the client writes.
+`file-request.ts` and its test are on the branch `m5-transport`. The other three can start now, each with only new files.
 
 - [ ] `/simplify` on the diff.
 - [ ] `file-request.test.ts` (new): two at once and the third waits, progress, stop, and the status 413. Also a text in place of JSON, a redirect to a different page, and a file that the browser cannot read.
 - [ ] `form-files.test.ts` (new): kept, running, not sent, failed, replaced and Preview. An input with `form="…"`, an input in no form, an input of a different form.
-- [ ] `file-rule.test.ts` (new): one case for each line k1 to k8, and all cases of the table below that name decision 14.
+- [ ] `file-rule.test.ts` (new): one case for each line k1 to k8, the "Save and next" case of decision 14, and all cases of the table below that name decision 14.
 
 ### Phase C: the generator and lvtpb
+
+Built (read): `Unwrap` in both kits, and `lvtpb/bodylimit.go`. The three tests exist. Core must send the status 103 as [M5b](m5b.md), decision 14 says, because the innermost writer alone is not safe.
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestGeneratedAppUnwrap` (new): in an app of each kit, `http.NewResponseController` can set a read limit behind all middleware.
@@ -251,16 +272,21 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ### Phase D: the server
 
+The first commit is the sealed record of decision 11 for direct uploads, in core and client. It can start now, and Phase F of [M5i](m5i.md) needs it before the session store goes.
+
 - [ ] `/simplify` on the diff.
-- [ ] First, `TestFiles` (new, Chrome) has each line of the table below, on both transports. Where the result of today is wrong, the test expects it and has the words "until M5f". Phases D to F change each one, so nobody skips a test. It does not start earlier, because M5a, M5b and M4b still change these results.
+- [ ] First, `TestFiles` (new, Chrome) has each line of the table below, on both transports. Where the result of today is wrong, the test expects it and has the words "until M5f". Phases D to F change each one, so nobody skips a test.
 - [ ] `TestGeneratedAppSlowUpload` (new): a file that needs 20 s arrives, in an app from each kit.
 - [ ] `TestClickDuringUpload` (new): while a body or `OnUpload` waits, an action of the same page gets its answer. This runs with and without a WebSocket, and with `-race`.
-- [ ] `TestStateAfterBody` (new), without a WebSocket: a click saves a field during the upload. The file action then sees the new value.
-- [ ] `TestKeptFiles` (new): each case of decision 10. An Async that reads the file after the action still finds it. A field with `MaxEntries: 1` has at most 10 files on the disk.
+- [ ] `TestStateAfterBody` of M5b Phase E still passes with the new reader.
+- [ ] `TestSealedForged` (new): each changed byte of a record, a cut one, one of a different session, user, page, field or handler, and one that is too old. None runs the action. `TestSealedOnOtherServer` (new): two servers with one Redis, a restart, a Redis that is away at the start and one that lost the key.
+- [ ] `TestKeptFiles` (new): each case of decision 10, also a start that replaces a file that an action already used. The file of the app stays. An Async that reads the file after the action still finds it. A field with `MaxEntries: 1` has at most 10 files on the disk.
 - [ ] `TestKeptFileOfOther` (new): an id from a different session, page or field gives "missing", and the action does not run.
-- [ ] `TestActionGuard_UploadStartOverHTTP`, `TestDirectUpload_CompleteOverHTTP` and `TestDirectUploadsOnTwoServersAtTheSameMoment` still pass.
+- [ ] `TestActionGuard_UploadStartOverHTTP`, `TestDirectUpload_CompleteOverHTTP` and `TestDirectUploadsAtTheSameMoment` still pass. The tests about a store that is slow, behind or full go with it.
 
 ### Phase E: the client
+
+This phase also changes the generated code: the templates of a resource have `AutoUpload: true`, and they do not compile after the option goes (read). An app that lvt made earlier with a file field must remove this line. The changelog says so.
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestM5SlowUpload` of the trial passes: a click during an upload gets its answer in less than 200 ms, over the WebSocket and over HTTP. The progress has more than three steps.
@@ -290,7 +316,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 | Case | What must occur | Decision |
 |---|---|---|
 | Two records with two files, then a third record without a file. Also with a refused form between them | Each record has its own file, and the third has none | 7, 10 |
-| The same with `lvt-form:preserve` | The input still shows the file, so the third record gets it | 14 (k3) |
+| The same with `lvt-form:preserve` | The input still shows the file, so the third record gets it | 14 (k8) |
 | `MaxEntries: 1`, and a second photo after the first one arrived or failed. Also two forms with this field | Each photo arrives, and an action gets only the one that its form shows | 7, M5a |
 | The file is chosen before the WebSocket opens, and the submit comes after it | The file arrives one time | 1, 8, M5a |
 | A submit before the answer to the start | The record has its file | 7, M5a |
@@ -311,7 +337,9 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 | A submit is refused, and the input gets a class, `aria-invalid` or an error in front of it | The file stays | 14 (k4) |
 | A form was refused. Then a click at a different place removes its error | With `data-key`, the file stays. Without it, the input is empty | 14 (k4, k7) |
 | A click opens Bob, and his data comes later through `Async` | The input is empty | 14 (k7) |
-| The user chooses the next file after a submit that worked, and the `Async` of this submit then ends | The next file stays | 14 (k4) |
+| The user chooses the next file after a submit that worked, and the `Async` of this submit then ends | The next file stays | 14 (k8) |
+| "Save and next" saves Ann and opens Bob, and the user chose a photo during the save. Also with `lvt-form:preserve` | The input of Bob is empty | 14 (k5) |
+| A new customer saves by itself with a key in the address. Then the WebSocket breaks, or the user clicks on Like without a WebSocket | The text and the photo stay | 14 (k4) |
 | A `<select>` in the form saves by itself and opens Bob | The input is empty | 14 (k5) |
 | Ann to Bob in one pane, also inside an element with a fixed `data-key`. The hidden id, an email, a select or a button value changes, also with a different element in front | The input is empty | 14 (k5), M5a |
 | The user opens Bob, and only a title in the form, the text of a button or the class of the input changes | The input is empty | 14 (k7), M5a |
@@ -328,12 +356,14 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - `WithActionGuard` runs before core reads a file, as today.
 - The app sees no new option. The numbers of decisions 2, 6, 10 and 19 are constants.
 - M4b has the test "No update empties a file input". The lines k2, k5 and k7 change this test on purpose.
-- `TestClickDuringUpload` belongs to M5b Phase D, and M5b reads the body before it takes the turn of the page.
+- Core reads the body before it takes the turn of the page, as today (`TestClickDuringUpload`).
 - M5d must keep its rule that a request with a file goes beside the line of actions. Its rule `s2` names only inputs without `lvt-upload`, so M5f must also add the files of the other inputs. A submit whose files are all kept goes in the line.
 
 ## Known gaps
 
-- Without a WebSocket, a click and a form with a file can run at the same moment. If both change the same stored field, one change is lost.
+- Without a WebSocket, a click and a form with a file can run at the same moment. Both start from their own `Mount`, and the app writes to its database as with two tabs.
+- A record of decision 11 can arrive two times. If the app must save a file one time only, it compares `ExternalRef`, as today.
+- After a sign-out, a record from before still opens for the same session. Only the tab that uploaded the file has it.
 - Without JavaScript, `OnUpload` already ran for the first files when core sees that there are too many.
 - For a file, a hidden id also names the record. For a typed text, only `data-key` does (M4b). So a form without `data-key` can protect the photo and not the comment.
 - `.lvt.UploadError` belongs to the field. If each row of a list has the same field, each row shows the error. This is as today.
@@ -358,9 +388,9 @@ The markup of the app:
 | Message | Way | Content |
 |---|---|---|
 | Start | JSON, header `X-Lvt-Upload: start` | `field`, `files` with name, type and size, and `replaces` with old ids |
-| Answer to it | status 200 | For each file: `mode`, `now` (send it at the choice, or with the submit), and the address or the `error` |
+| Answer to it | status 200 | For each file: `mode`, `now` (send it at the choice, or with the submit), and the `error`, or the address and `sealed` |
 | One file at the choice | multipart | `lvt-action`, the fields with `lvt-upload-with`, and then the file |
-| End of a direct upload | JSON, header `X-Lvt-Upload: complete` | As in M5a, and the fields with `lvt-upload-with` |
+| End of a direct upload | JSON, header `X-Lvt-Upload: complete` | `sealed` for each file, its name for an error, and the fields with `lvt-upload-with` |
 | Submit | As each action. Multipart only if a file must go with it | `files`: for each input the field and its ids, and for a Preview its name, type and size. In a multipart request, this is the first part, `lvt-files` |
 | Answer to an action | As in M5b | `kept` and `ended` with ids in the `meta` of the update, so status 204 of M5b stays. `missing` with ids in the answer to the request itself, because then nothing ran |
 
@@ -369,8 +399,6 @@ The page id is in the header `X-Lvt-Page` of each of these requests.
 ## Risks to act on
 
 - High: an app behind a proxy or on two servers loses uploads that work today.
-  The default limit of nginx is 1 MB for one request. A part of today has 256 KB. Two servers without fixed sessions send the file to a server that does not have the page. The action then sees only the stored fields, as M5b accepted. Act: decisions 8 and 18, question 5, and a line at the top of the changelog.
-- High: the rule for the input still has a case that puts a file into a wrong record. No test ran against the table yet.
+  The default limit of nginx is 1 MB for one request. A part of today has 256 KB. Two servers without fixed sessions send the file to a server that does not have the page. The action then sees only what `Mount` loads. Act: decisions 8 and 18, question 5, and a line at the top of the changelog.
+- High: the rule for the input still has a case that puts a file into a wrong record. Only a program ran against the table, and no page.
   Act: a second agent attacks Phase F with the 24 old findings and new pages before the phase ends.
-- Medium: M5b builds its decision 13 so that core reads the body in the turn. Each click then waits for the upload again.
-  Act: `TestClickDuringUpload` goes to M5b Phase D as a test that must pass there.

@@ -19,7 +19,7 @@ All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security 
 | C | A save writes only the changed `lvt:"persist,sync"` fields, and all other stored fields of its tab | core | 0 | B | ☐ |
 | D | The page id: a file action uses the page of the WebSocket | core, client | 0 | C | ☐ |
 | [Store](m5b-store.md) | One record for each page in the store, and `ctx.EndSession()` | core, client | 0 | D | ☐ |
-| E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | Store | ☐ |
+| E | Without a WebSocket, one copy of the page for each tab | core, client | 0 | Store. The client part waits for M5d Phase C | ☐ |
 | F | Less memory for each connection | core | 0 | Store | ☐ |
 | G | All suites, the speed, the docs | all | 0 | E, F | ☐ |
 
@@ -293,15 +293,19 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 
 14. Without a WebSocket, the server keeps one copy of the page for each tab, and an answer has only the changes. Owner, 2026-12-25. The copy is the tree that the browser shows. It does not have the data of the app.
     - Each POST request starts from the stored fields and runs `Mount`, as today. After M5i it starts from `Mount` only. So a check of the rights in `Mount` runs each time, and `handler.Close` needs no change
-    - A request with a file loads the stored fields and runs `Mount` after its body arrived | because: otherwise the action starts from the data before the upload
-    - Before an action over HTTP runs, core sends the status 103
+    - A request with a file runs `Mount` after its body arrived | because: otherwise the action starts from the data before the upload. After M5i, `takeChanges` has no stored fields to put into the state. So this comes before the end of the store, or in the same commit
+    - Before an action over HTTP runs, core sends the status 103, but only to the writer of `net/http` itself. Core follows `Unwrap` to the innermost writer, and sends nothing if this one has no `SetReadDeadline` or if the request has HTTP/1.0
+      - because: `http.TimeoutHandler`, and each middleware that notes the first status, takes 103 as the final status. A redirect, a 404 and a 204 then all arrived as 200, also if only the innermost writer got the 103. With this rule, all statuses stayed, with HTTP/1 and HTTP/2, with compression, and behind the proxy of Go (ran, 2026-12-30)
+      - A proxy that is not made with Go did not run. nginx, HAProxy and the balancer of a cloud can treat 103 in a different way (open). If one breaks the answer, 103 goes, and the second run stays a known gap
       - because: if a connection closes without one byte of an answer, Chrome sends the request a second time by itself. In a trial with HTTP/1, 5 clicks ran 10 times, and with this status 5 times. This also occurs today
       - alternative: a number for each action, which core remembers | because: the numbers are in the memory, so they do not help after a restart
-    - A request says which number its page shows, and an answer has its own number. If the copy has a different number, or if the server does not have the copy, the answer is the full page. This repairs an answer that got lost
+    - A request says in the header `X-Lvt-Shows` which number its page shows, and an answer has its own number (`order`, built). If the copy has a different number, or if the server does not have the copy, the answer is the full page. This repairs an answer that got lost
     - The client does not use the tree of an answer that starts from a different number than its page. It then asks for the full page
     - All copies together use at most 64 MB. This is about 34,000 tabs with 20 rows, or 1,000 tabs with 1,000 rows. Above it, the oldest copy goes, and its tab gets a full page one time. The time limit and `WithEphemeralSweepTTL` stay as today
     - A lock for each copy is around the build and the answer, and not around the method. So a slow action does not stop the other clicks of its tab
-    - because: today one copy is for a session group, so two tabs share it. A lost answer leaves up to 40 of 40 pages wrong
+    - because: today one copy is for a session group, so two tabs share it. A lost answer leaves up to 40 of 40 pages wrong. After a click in one tab, the second tab kept the old text also after its own click (ran again, 2026-12-30)
+    - The key of the copy is the name of the page, the group and the user. Each request has this name already (`X-Lvt-Page`)
+    - A request of an older client has no `X-Lvt-Shows`. It gets the full page | because: a wrong small answer is worse than a large one
     - alternative: a fixed number of copies | because: it is too small for a large site with small pages, and too large for a small server with large pages
     - alternative: no copy and always the full page | because: the owner wants small answers. The full page has 2.4 KB for 20 rows and 102 KB for 1,000 rows
     - alternative: the server also keeps the data of the app | because: `Mount` then does not run for each action, and a person who lost the rights keeps the page
@@ -699,6 +703,11 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 
 ### Phase E: one copy for each tab
 
+This phase has two parts, so that core does not wait for the client:
+
+- **E1, core, can start now:** the copy for each tab with its limit, lock and numbers. Also `Mount` after the body, the status 103, and an answer in two pieces. Tests in Go send the requests.
+- **E2, after M5d Phase C:** the client sends `X-Lvt-Shows`, reads the two pieces with `AnswerReader`, and asks for the full page after a gap. The tests in Chrome belong here. M5d Phase E needs both parts.
+
 - [ ] `/simplify` on the diff.
 - [ ] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with two pieces. After a lost answer, 0 of 40 pages are wrong.
 - [ ] `TestAsyncAnswerInTwoPieces` (new): the client gets the first piece before the work ends, also through chi with compression in `e2e/routers/`. The server waits for a sign of the client, and not for a time. Behind `http.TimeoutHandler`, one answer has both.
@@ -706,12 +715,13 @@ The speed of the joined code. Medians of 3 rounds in turns in microseconds, with
 - [ ] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning. An empty line goes out each 20 seconds.
 - [ ] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work. An open answer counts for `WithMaxConnections`, and its end gives the place back.
 - [ ] `TestNoSecondRun` (new) in Chrome: the server runs an action and closes the connection without an answer. Each click runs one time.
-- [ ] `TestStateAfterBody` (new), without a WebSocket: a click saves a field during the upload. The action with the file then sees the new value.
+- [ ] `TestEarlyStatusKeepsTheStatus` (new): 200, 204, 303 and 404 stay the same with HTTP/1 and HTTP/2. This is so behind `http.TimeoutHandler`, compression, and a middleware that notes the status, with and without `Unwrap`. Also behind nginx and HAProxy.
+- [ ] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body.
 - [ ] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket.
 - [ ] 100,000 browsers without a cookie keep at most 64 MB of copies. A tab without a copy gets a full page, and then small answers again.
 - [ ] A person who loses the rights in `Mount` gets no more data with the next action.
 - [ ] A slow action and a fast one in the same tab: the fast one gets its answer first, and the page is correct after both.
-- [ ] One list of actions gives the same stored fields, the same errors and the same `success` on both transports. The test does not compare the number or fields without a tag. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
+- [ ] One list of actions gives the same errors and the same `success` on both transports. The test does not compare the number or the fields, because without a WebSocket each action starts from `Mount`. A guard with `ErrNotFound` gives status 404 over HTTP and an error over the WebSocket.
 
 ### Phase F: the memory
 
@@ -759,7 +769,7 @@ Open:
 
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests.
 - [ ] Each line "Not true today" about the two transports in `update-flow-details.md` names the later step that repairs it.
-- [ ] A fresh reader gets only the docs, and says correctly what stays after a break and after a restart of the server.
+- [ ] A fresh reader gets only the docs, and says correctly what stays after a break and after a restart of the server. This waits for Phases F and A of [M5i](m5i.md), because they decide what stays.
 
 ## Constraints
 
@@ -782,7 +792,7 @@ Open:
 - With client 0.39.8, a named button in `<form method="dialog">` without a method closes the dialog, and the page behind it shows the error. The new client names the kind of the form, so core gives no error. Owner, 2026-12-26
 - After a restart of the server, a page without stored fields starts again. After M5i, this is true for each page.
 - Over HTTP, the result of an Async gets lost if the network stops. It also gets lost behind a middleware without `Unwrap`, if the write limit is too short. `http.TimeoutHandler` also ends the work. The next action shows the result, if the app stored it. In M5d, the user sees "No answer".
-- Without a WebSocket, an action with a file and a click can run at the same moment. If both change the same stored field, one change is lost. M5d and M5f keep this gap.
+- Without a WebSocket, an action with a file and a click can run at the same moment. Until M5i Phase F, one change is lost if both change the same stored field.
 - The client does not count a `<select>` with `lvt-on:change` as an automatic save. It counts only a save on `input`. M5f decides if its rule `k6` needs this.
 - Over HTTP, core does not limit the number of actions, as today. The app needs its own limit. Rule `m2` is only for a WebSocket.
 - After a break, fields without a tag start again, until the rule of M5i (owner, 2026-12-27) is built. A click during the break is lost. A file that no action read and a stream that an action started do not come back.

@@ -1,6 +1,6 @@
 # M5f: files go over HTTP, and stay with their form
 
-After M5f, other clicks do not wait behind an upload, and an action gets only the files that its own form shows. If a file cannot arrive, the user sees an error, and the action does not run. This is step six of [M5](m5.md), and nothing in it is built.
+After M5f, other clicks do not wait behind an upload, and an action gets only the files that its own form shows. If a file cannot arrive, the user sees an error, and the action does not run. This is step six of [M5](m5.md). No app uses it yet. The new reader of forms in core and the change in the lvt generator are built.
 
 These words have one meaning here:
 
@@ -41,7 +41,7 @@ A form gets `data-key`, and one line shows the progress:
 
 `UploadProgress` is new. As today, the app declares `photo` in Go with the option `WithUpload`.
 
-A form for a new record gets a random key, which stays after the first save (question 6). The client empties the input after each successful Save.
+A form that saves a new record while the user types gets a random key, which stays after the first save (question 6). The key is in the address, for example `/?new=x81k`, so it also stays after a break of the network. The client empties the input after each successful Save.
 
 With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="photo"`, it goes with Save.
 
@@ -49,13 +49,13 @@ With `lvt-upload="photo"`, the file goes when the user chooses it. With `name="p
 
 - An app behind a proxy: a photo that arrives today can fail (question 5).
 - An app that the lvt generator made: it stops each HTTP request after 15 seconds, also a slow upload. Core can give more time only if the middleware (code around each request) has the method `Unwrap`. Existing apps from the kits `multi` and `single` must add it, or slow uploads fail with a warning in the log.
-- An app on two servers: only one has the data of the open page. If the file arrives at the other one, the action sees only stored fields (`lvt:"persist"`). The proxy must send each user to one server.
-- Code with `ChunkSize`, `Progress` or `BytesRecv`: these go away. `UploadProgress` replaces the last two.
+- An app on two servers: only one has the data of the open page. If the file arrives at the other one, the action sees only what `Mount` loads. The proxy must send each user to one server.
+- Code with `AutoUpload`, `ChunkSize`, `Progress` or `BytesRecv`: these go away, and the app does not compile until the line goes. This is also so for an app from the lvt generator with a file field. `UploadProgress` replaces the last two.
 - A button that does not belong to the form: its action gets no files of the form.
 - A file input without `WithUpload`: core refuses the file. Today the file is lost, and the action reports success.
 - `Upload<Field>Complete`, which runs after a file arrives: it gets only this file. Today it can also get earlier ones.
 
-One fault of today stays. Without a WebSocket, if a click and a form with a file change one stored field at once, one change is lost.
+Without a WebSocket, a click and a form with a file can run at once. Each starts from its own `Mount`, as two tabs do.
 
 ## The questions
 
@@ -74,6 +74,6 @@ No test ran for the rules of question 2, or with a proxy.
 
 ## The next step
 
-When you tap the button of this review, the work of M5f starts. New code that no app uses yet and the generator can start at once. The change of all uploads to HTTP waits for [M4b](m4b.md), [M5b](m5.md#m5b-one-way-through-the-server) and [M5d](m5d.md).
+When you tap the button of this review, the work of M5f starts. New code that no app uses yet and the generator can start at once. The change of all uploads to HTTP waits for [M5b](m5.md#m5b-one-way-through-the-server), [M5d](m5d.md), [M5e](m5e.md) and [M5i](m5i.md).
 
 [Details of M5f](details/m5f.md)

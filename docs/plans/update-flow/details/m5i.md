@@ -40,7 +40,7 @@ Phase D (SQL) and Phase E (a form without JavaScript) went away, see decisions 1
 | M5b, 10 and 11 | What a save writes, and one entry for each path | Go away, because no field has a tag. The page id of decision 12 stays |
 | M5b, 14 and 15 | An action over HTTP starts from the stored fields and `Mount` | It starts from `Mount` only. The copy of the tree for each tab stays |
 | M5b, 16 | `IsReconnect` is true if core found stored fields | The rule stays. No field is stored, so each socket has `IsNewConnect`, and `IsReconnect` is never true |
-| M5f, 11 | The record of a kept file is in the session store | It needs a different place (Phase F) |
+| M5f, 11 | The record of a kept file is in the session store | The browser keeps it as a sealed text |
 | M5g | Each viewer runs the same query after a change | lvtpb shares one read (decision 12). Equal parts of pages stay in M5g |
 
 The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phase F does this with its decisions:
@@ -51,7 +51,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 | 9 | Stays: the three parts of a page name | The owner of a page needs it (decision 5) |
 | 17, 18, 21 | They stay without records and marks: `ctx.EndSession()` and its message | Decision 22 has the new rule |
 | 19, 20, 22, 23 | Stay: when the other tabs close, code 4001, calls in `Mount` and calls that come late | They need no record. The close after a refused save goes |
-| 24 | Open: the addresses of direct uploads are in the session store | Phase F finds a new place first |
+| 24 | Goes: the addresses of direct uploads are a sealed text in the browser | Decision 11 of [M5f](m5f.md) |
 
 ## Decisions
 
@@ -93,7 +93,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 
 7. The interface `SessionStore`, its versions for memory and Redis, `WithSessionStore`, `CheckSessionStore` and its health checks go away.
    - because: without tags, no field of a page goes there. About 2,700 lines and 5,000 lines of tests go (read)
-   - Direct uploads also use it. Core keeps there each address that it gave out, so that a browser cannot send a wrong one (read, `direct_uploads.go`). The kept files of M5f have the same need. The audit of Phase F finds a different place before the store goes (open)
+   - Direct uploads also use it. Core keeps there each address that it gave out, so that a browser cannot send a wrong one (read, `direct_uploads.go`). The kept files of M5f have the same need. The browser keeps this record as a sealed text, see decision 11 of [M5f](m5f.md). A trial with two servers worked (ran, 2026-12-30)
    - An app with a store of its own does not compile until it removes this code. The changelog says so
 
 **Data stays fresh (Phase B)**
@@ -269,7 +269,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Learn:
 
 ### Phase F: the tags go away
-- Audit: count the fields again with the script, and read each one. Find a new place for the addresses of direct uploads and for the kept files of M5f. It must work with two servers. If there is none, the owner decides before the store goes.
+- Audit: count the fields again with the script, and read each one. Before the store goes, two things must be in: the sealed text for direct uploads ([M5f](m5f.md), first commit of Phase D), and `Mount` after the body of a request with a file ([M5b](m5b.md), Phase E).
 - Implementation: decisions 7, 18, 19, 21 and 22, and the examples.
 - [ ] `/simplify` on the diff.
 - [ ] `TestTagStopsTheStart` (new): the error has each field of the state and its type, and `Publish` for a field with `sync`.
