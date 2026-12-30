@@ -33,7 +33,7 @@ func TestRecordKeyWarning(t *testing.T) {
 	}
 	for i, want := range [][]string{
 		{"at=people:3", `name=\"save\"`, `write="data-key=\"edit-{{.Person.ID}}\""`},
-		{"at=people:4", "tag=<p>", `write="data-key=\"edit-{{.ID}}\""`},
+		{"at=people:4", "tag=<p>", `write="data-key=\"{{.ID}}\""`},
 	} {
 		for _, part := range want {
 			if !strings.Contains(lines[i], part) {

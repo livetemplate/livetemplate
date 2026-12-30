@@ -19,6 +19,7 @@ type NoRecordKey struct {
 	Place  Place  // of the action that names the record, or of the {{range}}
 	Tag    string // the start tag of the form or of the row
 	Record string // the action in the hidden field, or empty
+	Row    bool   // it is the row of a {{range}}
 }
 
 // noRecordKeys finds the forms with the id of a record in a hidden field, and the lists
@@ -33,7 +34,7 @@ func (c *composed) noRecordKeys() (found []NoRecordKey) {
 		m := markup{}
 		m.add(list)
 		m.records(func(n parse.Node, tag, record string) {
-			k := NoRecordKey{Place{Line: lineOf(n)}, tag, record}
+			k := NoRecordKey{Place{Line: lineOf(n)}, tag, record, n.Type() == parse.NodeRange}
 			if f := c.files[n]; f != nil {
 				k.Place.File = f.shown()
 			}
