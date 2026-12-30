@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -404,17 +403,16 @@ func TestEndSession_AddressOfBefore(t *testing.T) {
 						"Content-Type": {"application/json"}, "Accept": {"application/json"}, "X-Lvt-Upload": {phase}})
 					return answer
 				}
-				found := regexp.MustCompile(`https://[^"]*`).FindString(send("start", `{"action":"upload_start","upload_name":"direct","files":[{"name":"PRIVATE.txt","type":"text/plain","size":10}]}`))
-				if found == "" {
+				found := regexp.MustCompile(`"sealed":"([^"]*)"`).FindStringSubmatch(send("start", `{"action":"upload_start","upload_name":"direct","files":[{"name":"PRIVATE.txt","type":"text/plain","size":10}]}`))
+				if found == nil {
 					t.Fatal("no address")
 				}
-				address, _ := strconv.Unquote(`"` + found + `"`)
 				if how == "sign-out" {
 					_, own := here.open(t, "/other")
 					own.do(t, "signOut", "", nil)
 				}
 				done, _ := json.Marshal(map[string]any{"action": "upload_complete", "upload_name": "direct",
-					"entries": []any{map[string]any{"ref": address, "client_name": "PRIVATE.txt", "client_type": "text/plain", "client_size": 10}}})
+					"entries": []any{map[string]any{"sealed": found[1], "client_name": "PRIVATE.txt"}}})
 				answer := send("complete", string(done))
 				if got := there.load(t, "/"); strings.Contains(got, "PRIVATE") == ends {
 					t.Errorf("the page has %s after %s", got, answer)

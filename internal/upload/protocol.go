@@ -39,7 +39,9 @@ type UploadEntryInfo struct {
 	AutoUpload bool                `json:"auto_upload"`        // Whether to auto-upload on file selection
 	Mode       string              `json:"mode"`               // Upload mode: "volume" | "direct" | "proxied" | "preview"
 	External   *ExternalUploadMeta `json:"external,omitempty"` // Presigned upload metadata (Direct mode only)
-	ClientType string              `json:"-"`                  // MIME type after Presign, for the SessionStore (Direct mode only)
+	Sealed     string              `json:"sealed,omitempty"`   // The file, for the end of the upload without a WebSocket (Direct mode only)
+	ClientType string              `json:"-"`                  // MIME type after Presign, for Sealed
+	ClientSize int64               `json:"-"`                  // Size after Presign, for Sealed
 }
 
 // ExternalUploadMeta contains presigned upload configuration for external storage.
@@ -84,20 +86,18 @@ type UploadCompleteMessage struct {
 // UploadCompleteHTTPMessage is the end of a direct upload without a WebSocket
 // (issue #448). A connection keeps the entry between upload_start and
 // upload_complete, but each HTTP request has a fresh registry. So the client sends
-// the address that it uploaded to, and the server looks for it in the SessionStore.
-// The name must be the one of upload_start, and the type comes from the store.
+// back the file that the answer to upload_start had.
 type UploadCompleteHTTPMessage struct {
 	Action     string               `json:"action"`      // "upload_complete"
 	UploadName string               `json:"upload_name"` // Field name
 	Entries    []CompletedEntryMeta `json:"entries"`     // The files, as the browser says
 }
 
-// CompletedEntryMeta is one file of an UploadCompleteHTTPMessage. The client also
-// sends its type, and the server does not read it.
+// CompletedEntryMeta is one file of an UploadCompleteHTTPMessage. An older client
+// sends the address and no Sealed. Core refuses this file, so the user uploads it again.
 type CompletedEntryMeta struct {
-	ClientName string `json:"client_name"` // Original filename
-	Size       int64  `json:"size"`        // File size in bytes
-	Ref        string `json:"ref"`         // External reference (the URL the browser uploaded to)
+	ClientName string `json:"client_name"` // Original filename, for an error
+	Sealed     string `json:"sealed"`      // UploadEntryInfo.Sealed
 }
 
 // CancelUploadMessage is sent by client to cancel an in-progress upload.
@@ -241,9 +241,6 @@ func ParseUploadCompleteHTTPMessage(data []byte) (*UploadCompleteHTTPMessage, er
 	for i, e := range msg.Entries {
 		if e.ClientName == "" {
 			return nil, fmt.Errorf("entries[%d] missing client_name", i)
-		}
-		if e.Ref == "" {
-			return nil, fmt.Errorf("entries[%d] missing ref", i)
 		}
 	}
 	return &msg, nil

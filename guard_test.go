@@ -227,8 +227,8 @@ func TestActionGuard_UploadReadsTheQuery(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := newPerson(t, srv.URL+"/?room=7")
 	page := srv.URL + "/?room=7"
-	address := p.docAddress(page)
-	wantAccepted(t, p.complete(page, "doc", address), address)
+	file := p.docFile(page)
+	wantAccepted(t, p.complete(page, "doc", file), file)
 	if len(refused) > 0 {
 		t.Errorf("the guard did not get the query at %v", refused)
 	}

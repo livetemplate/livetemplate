@@ -1440,6 +1440,7 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 				handler.holdTopicChannel(changedTopic) // for Changed on a different server
 			}
 		}
+		handler.shareUploadKeys()
 	}
 
 	return handler

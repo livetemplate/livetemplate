@@ -87,6 +87,22 @@ if ds, ok := broadcaster.(pubsub.DynamicSubscriber); ok {
 
 This happens automatically — no application code needed. If the broadcaster doesn't implement `DynamicSubscriber` (e.g., a custom implementation that handles channel management differently), the assertion returns false and subscriptions are skipped.
 
+## KeySharer Interface
+
+An optional interface for broadcasters that give all instances one secret. Core uses it for [Direct uploads](uploads.md#direct--browser-uploads-straight-to-cloud-storage) without a WebSocket, so that such an upload can end on a different instance than the one where it started:
+
+```go
+type KeySharer interface {
+    SharedKey(ctx context.Context, mine []byte) ([]byte, error)
+}
+```
+
+`SharedKey` returns the secret that all instances share. If there is none yet, it stores `mine` and returns it. If two instances call it at the same moment, both must get the same secret. The secret must have 32 bytes or more.
+
+`RedisBroadcaster` keeps the secret in the key `livetemplate:secret`, without an end time. Core asks for it only if an upload field has the mode Direct. If Redis is away, each instance uses a secret of its own and asks again later, at most each 10 seconds. An instance also accepts the last two secrets of before, so a change of the key does not stop the uploads that run.
+
+Whoever can read this key can make an address that core accepts, so protect Redis as you protect your sessions there. To change the secret, stop all instances, delete the key, and start them again.
+
 ## What an Instance Can Send
 
 Each message has an action and its data, never a finished page. The instance that gets it runs the action for each connection of that group, user or topic, so each page shows its own state.

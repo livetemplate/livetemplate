@@ -440,20 +440,20 @@ func TestParseUploadCompleteHTTPMessage(t *testing.T) {
 	}{
 		{
 			name:    "valid single entry",
-			json:    `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","type":"image/png","size":10,"ref":"https://cdn/a.png"}]}`,
+			json:    `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","sealed":"text"}]}`,
 			wantErr: false,
 			validate: func(t *testing.T, msg *UploadCompleteHTTPMessage) {
 				if msg.UploadName != "avatar" {
 					t.Errorf("Expected upload_name 'avatar', got %q", msg.UploadName)
 				}
-				if len(msg.Entries) != 1 || msg.Entries[0].Ref != "https://cdn/a.png" {
-					t.Errorf("Expected 1 entry with the ref, got %+v", msg.Entries)
+				if len(msg.Entries) != 1 || msg.Entries[0].Sealed != "text" {
+					t.Errorf("Expected 1 entry with its text, got %+v", msg.Entries)
 				}
 			},
 		},
 		{
 			name:    "missing upload_name",
-			json:    `{"action":"upload_complete","entries":[{"client_name":"a.png","type":"image/png","size":10,"ref":"https://cdn/a.png"}]}`,
+			json:    `{"action":"upload_complete","entries":[{"client_name":"a.png","sealed":"text"}]}`,
 			wantErr: true,
 			errMsg:  "upload_name is required",
 		},
@@ -464,14 +464,17 @@ func TestParseUploadCompleteHTTPMessage(t *testing.T) {
 			errMsg:  "entries array is empty",
 		},
 		{
-			name:    "entry missing ref",
-			json:    `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","type":"image/png","size":10,"ref":""}]}`,
-			wantErr: true,
-			errMsg:  "missing ref",
+			name: "entry of an older client", // core refuses the file, and not the message
+			json: `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"a.png","type":"image/png","size":10,"ref":"https://cdn/a.png"}]}`,
+			validate: func(t *testing.T, msg *UploadCompleteHTTPMessage) {
+				if len(msg.Entries) != 1 || msg.Entries[0].Sealed != "" {
+					t.Errorf("Expected 1 entry without sealed, got %+v", msg.Entries)
+				}
+			},
 		},
 		{
 			name:    "entry missing client_name",
-			json:    `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"","type":"image/png","size":10,"ref":"https://cdn/a.png"}]}`,
+			json:    `{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"","sealed":"text"}]}`,
 			wantErr: true,
 			errMsg:  "missing client_name",
 		},

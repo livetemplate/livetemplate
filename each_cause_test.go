@@ -617,7 +617,7 @@ func startHTTPUpload(field string) func(*causeBrowser) {
 	return func(b *causeBrowser) {
 		w := b.postJSON(fmt.Sprintf(startUpload, field), uploadPhaseHeader, "start")
 		file := b.givenFile(w.Body.String())
-		b.end = fmt.Sprintf(`{"action":"upload_complete","upload_name":%q,"entries":[{"client_name":"cat.png","type":"image/png","size":5,"ref":%q}]}`, field, file.External.URL)
+		b.end = fmt.Sprintf(`{"action":"upload_complete","upload_name":%q,"entries":[{"client_name":"cat.png","sealed":%q}]}`, field, file.Sealed)
 	}
 }
 
@@ -626,6 +626,7 @@ func endSocketUpload(b *causeBrowser) { b.send("this", b.end) }
 func endHTTPUpload(b *causeBrowser) { b.postJSON(b.end, uploadPhaseHeader, "complete") }
 
 type causeFile struct {
+	Sealed     string
 	EntryID    string `json:"entry_id"`
 	ClientName string `json:"client_name"`
 	Error      string

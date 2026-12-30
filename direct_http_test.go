@@ -84,8 +84,7 @@ func postUpload(t *testing.T, url, phase, body string, cookies []*http.Cookie) *
 
 // TestDirectUpload_CompleteOverHTTP is the #448 regression: with the WebSocket
 // disabled, Direct's upload_start presigns over HTTP and upload_complete
-// finds the file in the SessionStore so upload_<field>_complete
-// runs and GetCompletedUploads returns the ExternalRef.
+// brings the sealed file back, so upload_<field>_complete runs and GetCompletedUploads returns the ExternalRef.
 func TestDirectUpload_CompleteOverHTTP(t *testing.T) {
 	ctrl := &directController{}
 	server, cookies := newDirectServer(t, ctrl)
@@ -110,9 +109,9 @@ func TestDirectUpload_CompleteOverHTTP(t *testing.T) {
 	}
 	ref := startBody.Entries[0].External.URL
 
-	// 2. Browser PUTs out-of-band, then upload_complete echoes the metadata + ref.
+	// 2. Browser PUTs out-of-band, then upload_complete echoes the sealed file.
 	completeResp := postUpload(t, server.URL, "complete",
-		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"avatar.png","type":"image/png","size":1024,"ref":"`+ref+`"}]}`,
+		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"avatar.png","sealed":"`+startBody.Entries[0].Sealed+`"}]}`,
 		cookies)
 	completeBody, _ := io.ReadAll(completeResp.Body)
 	_ = completeResp.Body.Close()
@@ -156,7 +155,7 @@ func TestDirectUpload_CompleteOverHTTP_RejectsUnknownFile(t *testing.T) {
 	server, cookies := newDirectServer(t, ctrl)
 
 	resp := postUpload(t, server.URL, "complete",
-		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"evil.pdf","type":"application/pdf","size":1024,"ref":"https://cdn.example/evil.pdf"}]}`,
+		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"evil.pdf","sealed":"https://cdn.example/evil.pdf"}]}`,
 		cookies)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -168,21 +167,22 @@ func TestDirectUpload_CompleteOverHTTP_RejectsUnknownFile(t *testing.T) {
 	}
 }
 
-// TestDirectUpload_CompleteOverHTTP_RejectsEmptyRef verifies a completion entry
-// with an empty ref is a protocol error (400), not a silently-recorded entry
-// with a blank ExternalRef.
-func TestDirectUpload_CompleteOverHTTP_RejectsEmptyRef(t *testing.T) {
+// TestDirectUpload_CompleteOverHTTP_RejectsNoSealed verifies that an entry without its
+// sealed file, as an older client sends it, is a field error. The user then uploads the
+// file again.
+func TestDirectUpload_CompleteOverHTTP_RejectsNoSealed(t *testing.T) {
 	ctrl := &directController{}
 	server, cookies := newDirectServer(t, ctrl)
 
 	resp := postUpload(t, server.URL, "complete",
-		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"avatar.png","type":"image/png","size":1024,"ref":""}]}`,
+		`{"action":"upload_complete","upload_name":"avatar","entries":[{"client_name":"avatar.png","type":"image/png","size":1024,"ref":"https://cdn.example/avatar.png"}]}`,
 		cookies)
+	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("empty ref status = %d, want 400", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), errUnknownUpload.Error()) {
+		t.Errorf("status = %d, want 200 with a field error; body=%s", resp.StatusCode, body)
 	}
 	if ctrl.savedRef != "" {
-		t.Errorf("empty-ref entry must not be recorded, but ref %q was read", ctrl.savedRef)
+		t.Errorf("the entry must not be recorded, but ref %q was read", ctrl.savedRef)
 	}
 }

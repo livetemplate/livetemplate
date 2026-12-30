@@ -285,15 +285,15 @@ Update soon if your app takes uploads. The first point is the most serious one, 
   - Now core removes the file at the end of the request. If your middleware reads the form before core, it must call `r.MultipartForm.RemoveAll()` itself.
 - **A browser cannot give your app an address of its own as a Direct upload.** At the end of an upload without a WebSocket, core took any address from the browser as `ExternalRef`. An app that opens this address on its server could read an internal page for an attacker. Affected: v0.14.0 to v0.39.12.
   - This affects each app with an upload field, in each mode, also if its pages use a WebSocket. The app is at risk if a completion action opens or shows `ExternalRef`.
-  - Now core takes only an address that it gave to this session, on this page, for this field and file name. The address is good for 24 hours. For any other address, the field gets an error. The client does not change.
+  - Now core takes only an address that it gave to this session and user, on this page, for this field and file name. For any other address, the field gets an error. The address is good for 24 hours, and not after `ctx.EndSession()`.
+  - Core does not store these addresses. The browser gets each one as an encrypted text and sends it back at the end. The browser can neither read nor change it.
+  - **Update the client at the same time.** A client of before does not send this text. Without a WebSocket, each Direct upload then gives "the upload is not known or too old, upload the file again".
+  - **If you run several servers without sticky sessions, use `WithPubSubBroadcaster`.** Without it, an upload over HTTP can end only on the server where it started. After a restart of this server, it cannot end. With `RedisBroadcaster`, all servers share one secret in the Redis key `livetemplate:secret`. Whoever can read this key can make such addresses.
+  - A broadcaster of your own can share the secret too, with the new optional interface `pubsub.KeySharer`.
   - A page is the path of its URL. If the user goes to a different path during an upload without a WebSocket, core refuses the file at its end.
-  - Core also refuses the file if the session changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
-  - Core keeps these addresses in the `SessionStore`, also in an app without `lvt:"persist"` fields. Their keys begin with `lvt-direct-uploads:`. `Shutdown` waits for these writes, but not longer than its context.
-  - If you run several servers, they must share one store, or each session must stay on one server.
-  - If a `SessionStore` of your own returns an error or changes the data, core refuses a Direct upload without a WebSocket.
-  - In the memory, one address takes about 370 bytes for up to 24 hours, and a browser without a cookie gets a new session for each start. If each visitor can start an upload, set `MaxEntries`.
-  - A session has room for 1,000 addresses. Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
-  - The completion action gets the file type from the start of the upload. Core refuses a file with a type of more than 255 characters, in each mode.
+  - Core also refuses the file if the session or the user changes during the upload, for example at a sign-in. The same happens if the browser keeps no cookies.
+  - Without a WebSocket, the completion action gets the type and the size that the browser sent at the start. It does not get a change that your `Presigner` made to them. Core refuses a file with a type of more than 255 characters, in each mode.
+  - Without a WebSocket, one choice can have at most 1,000 files, also if `MaxEntries` is not set.
   - If a Direct upload without a WebSocket runs while you update core, the user must upload the file again.
 - **`WithActionGuard` also checks the start of an upload without a WebSocket.** Before, core answered such a start on a page whose guard refuses everything. For a Direct upload, this answer has a signed address that can write to your storage. Affected: v0.37.0 to v0.39.12.
   - This affects each app with `WithActionGuard` and an upload field.

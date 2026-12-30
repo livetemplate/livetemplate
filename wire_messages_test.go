@@ -66,7 +66,10 @@ func (messagesController) BreakLater(s messagesState, ctx *Context) (messagesSta
 	return s, nil
 }
 
-var randomID = regexp.MustCompile(`("entry_id":)"[^"]+"`)
+var (
+	randomID     = regexp.MustCompile(`("entry_id":)"[^"]+"`)
+	randomSealed = regexp.MustCompile(`("sealed":)"[^"]+"`)
+)
 
 func TestWireMessages(t *testing.T) {
 	file, err := filepath.Abs("testdata/messages.json")
@@ -104,7 +107,8 @@ func TestWireMessages(t *testing.T) {
 	var got []wireMessage
 	add := func(name, message string) string {
 		t.Helper()
-		got = append(got, wireMessage{name, randomID.ReplaceAllString(message, `$1"e1"`)})
+		saved := randomSealed.ReplaceAllString(randomID.ReplaceAllString(message, `$1"e1"`), `$1"text"`)
+		got = append(got, wireMessage{name, saved})
 		return message
 	}
 	post := func(action string, n int) string {
