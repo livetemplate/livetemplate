@@ -159,7 +159,6 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (TodoState, error) {
     if ctx.IsInitialMount() {
         // Only on initial HTTP GET — not POST actions, not WS connects.
-        state.Loading = true
         go c.warmCacheFor(ctx.UserID())
     }
     return state, nil

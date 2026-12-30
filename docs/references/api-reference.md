@@ -573,6 +573,27 @@ so the data comes after at most two runs.
 `Loaded` together with the data. Do not set it in `Mount` itself. A `Remount` during the work then
 does not call `Async`, so the work ends, and the page never gets its result.
 
+**To show a failure with "Try again",** keep it in a field and return `nil`. If `apply` returns the
+error, a robot and a browser without JavaScript get the status 500, as from a slow call directly in
+`Mount`:
+
+```go
+func(s ReportState, report Report, err error) (ReportState, error) {
+    s.Report, s.Failed = report, err != nil
+    return s, nil
+}
+```
+
+```html
+{{else if .Failed}}
+<p role="alert">The report did not load.</p>
+<a href="?month={{.Month}}&amp;try={{.NextTry}}">Try again</a>
+```
+
+`Mount` puts the value `try` of the address into the state, and `NextTry` is one more. A link runs
+`Mount` again, so no second method loads the report. The number makes the address new, because the
+client does nothing after a click on a link to the address that it shows.
+
 **Code and users can be faster than the data.** While `.lvt.Pending` is true, hide or disable each
 button and form that needs the data. `OnConnect` and an action cannot expect it. If `Mount` calls
 `Async` two times, do not let one `apply` read what the other one sets.

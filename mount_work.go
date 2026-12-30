@@ -65,9 +65,7 @@ type mountWork struct {
 
 // end reports whether the page showed "Loading".
 func (m *mountWork) end() (waited bool) {
-	if m.left > 0 {
-		m.stop()
-	}
+	m.drop()
 	waited = m.waited
 	*m = mountWork{}
 	return waited
