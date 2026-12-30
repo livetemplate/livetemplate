@@ -93,7 +93,9 @@ func TestNoSecondRun(t *testing.T) {
 			_ = srv.Listener.Close()
 			srv.Listener, srv.EnableHTTP2 = ln, http2
 			srv.Config.WriteTimeout = limit
-			srv.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connOfRequest{}, c) }
+			srv.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+				return context.WithValue(ctx, connOfRequest{}, c)
+			}
 			scheme := "http"
 			if http2 {
 				scheme = "https"

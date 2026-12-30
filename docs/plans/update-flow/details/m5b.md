@@ -751,7 +751,7 @@ This phase has two parts, so that core does not wait for the client:
 - [x] `TestM5TwoTabsHTTP` and `TestM5LostSmallAnswer` pass, and `TestM5AsyncOverHTTP` in a form with one answer: it has the result, and no "Loading". After a lost answer, 0 of 40 pages are wrong.
 - [x] `TestAsyncAfterTheWriteLimit` (new): the result still comes with a `WriteTimeout` shorter than the work. Without `Unwrap`, the log has one warning.
 - [x] `TestShutdownDuringAsyncOverHTTP` (new): `Shutdown` ends the work, and the page shows the error of the app and no "Loading". `TestWorkWithoutABrowser` and `TestSignOutDuringAsyncOverHTTP` (new): the work also ends without a browser and at a sign-out.
-- [x] `TestNoSecondRun` (new) in Chrome, with a small client of the test that sends the number: the connection closes during the method, or the write limit is shorter than the method. With HTTP/1.1 and HTTP/2, each click runs one time, and the page gets the result. The same is so for the work of an `Async`. Without the number, the method runs two times.
+- [x] `TestNoSecondRun` (new) in Chrome, with a small test client (E2 brings the real one), with a small client of the test that sends the number: the connection closes during the method, or the write limit is shorter than the method. With HTTP/1.1 and HTTP/2, each click runs one time, and the page gets the result. The same is so for the work of an `Async`. Without the number, the method runs two times.
 - [x] `TestRepeatedAction` (new) and the other tests in `kept_answers_test.go`, on both transports: an action with an error, a panic, a redirect, a cookie and a file. A repeat gets the same answer, waits for a slow method, and runs again after one minute. `TestSlowActionAfterTheWriteLimit` (new), with HTTP/1.1 and HTTP/2: the answer arrives after a method that is longer than the `WriteTimeout`.
 - [x] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body. `TestMountRefusesBeforeTheBody` (new): `OnUpload` never runs for a person whom `Mount` refuses.
 - [x] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket (`TestOneRowOverHTTPAndWebSocket`).
@@ -976,8 +976,8 @@ Numbers of a page without a WebSocket:
 | | Who | Rule |
 |---|---|---|
 | `X-Lvt-Shows` | the client, in each POST without a WebSocket | the `order` of the last answer that the page shows. It is 0 after a load, a link, the JSON request for the first tree, or a message of a WebSocket. With it, `X-Lvt-N` does not say "answer on my WebSocket" |
-| `X-Lvt-N` | the client, in each POST | the number of the action. One page id never uses a number again. A repeat of the browser has the same one |
-| `order` | core, in each answer with an update | the number of this answer. It goes up |
+| `X-Lvt-N` | the client, in each POST that runs an action | the number of the action. One page id never uses a number again. A repeat of the browser has the same one. The start of an upload has no number |
+| `order` | core, in each answer with an update | the number of this answer. It goes up. After an answer without it, such as an error or a redirect, the page shows the same number as before |
 
 What the client does with an answer:
 
