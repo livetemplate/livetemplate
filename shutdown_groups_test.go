@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -66,28 +67,34 @@ func (c *closingSockets) after(start time.Time) (all []time.Duration) {
 	return all
 }
 
+func openPages(t *testing.T, n int, sleeps bool, opts ...Option) (*liveHandler, *closingSockets) {
+	t.Helper()
+	store := NewMemorySessionStore()
+	t.Cleanup(store.Close)
+	c := &closingSockets{sleeps: sleeps}
+	h := Must(New("groups", append(opts, WithSessionStore(store), WithParseText(`<p>{{.N}}</p>`), WithUpgrader(c))...)).Handle(&slowApp{}, AsState(&slowState{})).(*liveHandler)
+	for range n {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header = http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Version": {"13"}, "Sec-Websocket-Key": {"dGhlIHNhbXBsZSBub25jZQ=="}}
+		go h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	synctest.Wait()
+	if got := h.registry.Count(); got != n {
+		t.Fatalf("%d pages are open, want %d", got, n)
+	}
+	return h, c
+}
+
 // withPages opens n pages in a bubble, where time costs nothing.
 func withPages(t *testing.T, n int, sleeps bool, run func(t *testing.T, h *liveHandler, c *closingSockets), opts ...Option) {
 	t.Chdir(t.TempDir()) // for .uploads
 	synctest.Test(t, func(t *testing.T) {
-		store := NewMemorySessionStore()
-		defer store.Close()
-		c := &closingSockets{sleeps: sleeps}
-		h := Must(New("groups", append(opts, WithSessionStore(store), WithParseText(`<p>{{.N}}</p>`), WithUpgrader(c))...)).Handle(&slowApp{}, AsState(&slowState{}))
-		for range n {
-			r := httptest.NewRequest(http.MethodGet, "/", nil)
-			r.Header = http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Version": {"13"}, "Sec-Websocket-Key": {"dGhlIHNhbXBsZSBub25jZQ=="}}
-			go h.ServeHTTP(httptest.NewRecorder(), r)
-		}
-		synctest.Wait()
-		if got := h.(*liveHandler).registry.Count(); got != n {
-			t.Fatalf("%d pages are open, want %d", got, n)
-		}
-		run(t, h.(*liveHandler), c)
+		h, c := openPages(t, n, sleeps, opts...)
+		run(t, h, c)
 		if err := h.Shutdown(t.Context()); err != nil {
 			t.Error(err)
 		}
-		if got := h.(*liveHandler).registry.Count(); got != 0 {
+		if got := h.registry.Count(); got != 0 {
 			t.Errorf("%d pages are open after Shutdown", got)
 		}
 		if got := len(c.after(time.Now())); got != n {
@@ -170,6 +177,52 @@ func TestShutdownInGroups(t *testing.T) {
 				t.Errorf("Shutdown gave %v after %v, want the moment when the last page left", err, time.Since(start))
 			}
 		})
+	})
+}
+
+// An action that runs ends first, also after the close message of its page and after the time
+// for the answer.
+func TestShutdownInGroupsWaitsForAnAction(t *testing.T) {
+	for _, sleeps := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the browser sleeps=%v", sleeps), func(t *testing.T) {
+			withPages(t, 300, sleeps, func(t *testing.T, h *liveHandler, pages *closingSockets) {
+				start := time.Now()
+				for _, p := range pages.all[:10] {
+					p.in <- slow(20 * time.Second)
+				}
+				synctest.Wait()
+				if err := shutdownIn(t, h, 30*time.Second); err != nil {
+					t.Error(err)
+				}
+				if d := time.Since(start); d != 20*time.Second {
+					t.Errorf("Shutdown took %v, want the 20s of the actions", d)
+				}
+				synctest.Wait() // for the Async that each action starts at its end
+				if n := atomic.LoadInt32(&h.config.Controller.(*slowApp).async); n != 10 {
+					t.Errorf("%d of 10 actions ended", n)
+				}
+			})
+		})
+	}
+}
+
+// Two handlers that shut down at the same time need as long as one.
+func TestShutdownOfTwoHandlers(t *testing.T) {
+	withPages(t, 300, false, func(t *testing.T, h *liveHandler, _ *closingSockets) {
+		second, _ := openPages(t, 300, false)
+		start := time.Now()
+		var both sync.WaitGroup
+		for _, h := range []*liveHandler{h, second} {
+			both.Go(func() {
+				if err := shutdownIn(t, h, 30*time.Second); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		both.Wait()
+		if d := time.Since(start); d > maxClosing {
+			t.Errorf("both took %v, want at most %v", d, maxClosing)
+		}
 	})
 }
 
@@ -309,9 +362,10 @@ func TestWaitingPageWorks(t *testing.T) {
 			t.Errorf("a new WebSocket got %v, want %v", err, errRefused)
 		}
 
-		sayShutdown(conn)
-		if got := p.sendForm(t, 6, "set", "note", "later"); got.status != http.StatusOK {
-			t.Errorf("a form of a page that was told got %d %s", got.status, got.body)
+		conn.IsClosing.Store(true) // the message is on its way, and the browser did not answer yet
+		start := time.Now()
+		if got := p.sendForm(t, 6, "set", "note", "later"); got.status != http.StatusOK || time.Since(start) > 2*time.Second {
+			t.Errorf("a form of a page that was told got %d %s after %v", got.status, got.body, time.Since(start))
 		}
 	})
 	t.Run("a sign-out in a different handler", func(t *testing.T) {

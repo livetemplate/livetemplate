@@ -258,7 +258,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Audit: done on 2026-12-30, see decisions 20 and 21. A container with cgroup v1 did not run.
 - Implementation: decisions 19 to 21.
 - [ ] `/simplify` on the diff, core and lvt.
-- [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep.
+- [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep.
 - [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
 - [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
 - [ ] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs. The action ends, and the open page gets the close code 1001. The same for an app with PocketBase.
@@ -266,7 +266,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
 - Learn:
   - "The handler shuts down" was one mark for "refuse new pages" and "all pages are closed". With groups these are two moments, and a sign-out missed the pages between them.
-  - The browser drops a click that it sends at the moment when the close message arrives. This is so for each close by the server.
+  - A click that meets the close message on its way can get lost. This was seen one time in about 30 restarts in Chrome. The cause and the old code were not checked (open).
 
 ### Phase F: the end
 
@@ -300,7 +300,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ## Known gaps
 
-- After a refused WebSocket, the client loses a click until the JSON of the page is there ("No transport available" in the console, ran in Chrome). A restart in groups makes this more frequent, because the old server refuses for up to 5 seconds. Phase C of [M5d](m5d.md) must repair it.
+- After a refused WebSocket, the client loses a click until the JSON of the page is there ("No transport available" in the console, ran in Chrome). A restart in groups makes this more frequent, because the old server refuses for up to 5 seconds. Phase C of [M5d](m5d.md) must repair it, before a release has the groups.
 - A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
 - `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
 - A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.

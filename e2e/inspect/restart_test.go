@@ -135,7 +135,7 @@ func TestRestartDuringClicks(t *testing.T) {
 	}
 	waitFor(t, ctx, "the news of the new server", `document.querySelector("output").textContent==="after the restart"`)
 	waitFor(t, ctx, "the typed text", `document.querySelector("textarea").value==="a long message"`)
-	if lost > 1 { // the browser drops one that it sends while the close message arrives
+	if lost > 1 { // one can meet the close message on its way
 		t.Errorf("%d clicks got lost, want at most 1", lost)
 	}
 	t.Logf("%d clicks, %d lost, the page was back after %v", clicks, lost, time.Since(began))
