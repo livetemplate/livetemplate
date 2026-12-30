@@ -358,7 +358,7 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
 20. The workers of decision 17 also run `Mount`, the actions, the pushes and the streams. A page without a message has no goroutine for them.
     - A method that waits holds up only its own page. The number of workers has no limit, and one more comes while work waits
     - alternative: one goroutine for each page with a reserve of stack | because: it needs more than half of the memory of a page
-21. This plan does not change the cost of a stream, about 6 KB for each viewer. A trial found a way for news that needs no goroutine for each viewer. It goes into [M5g](m5.md#m5g-news-and-shared-updates).
+21. This plan does not change the cost of a stream, about 6 KB for each viewer. A trial found a way for news that needs no goroutine for each viewer. It goes into [M5g](m5g.md).
     - The owner's rule of 2026-12-25: speed and memory do not depend on a choice of the app, and only the fastest way is available. A stream must cost less than a `Publish`
 22. The server copy has a sum in place of each text of more than 128 bytes: its length and 128 bits of hash. Decided in Phase F, 2026-12-30.
     - because: core needs an old text only to compare it. The browser has the text, and the inspect tool keeps its own trees
@@ -366,7 +366,7 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
     - A long text that did not change needs no copy during an update | because: with the hash alone, an update made as much garbage as before, and Go collected more often
     - A sum in a message is an error, not a wrong text on the page
     - alternative: SHA-256 | because: it needs 75 microseconds for 100 KB, and this hash needs 19
-    - alternative: one shared copy for equal pages, here | because: it saves 1.3 KB for 20 rows. When equal pages share their lists in [M5g](m5.md#m5g-news-and-shared-updates), they can share the copy too
+    - alternative: one shared copy for equal pages, here | because: it saves 1.3 KB for 20 rows. Equal pages do not share their lists in M5. If they do later, they can share the copy too
 23. Core does nothing special for a quiet page. Decided in Phase F, 2026-12-30.
     - because: after 100 updates and 20 quiet seconds, a page keeps 0.8 KB more than before them. The limit for a repair was 1 KB
 

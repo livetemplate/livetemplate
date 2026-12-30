@@ -41,7 +41,7 @@ Phase D (SQL) and Phase E (a form without JavaScript) went away, see decisions 1
 | M5b, 14 and 15 | An action over HTTP starts from the stored fields and `Mount` | It starts from `Mount` only. The copy of the tree for each tab stays |
 | M5b, 16 | `IsReconnect` is true if core found stored fields | The rule stays. No field is stored, so each socket has `IsNewConnect`, and `IsReconnect` is never true |
 | M5f, 11 | The record of a kept file is in the session store | The browser keeps it as a sealed text |
-| M5g | Each viewer runs the same query after a change | lvtpb shares one read (decision 12). Equal parts of pages stay in M5g |
+| M5g | Each viewer runs the same query after a change | lvtpb shares one read for the pages of one user (decision 12). Different users do not share a read in M5 ([M5g](m5g.md#known-gaps)) |
 
 The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phase F does this with its decisions:
 

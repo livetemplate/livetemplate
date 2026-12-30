@@ -1,0 +1,68 @@
+# M5g: one source of events for all viewers
+
+After M5g, an app has one source of events, for example of prices, and each open page follows it. Today each open page needs its own goroutine (a small thread of Go) for this, also while nothing occurs. M5g is a step of [M5](m5.md), the next large release.
+
+These words have one meaning on this page:
+
+- Core is the Go library on the server.
+- `Mount` is the method of your app that loads the data of a page.
+- `Publish` sends a change to other open pages.
+- A stream brings events from outside into a page.
+- A trial is a test version. It is not the final code.
+
+**Shared lists leave M5.** The idea was that core builds an equal list one time for all its viewers. But in an attack on the trial, a list whose rows contain rows of their own type stopped the server. And a row of one viewer came into the page of a different one. There, the app used the memory of a text again (`unsafe` in Go). The idea can come back after M5, on the [runner of core](roadmap.md#after-m5-core-runs-the-page-itself).
+
+## What the user sees
+
+| What occurs | Today | After M5g |
+|---|---|---|
+| A page is open, and no price changes | The server needs a goroutine and 5.3 KB for each stream of each viewer | No goroutine, and less than 0.2 KB |
+| One price changes, and 1,000 people look | 8.1 to 10.0 ms. A `Publish` needs 6.9 to 7.7 ms | Not more than a `Publish` |
+| The service with the prices hangs or ends | The app must open it again | The pages work, and core opens it again |
+| A user clicks from room 1 to room 2. The app names its streams `room1` and `room2` | **The stream of room 1 still runs** | Only the stream of room 2 runs |
+
+I measured the column "Today" on our branch. I also ran the last line there. The column "After M5g" is the target of the plan. A trial of 2026-12-25 reached the first two lines with 1 and 2 shared sources. The other two are new work.
+
+## What a developer writes
+
+```go
+type Shop struct {
+	prices livetemplate.Feed[Price] // c.prices.Send(p) reaches all pages, and never waits
+}
+
+func (c *Shop) Mount(s State, ctx *livetemplate.Context) (State, error) {
+	livetemplate.Stream(ctx, "prices", &c.prices, func(s State, p Price) (State, error) {
+		s.Prices[p.Symbol] = p.Value
+		return s, nil
+	})
+	s.Prices = c.currentPrices()
+	return s, nil
+}
+```
+
+The app no longer writes its own code to reach all pages. In the example of the docs, this was a file with 58 lines.
+
+There are two rules:
+
+- **`Mount` loads the current data.** The events bring only what changes after it.
+- **The function in `Stream` sets a value.** A page can get an event for a change that `Mount` already loaded. If the function adds to a value, it counts this change two times.
+
+## If a page is too slow
+
+An action of a user takes 2 seconds, and 2,000 events arrive in this time. If more than 256 events or 1 MB wait for one stream of a page, core forgets them. It then runs `Mount` again, so the page shows the current data. Without this limit, one page kept 103 MB in the trial.
+
+The cost: old lines that only the events had are lost, for example the lines of a log. No other page waits, and `Send` does not wait.
+
+## What can break
+
+- **An app that uses `Stream` must change its code.** The old form with a channel goes away, so the old code does not compile. We found two such places: the example stream-ticker and the PocketBase module of lvt.
+- **An app with state that comes only from events** must load it in `Mount`.
+- **A feed is for one server.** With more servers, each one opens the source, or the app uses `Publish`.
+
+## What M5g does not have
+
+- **One query for many people.** After a change, 100 signed-in people who see the same list make 100 queries, as today. I measure this after M5. If one shared query saves less than 10% of the time of a push, I leave it out. The pages of one user already share a query with [M5i](m5i.md).
+- **Rooms inside a feed.** For rooms, `Subscribe` and `Publish` exist, and they check the rights of the user. If each page of 1,000 rooms follows one feed and ignores the other rooms, one event takes 12.7 ms and not 11 microseconds. The docs must show the right way.
+- **Less memory for long lists.** Each viewer still has its own copy of the rows. No step of M5 changes this.
+
+[Details for the build](details/m5g.md)
