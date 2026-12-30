@@ -1,6 +1,7 @@
 package inspect
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/heapprofiler"
+	"github.com/chromedp/cdproto/memory"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
@@ -129,7 +132,8 @@ func TestLargeList(t *testing.T) {
 					MS float64
 					OK bool
 				}
-				if err := chromedp.Run(ctx, chromedp.Navigate(fmt.Sprintf("%s/page/%d", url, i)),
+				// Without it, Chrome keeps the rows of the pages before until its memory is full.
+				if err := chromedp.Run(ctx, heapprofiler.CollectGarbage(), chromedp.Navigate(fmt.Sprintf("%s/page/%d", url, i)),
 					chromedp.Evaluate(fmt.Sprintf(`run(%q,%q,%q,%d)`, u.kind, u.before, u.op, u.n), &got, awaitPromise)); err != nil {
 					t.Fatal(err)
 				}
@@ -146,6 +150,43 @@ func TestLargeList(t *testing.T) {
 			if *measure == "" && median > 1000 {
 				t.Errorf("%s with %d rows takes %.0f ms", u.op, u.n, median)
 			}
+		}
+	}
+}
+
+// TestNodesOfALargePage: after an update, Chrome has as many nodes as for a new page with the same
+// HTML. A second copy of the page counts, and an attribute too if something made an object for it.
+func TestNodesOfALargePage(t *testing.T) {
+	bundle := clientBundle(t)
+	ctx, _ := startTab(t, func() string { return "this test has no server for the client" })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/client.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(bundle)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(w, largePage, "/client.js")
+	})
+	url := serve(t, mux)
+	nodes := func(script string, result any) (n int64) {
+		t.Helper()
+		if err := chromedp.Run(ctx, chromedp.Navigate(url), chromedp.Evaluate(script, result, awaitPromise),
+			heapprofiler.CollectGarbage(), heapprofiler.CollectGarbage(),
+			chromedp.ActionFunc(func(ctx context.Context) (err error) {
+				_, n, _, err = memory.GetDOMCounters().Do(ctx)
+				return err
+			})); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, kind := range []string{"plain", "forms", "fields"} {
+		var html string
+		got := nodes(fmt.Sprintf(`run(%q,"","sort",1000).then(() => document.querySelector("[data-lvt-id]").outerHTML)`, kind), &html)
+		want := nodes(fmt.Sprintf(`document.body.insertAdjacentHTML("beforeend", %q); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(""))))`, html), &html)
+		if t.Logf("%s: %d nodes, and %d in a new page", kind, got, want); got > want+100 {
+			t.Errorf("%s: Chrome keeps %d nodes that a new page does not have", kind, got-want)
 		}
 	}
 }

@@ -31,8 +31,9 @@ func startChrome(t *testing.T) context.Context {
 		t.Skip("docker is not installed")
 	}
 	name := fmt.Sprintf("inspect-e2e-chrome-%d-%d", os.Getpid(), time.Now().UnixNano())
+	// TestLargeList needs about 500 MB. At 512m, the kernel killed the tab, and the test waited until its limit.
 	out, err := exec.Command("docker", "run", "-d", "--rm",
-		"--memory", "512m", "--shm-size", "256m",
+		"--memory", "1g", "--shm-size", "256m",
 		"-p", "127.0.0.1::9222",
 		"--name", name,
 		"--add-host", "host.docker.internal:host-gateway",
