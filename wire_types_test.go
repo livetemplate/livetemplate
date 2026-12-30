@@ -64,7 +64,7 @@ var (
 		{pageError{Type: "error"}, []string{"writePageError"}},
 		{redirectBody{}, []string{"Context.writeLocation"}},
 		{send.Pong{Pong: true}, []string{"socket.ping", "socket.pong", "socket.message"}},
-		{upload.UploadStartResponse{}, []string{"replyUploadStart", "liveHandler.handleHTTP"}},
+		{upload.UploadStartResponse{}, []string{"replyUploadStart", "pageRequest.startUpload"}},
 		{upload.UploadProgressMessage{Type: "upload_progress"}, []string{"liveHandler.handleUploadChunk", "liveHandler.reportProgress"}},
 		{upload.CancelUploadResponse{Type: "upload_cancelled"}, []string{"liveHandler.handleCancelUpload"}},
 	}

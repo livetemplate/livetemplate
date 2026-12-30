@@ -148,7 +148,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 **The restart of a server (Phase E)**
 
 19. `Shutdown` of the handler closes the pages in groups, over at most 5 seconds. It never uses more than half of the time that the app gives. With fewer than 100 pages, it closes all at once, as today.
-    - because: today it sends the close message to all pages in one loop (read, `mount.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
+    - because: today it sends the close message to all pages in one loop (read, `shutdown.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
     - LiveView has the option `drainer` for this (read). Here it is the default, and there is no option
     - alternative: a longer wait in the client | because: after a short break of one user, this user then waits for nothing
     - alternative: a limit for the number of `Mount` at the same time | because: it also holds usual page loads
@@ -178,7 +178,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | core | `page_topics.go` (new), `topic_runtime.go`, `topic_context.go`, `run.go`, `connection.go`, `mount.go`, `internal/session/registry.go` | 22 to 26 |
 | core | `pubsub/redis.go` | 27 |
 | core | `inspect_record.go`, `inspect/stages.json` | 17, 18 |
-| core | `mount.go`, `shutdown_test.go` (new) | 19, 20 |
+| core | `shutdown.go`, `shutdown_test.go` | 19, 20 |
 | client | `livetemplate-client.ts` | 16 |
 | core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
 | docs | the same pages, and `examples/slow-page/` | all, 9 |

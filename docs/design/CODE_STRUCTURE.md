@@ -25,7 +25,9 @@ These files are the package `livetemplate`, which an app imports.
 
 | File | What is in it |
 |---|---|
-| `mount.go` | The handler: HTTP, the actions of the server, uploads and shutdown |
+| `mount.go` | The handler: an HTTP request and its action, and the actions of the server |
+| `http_page.go` | The answer to an action over HTTP, and the page that the server keeps for it |
+| `shutdown.go` | `Shutdown`: how the handler ends its connections |
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
@@ -72,6 +74,8 @@ These files are the package `livetemplate`, which an app imports.
 | `config.go` | The `LVT_*` environment variables |
 | `health.go` | The endpoints that say if the app is alive and ready |
 | `upload.go` | The types of an upload |
+| `upload_messages.go` | The messages of an upload over a WebSocket, and the answer to its start on both transports |
+| `upload_http.go` | An upload over HTTP: its start, its end, and the files of a form |
 | `direct_uploads.go` | The addresses that core gave for Direct uploads, in the session store |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |

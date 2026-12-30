@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -36,6 +37,11 @@ const (
 	maxDirectWriters = 256
 	directWriteTime  = 30 * time.Second
 )
+
+// directUploads is what a handler keeps for Direct uploads.
+type directUploads struct {
+	directWriters atomic.Int64 // see keepDirectLater
+}
 
 const directStoreFailed = "Cannot keep the addresses of Direct uploads in the SessionStore"
 
