@@ -252,6 +252,10 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 |---|---|---|
 | core | The contract, the page, the example recorded again on the current version, the test of the 52 lines, and the first real data: the click and the message ([M0b](m0b.md)) | |
 
+### After M5: core runs the page itself
+
+This is the first change of the release after M5, and M6 does not need it. The [plan](../../template-runner.md) has the numbers of the trial, the files and the open points.
+
 ### M6: the visualiser
 
 | Repo | Refactor | Goes away |
