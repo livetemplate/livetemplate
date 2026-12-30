@@ -16,16 +16,16 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-Done: Phases A, C and D are on the branch `m5h` of core and client, and their tests passed. Next: `/simplify` for these three phases, then the docs repo and Phase E.
+Done: Phases A, C and D, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Next: Phase E, then Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
 
 The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| A | A refused topic gives 403 | core, client, docs | nothing | ☐ `/simplify` and the docs repo are open |
+| A | A refused topic gives 403 | core, client, docs | nothing | ☑ |
 | B | Goes away with decision 1 | | | |
-| C | `Async` in `Mount` | core, docs | nothing | ☐ `/simplify` and the docs repo are open |
-| D | The tool shows actions and a slow `Mount` | core | C | ☐ `/simplify` and one criterion are open |
+| C | `Async` in `Mount` | core, docs | nothing | ☑ |
+| D | The tool shows actions and a slow `Mount` | core | C | ☑ |
 | E | The restart and the memory limit | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
 | F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
 
@@ -84,6 +84,9 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 10. Goes away. Without a connection, the work is a part of `Mount` and ends before the action. With one, the result comes as an update after the page.
 11. Only a browser gets a page with "Loading": `Sec-Fetch-Dest` is `document`, `iframe`, `frame`, `embed` or `object`. A link that the client fetches gets it too. Each other request waits for all results, as for a slow `Mount` today (ran).
     - Browsers send this header only over HTTPS and to the own computer (open: I know this from the web standard). Without it, the page waits, which is slow but correct
+    - A page on plain `http` can show at once too, if a trial finds no problem. The lead decided it and told the owner (2026-12-30). Core then takes the header `Upgrade-Insecure-Requests: 1` as the sign of a browser, if `Sec-Fetch-Dest` is missing
+      - because: today such a page waits for the work, and the work then runs a second time. Chrome sends this header with a page load on plain `http` (ran). In an app that used it, the page showed at once, with one call of the slow service (ran)
+      - First the trial: Firefox, the engine of Safari, and a look at the robots that send this header. Such a robot gets the page without its data. The step is in Phase E of [M5b](m5b.md#phase-e-one-copy-for-each-tab)
     - A page load that comes from its own address (`Referer`) waits for the work. So does the answer to a form without JavaScript
     - Only the page with "Loading" has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`, so that a cache does not mix the two pages
     - A page with results has the mark `~full` after its page name. Its first connection then keeps the data (ran)
@@ -107,10 +110,10 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 
 15. If `Mount` returns a refused topic over HTTP, the status is 403 with the text "Forbidden". This is for a page load, an action and a JSON request. A panic in the check stays 500 (ran, first version).
     - The log has a warning with the topic, and not "Mount failed" as an error
-    - alternative: show the page without the news | because: the docs of `Subscribe` tell the app to use the topic as its access control. The app can load the data before the check, and today only the status 500 hides it
+    - alternative: show the page without the news | because: the docs of `Subscribe` tell the app to use the topic as its access control. The app can load the data before the check, and before Phase A only the status 500 hid it
     - `Subscribe` still returns the error. An app that wants the page without news handles it in `Mount`, without `IsInitialMount` (read)
     - The guard in `controller-pattern.md` goes. It is worse than the trap: it skips the check in the page load, so the page can show the data to all people (read)
-16. On a socket, a refused topic keeps the page open without the news, as today. After a break, a page with the client of M5d loads again and shows 403. If it has text that is not sent, it stays with a note ([M5d](m5d.md), decisions 20 and 21).
+16. On a socket, a refused topic keeps the page open without the news, as today. After a break, a page with the client of M5d loads again and shows 403. If it has text that is not sent, it stays with a note ([M5d](m5d.md), decisions 20 and 21). The owner decided this on 2026-12-30.
     - An error of the check, for example from the database, is a fault with the status 500. It is not "Forbidden"
     - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
     - because: a short fault of the database is an error of the check, and no refusal. So it takes no page away. In an earlier trial, such a fault took each open page away, with the text of its user (ran)
@@ -156,12 +159,12 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | core | `mount.go`, `shutdown_test.go` (new) | 19, 20 |
 | client | `livetemplate-client.ts` | 16 |
 | core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
-| docs | the same pages, and `examples/slow-page/` (new) | all, 9 |
+| docs | the same pages, and `examples/slow-page/` | all, 9 |
 | lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20, 21 |
 
 ## Assumptions to verify before building
 
-- Firefox and Safari send `Sec-Fetch-Dest`, and follow the refresh inside `noscript` (open).
+- Firefox and Safari send `Sec-Fetch-Dest` over HTTPS, and follow the refresh inside `noscript` (open).
 - A robot of a search engine that sends `Sec-Fetch-Dest: document` runs JavaScript, and gets the full page over HTTP (open).
 - A Content Security Policy does not stop the refresh, and a cache obeys `Vary` (open).
 - A page that the browser fetched before the click connects when it shows, and its work starts then (open).
@@ -177,17 +180,17 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 - Audit: decision 16 moved to M5d Phase C, see its reason.
 - Implementation: decisions 15 and 16.
-- [ ] `/simplify` on the diff.
+- [x] `/simplify` on the diff. One pass in one session, not the usual four reviews side by side (2026-12-30, core `dd6ddd4b`).
 - [x] `TestRefusedTopic`: 403 for a page load, a POST and a JSON request. A panic or an error in the check gives 500. The page has no data of the state.
 - [x] `TestRefusedTopicAfterABreak` in Chrome: after a break, the page and its text stay, and the news of the topic do not come. v0.39.12 itself was not run again.
 - [x] `git grep -n 'IsInitialMount' docs/references` shows no guard around `Subscribe`.
-- Learn:
+- Learn: the docs named a guard around `Subscribe`. The docs of core and the docs repo now say to call it in each `Mount`.
 
 ### Phase C: `Async` in `Mount`
 
 - Audit: try work that never ends in the request of a robot, `http.TimeoutHandler`, and a robot that opens 1,000 slow pages.
 - Implementation: decisions 9 and 11 to 13.
-- [ ] `/simplify` on the diff.
+- [x] `/simplify` on the diff. One pass in one session, not the usual four reviews side by side (2026-12-30, core `dd6ddd4b`).
 - [x] `TestAsyncInMount`, with the JSON request in `TestAsyncInMountOverHTTP/who_waits`: each cause of decision 9 that core has. For a page load with its socket, the work runs one time.
 - [x] `TestAsyncInMountRemounts` with `-race`: more than 100 `Remount` calls during the work. The page shows the newest result, and no work is left.
 - [x] `TestSlowPage` in Chrome: with work of 1 second, the page shows in 300 ms, and then the result. Without JavaScript, the page has the result.
@@ -199,7 +202,11 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [x] `TestSlowPage/a_short_fault` in Chrome: 4 seconds of errors after the page load. The page and the typed text stay, and the data comes.
 - [x] `TestAsyncInMountOverHTTP/a_flash_after_a_form_in_an_app_without_work`: a second tab does not remove the flash of the first one. A click during a slow new WebSocket goes over HTTP (client, `visibility-reconnect.test.ts`, "goes over HTTP while it opens").
 - [x] `TestSlowPage/without_a_WebSocket` and `TestAsyncInMountOverHTTP/Loading_ends_in_the_answer_to_the_JSON_request`: with the WebSocket off, the first JSON request brings the result. "Loading" ends also after an error and a panic of the work.
+- [x] `TestSlowPage` in `docs/examples/slow-page` (ran, docs `b7661d1`), in Chrome with a WebSocket, without one and without JavaScript: an error, `Try again` and the report. `Loading` is checked for the first page with JavaScript, and for a link with a WebSocket. The core `TestSlowPage` checks the times of the other cases.
+- [x] A fresh reader built a slow page from the docs alone (ran, 2026-12-30, before the last repairs of the text). It passed in Chrome with and without JavaScript, with one call of the slow service for each page.
 - Learn:
+  - The error of `apply` over HTTP is an error of `Mount`, so the page gets the status 500. A page with `Try again` keeps the error in a field.
+  - The client does nothing after a click on a link to the address that it shows. So `Try again` needs a new address, until decision 1 of [M5d](m5d.md) is built.
 
 ### Phase D: the tool
 
@@ -215,11 +222,10 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - An action that never ran has "did not run". An action that ran from a page without it has "not offered (1 of 2 runs)".
   - `Mount` has one row for each handler: the runs, the last and the longest time, `Async`, and the mark "slow, without Async".
   - The mark depends on whether `Mount` called `Async`. So work that is a part of `Mount` over HTTP gives no mark.
-- [ ] `/simplify` on the diff.
+- [x] `/simplify` on the diff. One pass in one session, not the usual four reviews side by side (2026-12-30, core `dd6ddd4b`).
 - [x] `TestInspectActions`: the list has each action once, with the guard and with "offered" or "not offered". `TestOfferedActions` has each way a page names an action, and `TestActionsAndMount` shows the list in Chrome.
 - [x] `TestInspectMount`: a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
-- [ ] The examples of docs give no line with the word "warning".
-- Learn:
+- [x] The examples of docs give no line with the word "warning". The log of `cmd/site` during its full browser suite has 403 lines, and none of them is one. The log of all example tests also has none. No line has the level WARN (2026-12-30).
 
 ### Phase E: the restart and the memory limit
 
@@ -236,7 +242,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 - [ ] `/simplify` on the diff.
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
-- [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The line "`Mount` runs two times" stays open.
+- [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The first two are done. The line "`Mount` runs two times" stays open.
 
 ## Constraints
 
@@ -266,7 +272,7 @@ What a page load gives if `Mount` calls `Async`:
 ## Risks to act on
 
 - **High: a page shows "Loading" for ever.** Act: `TestAsyncInMount` and `TestSlowPage` have each line of the [Contract](#contract).
-- **Medium: an old result replaces a new one.** Act: `TestAsyncMountAgain`. Phase C does not end before it passes.
+- **Medium: an old result replaces a new one.** Act: `TestAsyncOldResult` has this case, and it passes.
 - **Medium: work that never ends holds the requests of robots.** Act: the audit of Phase C tries it, and compares it with a slow `Mount` of today.
 - **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.
 - **Medium: M5b, M5c, M5d and M5g change the same files.** Act: Phases A and C start on a branch from the current code of M5b.
