@@ -319,6 +319,7 @@ type connState struct {
 	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	reads        pageReads                // what Mount read, see Reads
+	topics       pageTopics               // what the page subscribed to
 	opened       *openRequest             // Only for a WebSocket.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
 	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
@@ -1004,7 +1005,7 @@ func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context
 	ctx := NewContext(q.r.Context(), "", q.query).withConnectRequest(q.connectReq)
 	ctx.shared.inRequest, ctx.shared.beforeAction = true, q.r.Method == http.MethodPost
 	ctx.userID, ctx.groupID, ctx.connectKind = q.userID, q.groupID, kind
-	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r), connSt
+	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r, false), connSt
 	ctx.session = newLocalSession(q.h, q.groupID).of(connSt)
 	return ctx
 }
@@ -1027,7 +1028,7 @@ func (q *pageRequest) mountRefuses() bool {
 	connSt := &connState{messages: map[string]string{}, groupID: q.groupID}
 	connSt.life.Store(h.life(q.groupID))
 	mountCtx := q.mountContext(connSt, ConnectKindAction)
-	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get()) // a check can read a form value, but not the file
+	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get(), false) // a check can read a form value, but not the file
 	mountCtx.shared.canEnd(h, endsAgain)
 	_, err = connSt.reads.mount(h, state, mountCtx, false)
 	if err != nil {
@@ -1324,7 +1325,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		streamCtx.shared.canEnd(h, endsNowhere)
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
-		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r))
+		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r, false))
 		streamCtx = h.withHTTP(streamCtx, w, r)
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
 		own := newLocalSession(h, groupID)
@@ -2187,7 +2188,7 @@ func (h *liveHandler) dispatchToTopic(topic string, excludeConn *session.Connect
 	// set explicitly as a forward-compat placeholder.
 	conns := h.registry.GetByTopicExcept(topic, excludeConn, segmentMatch)
 	for _, conn := range conns {
-		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction})
+		enqueueTopicAction(conn, &session.DispatchRequest{Action: action, Data: data, Kind: session.KindAction, Topic: topic})
 	}
 
 	// Remote fan-out: publish to Redis over the single exact channel
@@ -2761,6 +2762,7 @@ func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) e
 			Action: msg.Action,
 			Data:   msg.Data,
 			Kind:   session.KindAction,
+			Topic:  msg.Topic,
 		})
 	}
 

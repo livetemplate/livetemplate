@@ -327,3 +327,22 @@ func TestEnqueueDispatchMerged_CallDuringHandOffIsNotLost(t *testing.T) {
 		t.Fatalf("got %s, want Remount", req.Action)
 	}
 }
+
+// If a page that is busy leaves a topic, only the requests of this topic go away. One request
+// for two topics still runs.
+func TestEnqueueDispatch_HeldForTwoTopics(t *testing.T) {
+	for _, topics := range [][2]string{{"room/1", "room/2"}, {"room/1", ""}, {"", "room/1"}, {"room/1", "room/1"}} {
+		conn := &Connection{DispatchChan: make(chan *DispatchRequest, 1), done: make(chan struct{}), left: make(chan struct{})}
+		conn.holding.Store(true) // so nothing leaves
+		for _, topic := range topics {
+			conn.EnqueueDispatch(&DispatchRequest{Action: "Refresh", Topic: topic})
+		}
+		want := ""
+		if topics[0] == topics[1] {
+			want = topics[0]
+		}
+		if len(conn.held) != 1 || conn.held[0].Topic != want {
+			t.Errorf("%v: %d requests wait, the first one for %q, want one for %q", topics, len(conn.held), conn.held[0].Topic, want)
+		}
+	}
+}

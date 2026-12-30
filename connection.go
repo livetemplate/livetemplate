@@ -190,6 +190,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 		known:       known,
 		values:      s.connection.Values,
 		reads:       pageReads{conn: s.connection},
+		topics:      pageTopics{conn: s.connection},
 		opened:      &openRequest{r: s.r},
 		ended:       s.token.hasEnded,
 	}
@@ -500,7 +501,7 @@ func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	lifecycleCtx := NewContext(ctx, "", wsQueryData).withConnectRequest(s.connSt.opened)
 	lifecycleCtx = lifecycleCtx.WithUserID(s.userID)
 	lifecycleCtx = lifecycleCtx.WithGroupID(s.groupID)
-	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(s.connection, s.r))
+	lifecycleCtx = lifecycleCtx.WithTopicSubscriber(s.h.topicSubscriberFor(&s.connSt.topics, s.r, true))
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
@@ -520,6 +521,7 @@ func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	if err == nil && s.token.isFull {
 		newState, err = lifecycleCtx.finishWork(s.connSt.reads.workContext(ctx, 0), newState)
 	}
+	s.h.endMount(&s.connSt.topics, true) // also after a refused topic, because the page stays open
 	s.h.startOver(s.connSt, before, end, false)
 	s.connSt.dropLate(lifecycleCtx)
 	if err != nil {
@@ -913,6 +915,9 @@ func (s *socket) act(msg message, data []byte) bool {
 // fromServer runs an action of the server, the result of an Async or an event of a
 // Stream. The rate limit does not count it.
 func (s *socket) fromServer(req *session.DispatchRequest) {
+	if req.Topic != "" && !s.connSt.topics.has(req.Topic) {
+		return // the page left the topic while the request waited
+	}
 	if req.Async != nil && req.Async.Stopped != nil {
 		select {
 		case <-req.Async.Stopped:

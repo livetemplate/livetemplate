@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-Done: Phases A, C and D, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Next: Phase E, then Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
+Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Next: Phase E, then Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
 
 The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
@@ -27,7 +27,8 @@ The owner approved the corrected plan on 2026-12-27. Four attacks found faults, 
 | C | `Async` in `Mount` | core, docs | nothing | ☑ |
 | D | The tool shows actions and a slow `Mount` | core | C | ☑ |
 | E | The restart and the memory limit | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
-| F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
+| F | All suites, the docs, the changelog | all | A, C, D, E, G | ☐ |
+| G | A topic of `Mount` follows `Mount` | core | A | ☑ |
 
 M5h turns no line of the tool green. The number stays 52 of 52.
 
@@ -118,6 +119,25 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
     - because: a short fault of the database is an error of the check, and no refusal. So it takes no page away. In an earlier trial, such a fault took each open page away, with the text of its user (ran)
 
+**The topics of a page (Phase G)**
+
+22. If the same call of `Subscribe` runs again in a later `Mount` that worked, only its new topics stay. A call that does not run takes nothing away. Decided by the session of 2026-12-30, and the owner has a question about it.
+    - because: a topic only came and never went. After a link from room 1 to room 2, the page still got the news of room 1, also in v0.39.12 (ran)
+    - "The same call" is the place in the code, with the places of its callers up to `Mount`. So two calls of one helper are two calls
+    - alternative: after each `Mount`, the page has exactly the topics that this `Mount` asked for | because: an app that subscribes behind `if !s.Joined` works today. It would lose its news at the next link, `Changed` or tab sync, and nobody would see why (ran)
+    - alternative: exact, but only if the `Mount` asked for a topic | because: a library that subscribes in each `Mount` would then take away the guarded topic of the app
+    - A guard with `IsNewConnect`, `IsReconnect`, `IsInitialMount` or `Action()` answers the same in each `Mount` of a connection. So it loses nothing under each of these rules (ran)
+23. A topic from an action, from `OnConnect` or from an `Async` that ends after `Mount` stays until `Unsubscribe`, also if `Mount` asked for it too.
+    - If the work of an `Async` runs inside `Mount`, decision 22 is for its topics too (ran)
+    - alternative for an `Async` that ends later: as in `Mount` | because: each result comes alone, so two results of one `Mount` would take the topics of each other away
+24. A new topic starts at once in `Mount`, and an old one ends after `Mount` and its work. So a topic that stays has no gap, and Redis gets no command for it.
+    - After an error, only the new topics go. An `Unsubscribe` in this `Mount` has no effect then
+    - At the first connect, a refused topic keeps the page open (decision 16). The page then keeps the topics from before the refusal
+25. If `TopicACL` refuses a topic that the page has, the page loses it at once, also if the app ignores the error. An error of the check takes nothing away.
+26. A message that waits while the page leaves its topic does not run. If the queue is full and one request stands for two topics, it runs, because else the second topic could lose its last message.
+27. `RedisBroadcaster` writes `SUBSCRIBE` and `UNSUBSCRIBE` in the order of its counts.
+    - because: one page could leave a topic while another one came, and Redis then lost the channel (ran on the old code). Links now make this moment more frequent
+
 **The check of rights (Phase D)**
 
 17. The tool lists each action that a browser can send. For each one it shows if the handler has `WithActionGuard`, and if the page offered the action when it ran. The list states facts and has no warning.
@@ -155,6 +175,8 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | core | `async.go`, `mount.go`, `connection.go`, `run.go`, `lifecycle.go` | 9, 11, 13 |
 | core | `template.go`, `internal/parse/recorder.go` | 12 |
 | core | `mount.go`, `context.go`, `topic_context.go`, `topic_runtime.go`, `session_impl.go` | 15, 16 |
+| core | `page_topics.go` (new), `topic_runtime.go`, `topic_context.go`, `run.go`, `connection.go`, `mount.go`, `internal/session/registry.go` | 22 to 26 |
+| core | `pubsub/redis.go` | 27 |
 | core | `inspect_record.go`, `inspect/stages.json` | 17, 18 |
 | core | `mount.go`, `shutdown_test.go` (new) | 19, 20 |
 | client | `livetemplate-client.ts` | 16 |
@@ -244,6 +266,24 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
 - [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The first two are done. The line "`Mount` runs two times" stays open.
 
+### Phase G: the topics of a page
+
+- Audit (done): a topic of `Mount` only came, and never went. `Reads` already follows `Mount`, but it needs no exception for a guard, because its news only run `Mount` again.
+- Implementation: decisions 22 to 27.
+- [x] `TestTopicsOfALink`: after a link from room 1 to room 2, the page hears room 2 only. It fails on the old code (ran).
+- [x] `TestTopicsOfSomeMounts`: an app with a guard keeps its news, for each kind of guard. It also has one helper for a guarded topic and the room.
+- [x] `TestTopicsAfterAnError`, `TestTopicsOfATabSync`, `TestTopicsByHand`, `TestTopicsOfActions`, `TestTopicsOfARefusal` and `TestTopicsOfAnOwnChange` have the other rules.
+- [x] `TestTopicsOfTwoServers` with Redis: after a link, each server has only the channels of its pages. A topic that stays sends no command.
+- [x] `TestTopicsWhileMountRuns`, with one and two servers: a message of the old room that waits does not run, and the news of a topic that stays all come.
+- [x] `TestTopicStaysWhileTheLastOneLeaves`: fails 3 of 3 times on the old `redis.go` (ran).
+- [x] `TestSharedTopicDoesNotWaitForASlowOne`: a page joins and leaves a shared topic while Redis is slow with a different one.
+- [x] `TestRightInMount_Allowed/other_topic`: a form with a file changes no topic of its open page.
+- [x] 25 faults were put into a copy, one at a time. The tests found each of them. Only the test for the order of the commands of Redis is weak, because the fault is a race. It found this fault in 2 of 20 runs.
+- [x] Speed with 1,000 pages, each with two topics (ran 8 times in turns with the old code). For a page with one short text, a `Changed` needs 39.0 µs of processor time, and 38.2 µs before. With a list of 100 rows, there is no difference. A page needs 145 bytes more.
+- Learn:
+  - A broadcaster that starts wakes each page of the process. So a test with Redis must not run beside other tests: two of the new ones made `TestReads` fail now and then.
+  - Most of the time to name a call is for the code of core below `Mount`. The first form read all places, and a `Changed` of a page with one short text needed 44% more time. Now core reads only the places of the app, usually one.
+
 ## Constraints
 
 - No option, no new attribute in templates, and no new method on `Context`.
@@ -255,6 +295,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
 - `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
 - A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.
+- If a link goes from a room to an address of the same page without a room, the page keeps its news, as today. The app calls `Unsubscribe`. Core cannot tell this from a guard (decision 22). The same is so for two different calls in an `if` and its `else`, and for a loop that runs zero times.
 - The list of actions is only on the page of `WithInspect`. `LVT_INSPECT=log` does not print it.
 
 ## Contract

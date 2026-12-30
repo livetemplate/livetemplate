@@ -61,6 +61,7 @@ These files are the package `livetemplate`, which an app imports.
 | `topics.go` | The names of topics, and who can use one |
 | `topic_context.go` | `Subscribe` and `Publish` of a `Context` |
 | `topic_runtime.go` | The topics of a connection |
+| `page_topics.go` | Which topics of a page stay after `Mount` ran again |
 | `ws.go` | The WebSocket interfaces that the handler uses |
 | `ws_gorilla.go` | These interfaces with gorilla/websocket |
 

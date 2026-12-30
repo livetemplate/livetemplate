@@ -19,11 +19,11 @@ type topicSubscriber interface {
 	// explanatory error) if denied or under the deny-all default. Never called
 	// for ctx.SelfTopic() (ACL-exempt) or for a reserved lvt: topic.
 	checkTopicACL(topic, userID string) error
-	// registerTopic adds this Context's connection to the topic index. No-op
-	// when no Connection exists yet (HTTP GET / POST): the subscription only
-	// materializes with a WebSocket Connection. The ACL has already run
-	// eagerly by the time this is called.
-	registerTopic(topic string)
+	// asked takes the result of each Subscribe, and subscribes if err is nil.
+	// Only Subscribe itself may call it, because it looks at the call stack.
+	// No-op when no Connection exists yet (HTTP GET / POST): the subscription
+	// only materializes with a WebSocket Connection.
+	asked(topic string, err error)
 	// unregisterTopic removes this Context's connection from the topic index
 	// (no-op when no Connection exists).
 	unregisterTopic(topic string)
@@ -91,7 +91,23 @@ func (c *Context) WithTopicSubscriber(ts topicSubscriber) *Context {
 //
 // Ignoring a *gated* topic's error silently drops the subscription (the
 // connection just never receives that topic) — always propagate gated errors.
+//
+// After a link, Changed, Remount or a tab sync, Mount runs again on the same
+// connection. If the same call of Subscribe then asks for a different topic,
+// the page gets the new topic and leaves the old one. A call that does not run
+// again keeps its topic, so a page that goes to an address without a topic
+// calls Unsubscribe. If Mount returns an error, the topics stay as they were.
+// A topic from an action or from OnConnect stays until Unsubscribe.
 func (c *Context) Subscribe(topic string) error {
+	err := c.mayRead(topic)
+	if c.topicSub != nil {
+		c.topicSub.asked(topic, err)
+	}
+	return err
+}
+
+// mayRead checks a topic before the page gets it.
+func (c *Context) mayRead(topic string) error {
 	if topic == "" {
 		return fmt.Errorf("livetemplate: cannot Subscribe to an empty topic")
 	}
@@ -108,7 +124,6 @@ func (c *Context) Subscribe(topic string) error {
 		if self == "" || topic != self {
 			return fmt.Errorf("livetemplate: cannot Subscribe to reserved topic %q (only your own ctx.SelfTopic() is permitted in the %q namespace)", topic, topicReservedPrefix)
 		}
-		c.topicSub.registerTopic(topic)
 		return nil
 	}
 
@@ -119,12 +134,7 @@ func (c *Context) Subscribe(topic string) error {
 	}
 
 	// (3) ACL — deny-all default; only SelfTopic() exempt (handled above).
-	if err := c.topicSub.checkTopicACL(topic, c.userID); err != nil {
-		return err
-	}
-
-	c.topicSub.registerTopic(topic)
-	return nil
+	return c.topicSub.checkTopicACL(topic, c.userID)
 }
 
 // Unsubscribe removes this connection's subscription to topic. No-op if not
