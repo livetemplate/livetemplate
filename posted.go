@@ -206,12 +206,12 @@ func (p *postedAction) Deliver(messageType int, data []byte, isReply bool) (rule
 		return p.conn.Deliver(messageType, data, isReply)
 	}
 	p.body = data
-	result := send.Result{Answers: p.turn.msg.N, Meta: p.outcome.reply}
+	result := send.Result{Answers: p.turn.msg.N}
+	if p.outcome.reply != nil {
+		result.Meta = *p.outcome.reply
+	}
 	if p.partial {
 		result.Changes = &p.places
-	}
-	if result.Meta == nil {
-		result.Meta = &ResponseMetadata{}
 	}
 	mark, err := jsonutil.API.Marshal(result)
 	if err != nil {

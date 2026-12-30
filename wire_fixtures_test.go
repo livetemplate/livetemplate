@@ -169,6 +169,32 @@ func foundCase(t *testing.T, path string) wireCase {
 	return newWireCase(strings.TrimSuffix(filepath.Base(path), ".json"), file.Template, steps...)
 }
 
+// compareWithFile compares got with a file of testdata, or writes it there with -update.
+func compareWithFile(t *testing.T, path string, got []byte) {
+	t.Helper()
+	if *updateWire {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if want, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("%s differs (%v). If the change of the messages is wanted, run go test -run %s . -update\ngot:\n%s\nwant:\n%s", path, err, t.Name(), got, want)
+	}
+}
+
+func asSavedJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 func TestWireFixtures(t *testing.T) {
 	cases := wireCases()
 	files, err := filepath.Glob(filepath.Join(wireDir, "*.json"))
@@ -187,30 +213,7 @@ func TestWireFixtures(t *testing.T) {
 		}
 		names[c.name+".json"] = true
 		t.Run(c.name, func(t *testing.T) {
-			var b bytes.Buffer
-			enc := json.NewEncoder(&b)
-			enc.SetEscapeHTML(false)
-			enc.SetIndent("", "  ")
-			if err := enc.Encode(c.run(t)); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(wireDir, c.name+".json")
-			if *updateWire {
-				if err := os.MkdirAll(wireDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("%v: run go test -run TestWireFixtures . -update", err)
-			}
-			if !bytes.Equal(b.Bytes(), want) {
-				t.Errorf("%s differs. If the change of the messages is wanted, run go test -run TestWireFixtures . -update\ngot:\n%s\nwant:\n%s", path, b.Bytes(), want)
-			}
+			compareWithFile(t, filepath.Join(wireDir, c.name+".json"), asSavedJSON(t, c.run(t)))
 		})
 	}
 	for _, path := range files {

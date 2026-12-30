@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"log/slog"
 	mathrand "math/rand/v2"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/send"
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -698,7 +698,10 @@ func (s *socket) ping(data []byte) bool {
 		s.connection.EnqueueDispatchMerged(&session.DispatchRequest{Action: actionChanged})
 	}
 	if msg.N != 0 { // a request of this action ended without an answer of core
-		s.connection.SendIfRoom(WSTextMessage, fmt.Appendf(nil, `{"pong":true,"n":%d,"has":%t}`, msg.N, s.connection.HasPosted(msg.N)))
+		has := s.connection.HasPosted(msg.N)
+		if data, err := jsonutil.API.Marshal(send.Pong{Pong: true, N: msg.N, Has: &has}); err == nil {
+			s.connection.SendIfRoom(WSTextMessage, data)
+		}
 		return true
 	}
 	s.pong()
