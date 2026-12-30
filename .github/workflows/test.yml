@@ -31,17 +31,19 @@ jobs:
     - name: Download dependencies
       run: go mod download
 
+    - name: Build the client
+      uses: ./.github/actions/client
+
     - name: Run unit tests
       run: |
         # Run non-fuzz tests with race detector
         # Fuzz/property tests run in parallel job without race detector
-        go test -v -race -timeout=300s -skip '^(TestFuzz|Fuzz)' $(go list ./... | grep -v '/cmd/lvt' | grep -v '/examples' | grep -v '/client')
+        go test -v -race -timeout=600s -skip '^(TestFuzz|Fuzz)' ./...
       env:
         CGO_ENABLED: 1
 
     - name: Build
-      run: |
-        go build -v $(go list ./... | grep -v '/cmd/lvt' | grep -v '/examples' | grep -v '/client')
+      run: go build -v ./...
 
   fuzz-tests:
     name: Fuzz Tests
@@ -59,11 +61,15 @@ jobs:
     - name: Download dependencies
       run: go mod download
 
+    - name: Build the client
+      uses: ./.github/actions/client
+
     - name: Run fuzz tests
       run: |
-        # Property-based tests: no race detector (tests algorithmic correctness, not concurrency)
-        # Reduced iterations (50 vs default 100) — rapid's shrinking still catches bugs effectively
-        go test -v -timeout=300s -run '^(TestFuzz|Fuzz)' -rapid.checks=50 $(go list ./... | grep -v '/cmd/lvt' | grep -v '/examples' | grep -v '/client')
+        # No race detector: these test the algorithms, and no concurrency.
+        # An option of rapid, such as -rapid.checks, would hide the packages
+        # after it from go test, and then only the root package runs.
+        go test -v -timeout=300s -run '^(TestFuzz|Fuzz)' ./...
       env:
         CGO_ENABLED: 1
 
@@ -80,6 +86,9 @@ jobs:
       with:
         go-version: '1.26'
         cache: false # the other jobs have the same cache key
+
+    - name: Build the client
+      uses: ./.github/actions/client
 
     # The recorder needs html/template to write the text of a template without a
     # copy, and Go does not promise this. The list has release candidates too.

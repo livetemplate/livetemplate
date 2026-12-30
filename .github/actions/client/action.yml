@@ -1,0 +1,40 @@
+name: Build the client
+description: >
+  Builds the client in .client of the workspace, on the branch with the same
+  name as the one under test if it has one, and else on its default branch.
+  The variables name it for the tests. In CI, a test without them fails.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: livetemplate/client
+        path: .client
+
+    - shell: bash
+      working-directory: .client
+      env:
+        REF: refs/heads/${{ github.head_ref || github.ref_name }}
+      run: |
+        code=0
+        git ls-remote --exit-code origin "$REF" || code=$?
+        case $code in
+          0) git fetch --depth=1 origin "$REF" && git checkout --detach FETCH_HEAD ;;
+          2) echo "no $REF here, so this is the default branch" ;; # ls-remote found nothing
+          *) exit "$code" ;;
+        esac
+        git log -1 --oneline
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: .client/package-lock.json
+
+    - shell: bash
+      working-directory: .client
+      run: |
+        npm ci
+        npm run build
+        echo "LIVETEMPLATE_CLIENT_DIR=$PWD" >> "$GITHUB_ENV"
+        echo "LVT_CLIENT_BUNDLE=$PWD/dist/livetemplate-client.browser.js" >> "$GITHUB_ENV"

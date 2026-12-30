@@ -313,15 +313,13 @@ const refusedFormPage = `<!DOCTYPE html><html><head><title>F</title></head><body
 <script src="/client.js"></script></body></html>`
 
 // TestRefusedFileFormInChrome: a person loses the right that Mount checks, and then sends a form
-// with a file from the page that is still open. The server answers before it reads a large file.
+// with a file from the page that is still open. Core refuses it before it needs the file. If core
+// does not read the file then, Chrome shows an error of the network in place of the redirect.
 func TestRefusedFileFormInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	if bundle == nil {
-		t.Skip("needs the client of this change in LVT_CLIENT_BUNDLE")
-	}
 	c := &refusedFormCtrl{}
 	c.refuses.Store("")
-	tmpl, err := lt.New("page", lt.WithParseText(refusedFormPage), lt.WithPermissiveOriginCheck(), lt.WithUpload("doc", lt.UploadConfig{MaxFileSize: 5 << 20}),
+	tmpl, err := lt.New("page", lt.WithParseText(refusedFormPage), lt.WithPermissiveOriginCheck(), lt.WithUpload("doc", lt.UploadConfig{MaxFileSize: 50 << 20}),
 		lt.WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) { return topic != "secret", nil }))
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +346,7 @@ func TestRefusedFileFormInChrome(t *testing.T) {
 			document.querySelector("input[name=note]").value="typed"};0`, size), nil), chromedp.Click("button[name=save]"))
 	}
 
-	for _, size := range []int{5, 3 << 20} {
+	for _, size := range []int{5, 3 << 20, 30 << 20} {
 		for _, how := range []string{"error", "topic", "redirect"} {
 			t.Run(fmt.Sprintf("%s/%d bytes", how, size), func(t *testing.T) {
 				c.refuses.Store("")

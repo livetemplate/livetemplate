@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -37,6 +38,11 @@ const (
 	directWriteTime  = 30 * time.Second
 )
 
+// directUploads is what a handler keeps for Direct uploads.
+type directUploads struct {
+	directWriters atomic.Int64 // see keepDirectLater
+}
+
 const directStoreFailed = "Cannot keep the addresses of Direct uploads in the SessionStore"
 
 var errUnknownUpload = errors.New("the upload is not known or too old, upload the file again")
@@ -49,6 +55,8 @@ type directUpload struct {
 	ID    string `json:"direct_upload"` // a name that no state of an app has
 	Type  string `json:"type"`
 	Until int64  `json:"until"` // Unix time
+
+	version int64 // of its record
 }
 
 // directFileKey names a file by its page and by what the browser must send back. It is a
@@ -192,6 +200,7 @@ func (h *liveHandler) directUpload(ctx context.Context, key string) (directUploa
 	if err := jsonutil.API.Unmarshal(record.data, &file); err != nil {
 		return directUpload{}, fmt.Errorf("the SessionStore did not return the address that it took: %w", err)
 	}
+	file.version = record.version
 	if file.Until < time.Now().Unix() {
 		return directUpload{}, nil
 	}

@@ -82,7 +82,7 @@ Data can be passed via hidden inputs, button `value`, or `data-*` attributes:
 
 ```html
 {{range .Items}}
-<form method="POST">
+<form method="POST" data-key="{{.ID}}">
     <input type="hidden" name="id" value="{{.ID}}">
     <button name="toggle">{{if .Done}}Undo{{else}}Done{{end}}</button>
     <button name="delete" value="{{.ID}}">Delete</button>
@@ -371,7 +371,7 @@ To change a different element, name it with `data-lvt-target`. It takes `#id`, o
 
 | Method | Description | Param |
 |--------|-------------|-------|
-| `reset` | Calls `form.reset()` | None |
+| `reset` | Resets the form. On `success`, `done` or `error`, it keeps what the user typed after the send | None |
 | `addClass` | Adds CSS class(es) | Space-separated classes |
 | `removeClass` | Removes CSS class(es) | Space-separated classes |
 | `toggleClass` | Toggles CSS class(es) | Space-separated classes |
@@ -939,7 +939,7 @@ A row that is saved while the user types often gets its id with the first save. 
 
 ### Manual Preservation with `lvt-ignore`
 
-For cases where automatic preservation doesn't cover your needs, two attributes provide explicit control:
+For cases where automatic preservation doesn't cover your needs, three attributes provide explicit control:
 
 - **`lvt-ignore`** — An update skips the element and everything in it. Use this for third-party widgets (maps, rich-text editors) whose DOM is managed by external JavaScript. Checked on the live DOM element, so it can be set from templates or client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"`.
 
@@ -947,7 +947,24 @@ For cases where automatic preservation doesn't cover your needs, two attributes 
 
   > **Not the tool for `lvt-el:` state.** `lvt-ignore-attrs` only copies attributes the incoming element *lacks*, and any element using `toggleClass` already carries a server-emitted base `class` — so `class` was always skipped and the client's token was lost anyway. Classes and attributes applied by `lvt-el:` are preserved automatically; see [Client-Applied Classes and Attributes](#client-applied-classes-and-attributes-lvt-el).
 
-The client reads both on the live element. When the server stops sending one of them, the live element keeps it. A script must remove it, or the element needs another `data-key`.
+- **`lvt-guard`** — Asks the page before each update of the element. Use this for an editor that has text the server does not know yet. The element gets the event `lvt:before-update`. If a listener calls `preventDefault()`, the element and everything in it stay as they are. The next update after the listener permits it brings the new content.
+
+  ```html
+  <div id="editor" lvt-guard>{{.Text}}</div>
+  <script>
+    let unsaved = false; // your editor sets this
+    document.addEventListener("lvt:before-update", (event) => {
+      if (event.target.id === "editor" && unsaved) event.preventDefault();
+    });
+  </script>
+  ```
+
+  - Look at `event.target` first. The event bubbles, so a listener hears it for each element with `lvt-guard`.
+  - **The listener must not change the page.** The client asks while it plans the update. If the listener removes a row, the text that the user typed there can go away. A text that it writes can stay.
+  - `event.detail.to` is the new element. What the listener writes there comes in the page with the update.
+  - To change the page after an update, listen for `lvt:updated`.
+
+The client reads `lvt-ignore` and `lvt-ignore-attrs` on the live element. When the server stops sending one of them, the live element keeps it. A script must remove it, or the element needs another `data-key`.
 
 ---
 
@@ -1124,7 +1141,7 @@ Complete reference of all `lvt-*` and `data-*` template attributes.
 
 **Note:** `{trigger}` can be a lifecycle state (`pending`, `success`, `error`, `done`), any native DOM event (`click`, `focusin`, `focusout`, `mouseenter`, `mouseleave`, etc.), or the synthetic `click-away`. For action-specific: `lvt-el:reset:on:create-todo:success`.
 
-A reset on `success`, `done` or `error` keeps the text that the user typed after the send, as a successful form does. A reset on a click or on a different DOM event removes all text.
+A reset on `success`, `done` or `error` keeps the text that the user typed after the send, as a successful form does. This is also so for a second form that the attribute resets. A reset on a click or on a different DOM event removes all text.
 
 ### Modifier Attributes (`lvt-mod:`)
 
@@ -1174,6 +1191,7 @@ Directives use CSS custom properties for configuration: `--lvt-scroll-behavior`,
 |-----------|-------------|---------|
 | `lvt-ignore` | An update skips the element and everything in it. Checked on the live DOM (`fromEl`), usable from both templates and client JS. Equivalent to Phoenix LiveView's `phx-update="ignore"` | `<div lvt-ignore class="map-widget">` |
 | `lvt-ignore-attrs` | Skip attribute diffing but still diff children. Keeps attributes that a script of the page set, and the content still comes from the server. Not needed for `lvt-el:`-applied classes/attrs, which are preserved automatically | `<div lvt-ignore-attrs>` |
+| `lvt-guard` | Asks the page with the event `lvt:before-update` before each update of the element. A listener that calls `preventDefault()` keeps the element as it is. The listener must not change the page | `<div id="editor" lvt-guard>` |
 
 ### Identity Attributes
 

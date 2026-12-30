@@ -3208,7 +3208,7 @@ func (prgFallbackController) Mount(s prgFallbackState, ctx *Context) (prgFallbac
 }
 
 // Save succeeds WITHOUT calling ctx.Redirect, so the progressive-enhancement
-// POST-Redirect-GET fallback in mount.go is the code path that produces the
+// POST-Redirect-GET fallback in http_page.go is the code path that produces the
 // redirect — the subject under test.
 func (prgFallbackController) Save(s prgFallbackState, ctx *Context) (prgFallbackState, error) {
 	s.Hits++
@@ -3216,7 +3216,7 @@ func (prgFallbackController) Save(s prgFallbackState, ctx *Context) (prgFallback
 }
 
 // Regression guard for #444 (cf. #434/#443 for ctx.Redirect): the non-JS
-// POST-Redirect-GET fallback (mount.go) must redirect a form POST back to its
+// POST-Redirect-GET fallback (http_page.go) must redirect a form POST back to its
 // own mount when mounted behind http.StripPrefix. Before the fix it redirected
 // to the stripped r.URL.Path (here ""), emitting an empty Location. The
 // framework now emits a relative Location the client resolves against the full
@@ -3339,7 +3339,7 @@ func TestRedirect_RelativeBranch(t *testing.T) {
 		if rec.Code != http.StatusSeeOther {
 			t.Errorf("code = %d, want %d", rec.Code, http.StatusSeeOther)
 		}
-		// The redirected flag must be set so mount.go skips the PRG re-render.
+		// The redirected flag must be set so http_page.go skips the PRG re-render.
 		if !ctx.didRedirect() {
 			t.Error("redirected flag not set after relative redirect")
 		}

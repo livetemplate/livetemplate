@@ -362,7 +362,7 @@ func (t *TemplateContext) UploadError(name string) string {
 }
 
 // Redact emits a self-contained <span data-lvt-redact="name"> the client fills
-// from localStorage; the trust signal is the attribute, so no free-floating
+// from sessionStorage; the trust signal is the attribute, so no free-floating
 // token can be spoofed by user-posted content (editable inputs carry the same
 // attribute directly). Empty until the client hydrates it.
 func (t *TemplateContext) Redact(name string) template.HTML {

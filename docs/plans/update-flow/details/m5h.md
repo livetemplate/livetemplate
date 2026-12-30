@@ -1,6 +1,6 @@
 # Plan: M5h, good defaults for the first page
 
-After M5h, `Async` works in `Mount`, so slow data does not hold the first page. A refused topic gives 403, and the tool shows which actions have no check. A restart sends the pages away in groups, and a new app knows its memory limit. The owner's short page is [m5i.md](../m5i.md).
+After M5h, `Async` works in `Mount`, so slow data does not hold the first page. A refused topic gives 403, and the tool shows which actions have no check. A restart sends the pages away in groups. The owner's short page is [m5i.md](../m5i.md).
 
 `Mount` runs for the page and for the connection, as today.
 
@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-Done: Phases A, C and D, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Next: Phase E, then Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
+Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Of Phase E, the half in core is done, and the half in lvt is next. Then comes Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
 
 The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
@@ -26,8 +26,9 @@ The owner approved the corrected plan on 2026-12-27. Four attacks found faults, 
 | B | Goes away with decision 1 | | | |
 | C | `Async` in `Mount` | core, docs | nothing | ☑ |
 | D | The tool shows actions and a slow `Mount` | core | C | ☑ |
-| E | The restart and the memory limit | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
-| F | All suites, the docs, the changelog | all | A, C, D, E | ☐ |
+| E | The restart. The memory limit moves to [the release after M5](#for-the-release-after-m5) | core, lvt | nothing. Only the test with 1,000 browsers waits for M5d Phase C | ☐ |
+| F | All suites, the docs, the changelog | all | A, C, D, E, G | ☐ |
+| G | A topic of `Mount` follows `Mount` | core | A | ☑ |
 
 M5h turns no line of the tool green. The number stays 52 of 52.
 
@@ -118,6 +119,25 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - This is about the connect after a break. A link, a `Remount`, a tab sync and a signal of a page with a socket load it again ([M5i](m5i.md), decision 11a)
     - because: a short fault of the database is an error of the check, and no refusal. So it takes no page away. In an earlier trial, such a fault took each open page away, with the text of its user (ran)
 
+**The topics of a page (Phase G)**
+
+22. If the same call of `Subscribe` runs again in a later `Mount` that worked, only its new topics stay. A call that does not run takes nothing away. Decided by the session of 2026-12-30, and the owner has a question about it.
+    - because: a topic only came and never went. After a link from room 1 to room 2, the page still got the news of room 1, also in v0.39.12 (ran)
+    - "The same call" is the place in the code, with the places of its callers up to `Mount`. So two calls of one helper are two calls
+    - alternative: after each `Mount`, the page has exactly the topics that this `Mount` asked for | because: an app that subscribes behind `if !s.Joined` works today. It would lose its news at the next link, `Changed` or tab sync, and nobody would see why (ran)
+    - alternative: exact, but only if the `Mount` asked for a topic | because: a library that subscribes in each `Mount` would then take away the guarded topic of the app
+    - A guard with `IsNewConnect`, `IsReconnect`, `IsInitialMount` or `Action()` answers the same in each `Mount` of a connection. So it loses nothing under each of these rules (ran)
+23. A topic from an action, from `OnConnect` or from an `Async` that ends after `Mount` stays until `Unsubscribe`, also if `Mount` asked for it too.
+    - If the work of an `Async` runs inside `Mount`, decision 22 is for its topics too (ran)
+    - alternative for an `Async` that ends later: as in `Mount` | because: each result comes alone, so two results of one `Mount` would take the topics of each other away
+24. A new topic starts at once in `Mount`, and an old one ends after `Mount` and its work. So a topic that stays has no gap, and Redis gets no command for it.
+    - After an error, only the new topics go. An `Unsubscribe` in this `Mount` has no effect then
+    - At the first connect, a refused topic keeps the page open (decision 16). The page then keeps the topics from before the refusal
+25. If `TopicACL` refuses a topic that the page has, the page loses it at once, also if the app ignores the error. An error of the check takes nothing away.
+26. A message that waits while the page leaves its topic does not run. If the queue is full and one request stands for two topics, it runs, because else the second topic could lose its last message.
+27. `RedisBroadcaster` writes `SUBSCRIBE` and `UNSUBSCRIBE` in the order of its counts.
+    - because: one page could leave a topic while another one came, and Redis then lost the channel (ran on the old code). Links now make this moment more frequent
+
 **The check of rights (Phase D)**
 
 17. The tool lists each action that a browser can send. For each one it shows if the handler has `WithActionGuard`, and if the page offered the action when it ran. The list states facts and has no warning.
@@ -128,25 +148,22 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 **The restart of a server (Phase E)**
 
 19. `Shutdown` of the handler closes the pages in groups, over at most 5 seconds. It never uses more than half of the time that the app gives. With fewer than 100 pages, it closes all at once, as today.
-    - because: today it sends the close message to all pages in one loop (read, `mount.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
+    - because: today it sends the close message to all pages in one loop (read, `shutdown.go :: startShutdown`). The client then waits at most 1 second ([M5d](m5d.md), decision 6), so all pages run `Mount` in the same second
     - LiveView has the option `drainer` for this (read). Here it is the default, and there is no option
     - alternative: a longer wait in the client | because: after a short break of one user, this user then waits for nothing
     - alternative: a limit for the number of `Mount` at the same time | because: it also holds usual page loads
-    - The groups help only if a new server already runs. If the old one stops first, all pages wait and connect together, and only the random wait of the client spreads them. The test measures both cases
+    - Each 100 ms, an equal part of the pages gets the close message. A page works until its turn: a click runs on its state, a sign-out closes it, and its changes go to the other servers (ran)
+    - A second call can only make the first one faster (ran). A browser has 5 seconds to answer the close message, or half of the time of the app if that is shorter. So a laptop that sleeps does not use up the time of the app. Decided by the session of 2026-12-30
+    - If the new server runs already, 1,000 pages gave at most 217 `Mount` in one second, and 1,000 without groups (ran 3 times with a real process, and with the wait of [M5d](m5d.md), decision 6, in a Go program)
+    - If the new server starts after the end of the old one, the most was 487 and 1,000 (ran 3 times). But a page was then without a WebSocket for 4.4 seconds, and the slowest for 12.6 seconds. Without groups it was 0.8 and 1 second
+      - because: the old server refuses a page that connects again, and each refusal makes the next wait longer. In the meantime, clicks go over HTTP (ran in Chrome)
     - Fly ends a program after 5 seconds if `fly.toml` has no `kill_timeout` (not checked). The template of lvt gets `kill_timeout = "30s"`
 20. The app must call `Shutdown` of the handler before `Shutdown` of its HTTP server. The generated `main.go` of all kits does it, and lvtpb does it when PocketBase ends.
     - because: Go does not close a WebSocket in `Shutdown` of the HTTP server. With 200 open pages and 10 running actions, it returned at once. All 200 pages were cut, and 0 of 10 actions ended. With the handler first, 200 of 200 pages got the close code 1001, and 10 of 10 actions ended (ran 3 times, 2026-12-30)
     - alternative: core calls `RegisterOnShutdown` by itself | because: `Shutdown` does not wait for these functions. The result was the same as without it: 200 pages cut and 0 of 10 actions (ran 3 times, 2026-12-30). Core does not know another way to hold the program
     - An app from an older lvt needs this one line in `main.go`. The changelog has it
 
-**The memory limit of a container (Phase E)**
-
-21. The generated `main.go` reads the memory limit at its start, and gives 90% of it to Go. The limit is the smaller one of two numbers: the limit of the container, and the memory of the computer. If `GOMEMLIMIT` is set, it changes nothing.
-    - The limit of the container is in `/sys/fs/cgroup/memory.max`, or for the older cgroup v1 in `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Docker with 512 MB gives 536870912, and without a limit the word `max` (ran, 2026-12-30)
-    - The memory of the computer is in `/proc/meminfo` | because: Fly gives each app a small computer and not a container. There the first file says `max`, also if the computer has only 512 MB (ran on a computer of this kind)
-    - because: the templates for Kubernetes and Fly set a limit (read), and Go does not read it. A user who makes the container larger then needs no second change
-    - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
-    - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
+21. The memory limit of a container moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). The `kill_timeout` of decision 19 stays in M5.
 
 ## Files to modify
 
@@ -155,12 +172,14 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 | core | `async.go`, `mount.go`, `connection.go`, `run.go`, `lifecycle.go` | 9, 11, 13 |
 | core | `template.go`, `internal/parse/recorder.go` | 12 |
 | core | `mount.go`, `context.go`, `topic_context.go`, `topic_runtime.go`, `session_impl.go` | 15, 16 |
+| core | `page_topics.go` (new), `topic_runtime.go`, `topic_context.go`, `run.go`, `connection.go`, `mount.go`, `internal/session/registry.go` | 22 to 26 |
+| core | `pubsub/redis.go` | 27 |
 | core | `inspect_record.go`, `inspect/stages.json` | 17, 18 |
-| core | `mount.go`, `shutdown_test.go` (new) | 19, 20 |
+| core | `shutdown.go`, `posted.go`, `end_session.go`, `shutdown_groups_test.go`, `e2e/inspect/restart_test.go` | 19, 20 |
 | client | `livetemplate-client.ts` | 16 |
 | core | `docs/references/controller-pattern.md`, `pubsub.md`, `api-reference.md`, `server-actions.md`, `CHANGELOG.md` | all |
 | docs | the same pages, and `examples/slow-page/` | all, 9 |
-| lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20, 21 |
+| lvt | `internal/kits/system/{single,multi,simple}/templates/app/main.go.tmpl`, `internal/starters/pocketbase/files/main.go.tmpl` | 20 |
 
 ## Assumptions to verify before building
 
@@ -169,7 +188,6 @@ M5h turns no line of the tool green. The number stays 52 of 52.
 - A Content Security Policy does not stop the refresh, and a cache obeys `Vary` (open).
 - A page that the browser fetched before the click connects when it shows, and its work starts then (open).
 - `RegisterOnShutdown` works for a server that already has requests, and two handlers in one server do not disturb each other (open).
-- The file with the memory limit is the same in Docker, Kubernetes and Fly (open).
 - M5f gives the code that takes the write limit away. A page load that waits for its work needs it too (open).
 
 ## Phases
@@ -227,22 +245,43 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - [x] `TestInspectMount`: a `Mount` of 200 ms has the mark, and one with the same time in `Async` has none.
 - [x] The examples of docs give no line with the word "warning". The log of `cmd/site` during its full browser suite has 403 lines, and none of them is one. The log of all example tests also has none. No line has the level WARN (2026-12-30).
 
-### Phase E: the restart and the memory limit
+### Phase E: the restart
 
-- Audit: done on 2026-12-30, see decisions 20 and 21. A container with cgroup v1 did not run.
-- Implementation: decisions 19 to 21.
-- [ ] `/simplify` on the diff.
-- [ ] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 50 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today.
+- Audit: done on 2026-12-30, see decision 20.
+- Implementation: decisions 19 and 20.
+- [ ] `/simplify` on the diff, core and lvt.
+- [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep.
+- [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
+- [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
 - [ ] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs. The action ends, and the open page gets the close code 1001. The same for an app with PocketBase.
 - [ ] A test with 1,000 browsers and a new server shows the largest number of `Mount` in one second, before and after.
-- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
 - Learn:
+  - "The handler shuts down" was one mark for "refuse new pages" and "all pages are closed". With groups these are two moments, and a sign-out missed the pages between them.
+  - A click that meets the close message on its way can get lost. This was seen one time in about 30 restarts in Chrome. The cause and the old code were not checked (open).
 
 ### Phase F: the end
 
 - [ ] `/simplify` on the diff.
 - [ ] All suites of core, client, lvt and docs pass, with the browser tests. Each changed test has its reason in the changelog.
-- [ ] Four lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe`, the restart and the memory limit. The first two are done. The line "`Mount` runs two times" stays open.
+- [ ] Three lines of [defaults.md](../defaults.md) say "Done" and name their test: the slow query, `subscribe` and the restart. The first two are done. The line "`Mount` runs two times" stays open.
+
+### Phase G: the topics of a page
+
+- Audit (done): a topic of `Mount` only came, and never went. `Reads` already follows `Mount`, but it needs no exception for a guard, because its news only run `Mount` again.
+- Implementation: decisions 22 to 27.
+- [x] `TestTopicsOfALink`: after a link from room 1 to room 2, the page hears room 2 only. It fails on the old code (ran).
+- [x] `TestTopicsOfSomeMounts`: an app with a guard keeps its news, for each kind of guard. It also has one helper for a guarded topic and the room.
+- [x] `TestTopicsAfterAnError`, `TestTopicsOfATabSync`, `TestTopicsByHand`, `TestTopicsOfActions`, `TestTopicsOfARefusal` and `TestTopicsOfAnOwnChange` have the other rules.
+- [x] `TestTopicsOfTwoServers` with Redis: after a link, each server has only the channels of its pages. A topic that stays sends no command.
+- [x] `TestTopicsWhileMountRuns`, with one and two servers: a message of the old room that waits does not run, and the news of a topic that stays all come.
+- [x] `TestTopicStaysWhileTheLastOneLeaves`: fails 3 of 3 times on the old `redis.go` (ran).
+- [x] `TestSharedTopicDoesNotWaitForASlowOne`: a page joins and leaves a shared topic while Redis is slow with a different one.
+- [x] `TestRightInMount_Allowed/other_topic`: a form with a file changes no topic of its open page.
+- [x] 25 faults were put into a copy, one at a time. The tests found each of them. Only the test for the order of the commands of Redis is weak, because the fault is a race. It found this fault in 2 of 20 runs.
+- [x] Speed with 1,000 pages, each with two topics (ran 8 times in turns with the old code). For a page with one short text, a `Changed` needs 39.0 µs of processor time, and 38.2 µs before. With a list of 100 rows, there is no difference. A page needs 145 bytes more.
+- Learn:
+  - A broadcaster that starts wakes each page of the process. So a test with Redis must not run beside other tests: two of the new ones made `TestReads` fail now and then.
+  - Most of the time to name a call is for the code of core below `Mount`. The first form read all places, and a `Changed` of a page with one short text needed 44% more time. Now core reads only the places of the app, usually one.
 
 ## Constraints
 
@@ -252,9 +291,11 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ## Known gaps
 
+- After a refused WebSocket, the client loses a click until the JSON of the page is there ("No transport available" in the console, ran in Chrome). A restart in groups makes this more frequent, because the old server refuses for up to 5 seconds. Phase C of [M5d](m5d.md) must repair it, before a release has the groups.
 - A fast query without `Async` runs two times for each page that opens. The owner decided on 2026-12-27 not to change this in M5.
 - `Remount` and a tab sync in an app with many tabs start the `Async` of `Mount` in each tab.
 - A browser with JavaScript that cannot load the client script keeps "Loading" (open). The page does not work there today either.
+- If a link goes from a room to an address of the same page without a room, the page keeps its news, as today. The app calls `Unsubscribe`. Core cannot tell this from a guard (decision 22). The same is so for two different calls in an `if` and its `else`, and for a loop that runs zero times.
 - The list of actions is only on the page of `WithInspect`. `LVT_INSPECT=log` does not print it.
 
 ## Contract
@@ -274,5 +315,23 @@ What a page load gives if `Mount` calls `Async`:
 - **High: a page shows "Loading" for ever.** Act: `TestAsyncInMount` and `TestSlowPage` have each line of the [Contract](#contract).
 - **Medium: an old result replaces a new one.** Act: `TestAsyncOldResult` has this case, and it passes.
 - **Medium: work that never ends holds the requests of robots.** Act: the audit of Phase C tries it, and compares it with a slow `Mount` of today.
-- **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.
 - **Medium: M5b, M5c, M5d and M5g change the same files.** Act: Phases A and C start on a branch from the current code of M5b.
+
+## For the release after M5
+
+The owner moved this out of M5 on 2026-12-30. The design stays here for the next plan.
+
+### Decision 21: the memory limit of a container
+
+21. The generated `main.go` reads the memory limit at its start, and gives 90% of it to Go. The limit is the smaller one of two numbers: the limit of the container, and the memory of the computer. If `GOMEMLIMIT` is set, it changes nothing.
+    - The limit of the container is in `/sys/fs/cgroup/memory.max`, or for the older cgroup v1 in `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Docker with 512 MB gives 536870912, and without a limit the word `max` (ran, 2026-12-30)
+    - The memory of the computer is in `/proc/meminfo` | because: Fly gives each app a small computer and not a container. There the first file says `max`, also if the computer has only 512 MB (ran on a computer of this kind)
+    - because: the templates for Kubernetes and Fly set a limit (read), and Go does not read it. A user who makes the container larger then needs no second change
+    - Core does not do this, because a library must not change a setting of the full program. The docs show the lines for other apps
+    - alternative: the variable `GOMEMLIMIT` in the templates | because: it is a second number that must follow the first one
+
+Files: the four `main.go.tmpl` of lvt, the same as for decision 20. A container with cgroup v1 did not run.
+
+- The file with the memory limit is the same in Docker, Kubernetes and Fly (open).
+- [ ] `TestMemoryLimit` (new, lvt): the generated app reads a limit of 512 MB as 460 MB. `GOMEMLIMIT` wins. With the word `max`, without the file, or with a number that is larger than the computer, the memory of the computer counts.
+- **Medium: a program that needs nearly all its memory becomes slow.** Act: the log shows the limit at the start. Go uses at most half of the processor time for this work.

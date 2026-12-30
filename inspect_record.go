@@ -187,7 +187,7 @@ func (tr *updateTrace) went(rule string, err error) {
 	because, code := "", codeplace.Place{File: "internal/session/registry.go", Func: "Connection.queue"}
 	switch rule {
 	case "t1":
-		code = codeplace.Place{File: "mount.go", Func: "writeUpdate"}
+		code = codeplace.Place{File: "http_page.go", Func: "writeUpdate"}
 	case "t3":
 		because = "The WebSocket is open and the queue has space."
 	case "t4":

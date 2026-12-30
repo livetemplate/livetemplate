@@ -11,7 +11,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,9 +222,12 @@ func readStart(r *http.Request, body io.Reader) (io.Reader, error) {
 }
 
 func (f *formReader) readPart(part *multipart.Part) error {
-	field, name, isFile, err := readPartHeader(part.Header)
+	field, name, isFile, err := readPartHeader(part)
 	if err != nil {
 		return fmt.Errorf("failed to read the header of a form field: %w", err)
+	}
+	if field == "" {
+		return f.countText() // net/http skips it too
 	}
 	if isFile {
 		return f.readFile(field, name, part.Header.Get("Content-Type"), -1, part)
@@ -239,8 +241,11 @@ func (f *formReader) readPart(part *multipart.Part) error {
 
 // readPartHeader refuses a header that has much more than the names, because its lines
 // and parameters take more processor time than content. No browser sends one.
-func readPartHeader(header textproto.MIMEHeader) (field, name string, isFile bool, err error) {
-	lines := 0
+//
+// The names are the ones that net/http gives. Its rules change with the version of Go, and
+// they are not the rules of mime.ParseMediaType.
+func readPartHeader(part *multipart.Part) (field, name string, isFile bool, err error) {
+	header, lines := part.Header, 0
 	for _, values := range header {
 		lines += len(values)
 	}
@@ -258,13 +263,14 @@ func readPartHeader(header textproto.MIMEHeader) (field, name string, isFile boo
 	if kind != "form-data" {
 		return "", "", false, fmt.Errorf("%q is not form-data", kind)
 	}
-	field = params["name"]
-	name, isFile = params["filename"]
+	path, isFile := params["filename"]
+	field, name = part.FormName(), part.FileName()
 	// One byte of a name needs at most 3 in filename*=, and 1 in filename=.
-	if len(disposition) > 4*(len(field)+len(name))+256 {
+	if len(disposition) > 4*(len(params["name"])+len(path))+256 {
 		return "", "", false, ErrFormTooLarge
 	}
-	return field, name, isFile, nil
+	// With an empty name, it is an input without a file.
+	return field, name, name != "" || isFile && path == "", nil
 }
 
 func (f *formReader) addText(name, text string) error {

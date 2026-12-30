@@ -656,7 +656,7 @@ Returned by `Template.Handle()`. Serves both HTTP and WebSocket requests.
 | Method | Description |
 |--------|-------------|
 | `ServeHTTP` | Handles HTTP requests and WebSocket upgrades |
-| `Shutdown` | Gracefully drains connections with context timeout |
+| `Shutdown` | Closes the open pages, 100 or more in groups, and waits for actions that run. Call it before `Shutdown` of the `http.Server` ([details](CONFIGURATION.md#graceful-shutdown)) |
 | `MetricsHandler` | Returns Prometheus metrics endpoint handler |
 | `Publish` | Fans a topic action out to subscribers from outside an action handler ([PubSub](pubsub.md)) |
 | `Func` | Returns `ServeHTTP` as an `http.HandlerFunc` |
@@ -856,7 +856,7 @@ Options passed to `New()`:
 | `WithProgressiveEnhancement` | `(enabled bool)` | Non-JS form submission support |
 | `WithShutdownTimeout` | `(timeout time.Duration)` | Longest `Shutdown` waits for connections to close; an earlier context deadline still wins (default: no cap) |
 | `WithMetricsDisabled` | `()` | Record no metrics; `MetricsHandler()` answers 404 |
-| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `Page.Update`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, also the full state before and after each action. The page also lists each action that a browser can send, with its guard and with what the page offered, and the time of `Mount`. The page has no authentication |
+| `WithInspect` | `(rec *inspect.Recorder)` | For development: record each update (WebSocket, HTTP and `Page.Update`), and show it on the page that `rec` serves. Each message to the browser then has its number. The records hold user data, also the full state before and after each action. The page also lists each action that a browser can send, with its guard and with what the page offered, and the time of `Mount`. The page has no authentication. With this option, `New` also writes a warning to the log for each form and row that shows a record and has no `data-key` |
 
 ---
 

@@ -19,6 +19,7 @@ import (
 
 	lvtcontext "github.com/livetemplate/livetemplate/internal/context"
 	"github.com/livetemplate/livetemplate/internal/session"
+	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/pubsub"
 )
 
@@ -172,9 +173,10 @@ type sessionEnd struct { // small, because each action has one
 	mark  int64      // the version of the mark that EndSession wrote last
 	marks []int64    // with those in the stores of other handlers
 	where endPlace
-	late  bool // the method ended
-	works bool // a call returned no error
-	taken bool // take gave the mark already
+	late  bool      // the method ended
+	works bool      // a call returned no error
+	taken bool      // take gave the mark already
+	at    time.Time // after the mark was in the store
 }
 
 func (s *contextShared) canEnd(h *liveHandler, where endPlace) *sessionEnd {
@@ -241,7 +243,7 @@ func (e *sessionEnd) run(ctx context.Context, groupID string) error {
 	if err != nil {
 		return endError{err}
 	}
-	e.mark, e.marks, e.taken, e.works = mark, append(marks, mark), false, true
+	e.mark, e.marks, e.taken, e.works, e.at = mark, append(marks, mark), false, true, time.Now()
 	if e.closesTabs() { // else each goes on
 		for _, h := range lives {
 			h.endLife(groupID)
@@ -296,6 +298,7 @@ func (h *liveHandler) startOver(connSt *connState, before any, end *sessionEnd, 
 		connSt.asyncs, connSt.stopAsyncs = nil, nil
 	}
 	connSt.over = false
+	connSt.token.began.at, connSt.renewed = versionTime(mark).UnixMilli()+1, true
 	if h.persistable == nil {
 		return mark
 	}
@@ -317,9 +320,6 @@ func (c *connState) noteMount(end *sessionEnd) {
 	end.mu.Lock()
 	c.ended = end.works
 	end.mu.Unlock()
-	if c.ended && c.reads.conn != nil {
-		c.reads.conn.EndedSession.Store(true)
-	}
 }
 
 // asyncContext is the parent of the Async calls of this page. It ends when EndSession stops them.
@@ -336,7 +336,29 @@ func (p *livePage) startOver(before any, end *sessionEnd, last bool) (mark int64
 		p.page.working = 0
 		p.page.mount.end()
 	}
+	if mark != 0 {
+		dropUploads(p.uploads)
+		if tab := p.socket(); tab != nil { // a form with a file has uploads of its own
+			dropUploads(tab.Uploads)
+		}
+	}
 	return mark
+}
+
+// dropUploads makes the page that called EndSession forget its uploads.
+func dropUploads(uploads any) {
+	registry, ok := uploads.(*upload.Registry)
+	if !ok {
+		return
+	}
+	for _, u := range registry.GetAllUploads() {
+		for _, entry := range u.GetEntries() {
+			if !entry.Done { // the app can keep a complete file in its own folder, see UploadConfig.Dir
+				removeUploadFile(u.File(entry))
+			}
+			u.RemoveEntry(entry.ID)
+		}
+	}
 }
 
 // loadAgain closes a page whose save the store refused, because the session ended in the
@@ -347,18 +369,17 @@ func (p *livePage) loadAgain() {
 	}
 }
 
-// closeEnded closes a tab whose session is over. The client then loads the page again. If a
-// load of this page can end the session, it only connects again: else two such pages load again
-// without end. The new WebSocket has the new cookies, and its page starts fresh too.
-func closeEnded(conn *session.Connection) {
-	code := WSCloseSessionEnded
-	if conn.EndedSession.Load() {
-		code = WSCloseServiceRestart
-	}
-	closeByServer(conn, code, sessionEnded)
-}
+// closeEnded closes a tab whose session is over. The client then empties the page and loads it
+// again. A page with endMark only connects again: else two such pages load again without end.
+// The new WebSocket has the new cookies, and its page starts fresh too.
+func closeEnded(conn *session.Connection) { closeByServer(conn, WSCloseSessionEnded, sessionEnded) }
 
 const sessionEnded = "session ended"
+
+// endMessageDelay is the shortest time from the mark to the message for the other servers. A new
+// WebSocket there looks for the mark while it subscribes. If both together take less time than
+// this, it cannot miss the mark and the message. Else it looks again.
+const endMessageDelay = 20 * time.Millisecond
 
 // closeTabs closes the other tabs, if the method called EndSession. It comes after the
 // answer, because the answer can have the cookie of a sign-out: a tab that loads
@@ -372,6 +393,7 @@ func (h *liveHandler) closeTabs(of **sessionEnd, groupID string, own *session.Co
 	h.closeSession(groupID, own)
 	go h.process.closeEnded(groupID, marks, h) // it can need the store, and the page of the method works on
 	if gab, ok := h.config.PubSubBroadcaster.(pubsub.GroupActionBroadcaster); ok {
+		time.Sleep(time.Until(end.at.Add(endMessageDelay))) // only at a sign-out
 		texts := make([]string, len(marks))
 		for i, mark := range marks {
 			texts[i] = strconv.FormatInt(mark, 16)
@@ -526,11 +548,13 @@ func (p *process) add(h *liveHandler) {
 	p.handlers = append(p.handlers, weak.Make(h))
 }
 
+// all gives also a handler whose Shutdown still runs, because its open pages work until
+// their turn: a sign-out must close them, and their changes must go to the other servers.
 func (p *process) all() (all []*liveHandler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, h := range p.handlers {
-		if h := h.Value(); h != nil && !h.isShutdown.Load() {
+		if h := h.Value(); h != nil && !h.isDown.Load() {
 			all = append(all, h)
 		}
 	}

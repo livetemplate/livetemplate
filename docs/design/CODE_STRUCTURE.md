@@ -25,12 +25,14 @@ These files are the package `livetemplate`, which an app imports.
 
 | File | What is in it |
 |---|---|
-| `mount.go` | The handler: HTTP, the actions of the server, uploads and shutdown |
+| `mount.go` | The handler: an HTTP request and its action, and the actions of the server |
+| `http_page.go` | The answer to an action over HTTP, and the page that the server keeps for it |
+| `shutdown.go` | `Shutdown`: how the handler ends its connections |
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
-| `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs |
+| `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs, and for the page if the form ran beside a slow click |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
 | `opened_pages.go` | Which page a session loaded last, and which pages have an open tab on each server. So a page starts fresh after a visit to a different one |
 | `stored_fields.go` | What a tab knows about its stored fields, which record a request reads, and what a save does with the record that it finds |
@@ -61,6 +63,7 @@ These files are the package `livetemplate`, which an app imports.
 | `topics.go` | The names of topics, and who can use one |
 | `topic_context.go` | `Subscribe` and `Publish` of a `Context` |
 | `topic_runtime.go` | The topics of a connection |
+| `page_topics.go` | Which topics of a page stay after `Mount` ran again |
 | `ws.go` | The WebSocket interfaces that the handler uses |
 | `ws_gorilla.go` | These interfaces with gorilla/websocket |
 
@@ -71,6 +74,8 @@ These files are the package `livetemplate`, which an app imports.
 | `config.go` | The `LVT_*` environment variables |
 | `health.go` | The endpoints that say if the app is alive and ready |
 | `upload.go` | The types of an upload |
+| `upload_messages.go` | The messages of an upload over a WebSocket, and the answer to its start on both transports |
+| `upload_http.go` | An upload over HTTP: its start, its end, and the files of a form |
 | `direct_uploads.go` | The addresses that core gave for Direct uploads, in the session store |
 | `upload_init.go` | Connects the types to `internal/upload` |
 | `inspect_record.go` | `WithInspect`, and the record of an update while it runs |
@@ -95,6 +100,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/list.go` | Makes a list from its rows, and picks the rule for the keys |
 | `internal/parse/keys.go` | Reads the key of a row |
 | `internal/parse/keyless.go` | Finds the lists whose rows only seem to have a key, for the warning of `New` |
+| `internal/parse/records.go` | Finds the forms and rows that do not say which record they show, for the warning of `New` with `WithInspect` |
 | `internal/parse/lists.go` | The rules that each list used, for a record |
 | `internal/parse/origin.go` | The file, the line and the action of each slot, for a record |
 | `internal/parse/check.go` | Compares the HTML of a tree with the text of `html/template` |

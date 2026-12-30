@@ -36,7 +36,7 @@ Today core answers a refused start on both transports, and M5f deletes the WebSo
 | With HTTP/2, the write limit also ends a request in the middle of its body. A slow `OnUpload` ends it too, if the read limit goes on while core does not read | ran |
 | If a file changes on the disk after the choice, Chrome cannot read it any more. The request fails like a broken network, each time | ran |
 | Six uploads at once stop a click over HTTP until one ends, because Chrome opens six connections to a server. With two uploads, the click took 1 ms | ran |
-| Chrome shows the answer of a server that refuses a file of 30 MB before it read all of it. This was on one computer, without a proxy | ran |
+| If a server refuses a file of 30 MB before it read all of it, Chrome shows the answer only with status 403 or 500. A redirect with 303 gave `ERR_CONNECTION_RESET` in 20 of 20 tries, because the server closed the connection. So core reads the rest first, for 30 s at most (`readRest`). This was on one computer, without a proxy | ran, 2026-12-30 |
 | Without a WebSocket, core runs `Mount` before it reads the body. After a slow body, `takeChanges` puts the newer stored fields into the state. After M5i there are none, so the action starts from old data (`handleHTTP`) | read |
 | If a middleware reads the form first, for example a check of a CSRF token, `MultipartReader` gives an error. The files are then in `r.MultipartForm` | ran |
 | The streaming reader cuts a text of more than 1 MB without an error, and it has no limit for the number of fields (`StreamMultipart`) | read |
@@ -87,7 +87,7 @@ The progress moves, the page stays usable, and an error names its file:
    - alternative: none considered
 6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off while the body arrives and while the action runs. Just before the answer, core sets the write limit of the server, or none if the server has none. This also replaces a write limit that a middleware set for the route, and the docs say it.
    - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults. If the limit starts again before the action, a slow action loses its answer, also in a route whose middleware gave it more time (ran)
-   - The function is `LimitAnswer`. Decision 18 of [M5d](m5d.md) uses the same one
+   - The function is `LimitAnswer`. Decision 15 of [M5b](m5b.md) uses the same one
    - The limit is for 64 KB and not for one byte, because one byte each 29 seconds can otherwise hold a request for ever
    - If a middleware has no `Unwrap`, core cannot do this. It writes one warning with the repair. The generator writes a middleware with `Unwrap`
    - alternative: the docs ask for a longer `ReadTimeout` | because: each customer then finds this fault in production, with a user on a slow phone
@@ -160,6 +160,12 @@ The progress moves, the page stays usable, and an error names its file:
       - The cost: 21 more cases now empty the input, because nobody can be sure that the record is the same. An example is a form without `data-key` that gets its first id, and the user chose the next photo during the save. This is also so with `lvt-form:preserve`. With `data-key` the photo stays (owner, 2026-12-30)
     - In the answer to an automatic save, a visible field that the user changed does not count for k5. Otherwise the first save of a new name removes the photo. A hidden field, the `id` of the form and a button do count
     - A `data-key` around the form is not sufficient for k4, because one panel with a fixed key can show each record in turn
+    - Each form and each row of `lvt` that shows a record has a `data-key`. The form in the edit window has `update-` before the id, because the row in the table has the id alone. The form for a new record saves only with a button, so it has no key
+      - The button X of the edit window now sends `cancel_edit`. Before, it only hid the window in the browser, so the next edit opened an invisible window with the old text
+      - `TestRecordKeys` in `lvt` reads each template that `lvt` writes, and fails if a key is missing. `TestRecordKey` checks two records with an equal value in Chrome
+    - `WithInspect` warns about a form with a hidden `id`, and about a row with such a field or a field to fill in, that has no key
+      - alternative: also a row with only a button | because: on 727 templates this gave 64 more warnings. Many were choices such as a day, a tab or an option
+      - On 721 templates with 352 forms and 242 lists, the rule gave 16 warnings. Each is for a form or a row that shows a record without a key. In 12 of them the user can only press a button. Typed text cannot go wrong there, but an action that waits can (known gap of [M5e](m5e.md))
     - A form that saves a new record while the user types gets its own random `data-key`. It stays after the first save, and each new record gets a different one. Then the text and the photo stay in the form, and a form that opens a different record is empty (ran, with the client of today)
       - The random text is in the address: the button "New" is a link to `/?new=x81k`, and `Mount` reads it. An app can also make the record at the click on "New", and use its id
       - because: a key that `Mount` makes, without the address, changes each time `Mount` runs on an empty state. In Chrome, the typed text went away at each break of the WebSocket, and without a WebSocket at each click. With the key in the address it stayed (ran, 2026-12-30)
@@ -197,6 +203,7 @@ The progress moves, the page stays usable, and an error names its file:
 19. Core has one reader for all modes. It writes a file one time, and it never loads a file into memory. `ParseMultipartUpload` and `needsStreaming` go.
     - If a middleware already read the form, core takes the files from `r.MultipartForm`
     - If a middleware read only a part of the body, core refuses the form. `FormValue` gives no error for more than 1,000 fields, and the rest looked like a whole form (ran). Core compares the bytes with `Content-Length`. Without it, the body must start with the boundary
+    - The names of a field and of its file come from net/http (`Part.FormName`, `Part.FileName`), and a part without a name is skipped | alternative: `mime.ParseMediaType` | because: newer versions of Go read `filename*0=` and `name*=` in two ways. The version of Go that builds the app decides (ran with five versions)
     - Core removes only a file that it made. If the app moves it and changes `TempPath`, the new file stays. If the app clears `TempPath`, the file of core stays too
     - The buffers of a request grow from 4 KB to 64 KB. So a request that waits for bytes holds about 30 KB, and not 138 KB (ran)
     - All texts of a request together have the limit `MaxMessageSize`, as each other message. More than 1,000 texts give an error. With a fixed size, one long text passes without a file and fails with one
@@ -222,6 +229,8 @@ The progress moves, the page stays usable, and an error names its file:
 | core | `internal/upload/request.go`, `internal/upload/streaming.go` (deleted), `internal/upload/registry.go`, `internal/upload/validate.go`, `internal/upload/multipart.go` (deleted), `internal/upload/progress.go` (deleted) | 6, 7, 10, 13, 19 |
 | core | `kept_files.go` (new?), `direct_uploads.go`, `posted.go`, `run.go`, `mount.go`, `connection.go`, `page_id.go`, `upload.go`, `template.go`, `context.go`, `pubsub/types.go`, `pubsub/redis.go` | 3 to 13, 19 |
 | core | `internal/upload/protocol.go`, `testdata/wire.ts` (made by `TestWireTypes`), `internal/send/message.go`, `internal/uploadtypes/`, `internal/context/context.go` | 1, 3, 4, 17 |
+| core | `internal/parse/records.go`, `internal/parse/program.go`, `template.go`: the warning about a missing `data-key` | 14 |
+| lvt | the forms of the kits, `components/datatable`, `components/dropdown`, `record_key_test.go`, `e2e/record_key_test.go` | 14 |
 | core | `inspect/stages.json` (the rules for a part and a reply of an upload), `docs/references/uploads.md`, `docs/references/client-attributes.md`, `docs/design/update-flow-details.md`, `docs/specifications/tree-update-specification.md`, `CHANGELOG.md` | all |
 | client | `upload/form-files.ts`, `upload/file-request.ts`, `upload/file-rule.ts`, `upload/progress.ts` | 2, 7 to 9, 14 to 17 |
 | client | `upload/upload-handler.ts`, `upload/types.ts`, `utils/chosen-files.ts` (deleted), `events/collect.ts` and `events/attach.ts` (from M5e), `dom/form-methods.ts`, `dom/client-owned-state.ts`, `livetemplate-client.ts`, `state/wire.ts`, `state/decode.ts`, `state/open-actions.ts`, `state/patch.ts`, `CHANGELOG.md` | 1, 4, 7 to 9, 12, 14 to 18 |
@@ -248,6 +257,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 Built in `internal/upload/request.go`. The tests of this phase passed on 2026-12-30. Their boxes stay empty until `/simplify` ran.
 
 - [ ] `/simplify` on the diff.
+- [x] `TestReadNamesAsNetHTTP` (new): core takes 14 rare forms of a name with the same texts and files as net/http. It ran with Go 1.26.1, 1.26.12, 1.27.0, 1.27.5 and 1.28rc1. The old code fails with each of them.
 - [ ] `TestReadRequest` (new): each mode, two files with one name, a file before the text, and an empty file. Also an undeclared field, a Preview, and a form that a middleware already read. The files have the sequence of the request.
 - [ ] `TestReadLimits` (new): too large, wrong type, too many files, texts above `MaxMessageSize`, 1,001 texts. Each gives one error, and no file stays on the disk.
 - [ ] `TestReadDeadline` (new), with HTTP/1 and HTTP/2, and with a write limit of 1 s and of 0: with a read limit of 1 s, a body of 3 s arrives. So does one whose `OnUpload` stops for 1.5 s in the middle. A sender of one byte each second ends. Without `Unwrap`, the log has one warning. An action that is slower than the write limit gives its answer, also if a middleware set a limit for the route. An answer that the browser does not read ends.
@@ -269,6 +279,7 @@ Built (read): `Unwrap` in both kits, and `lvtpb/bodylimit.go`. The three tests e
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestGeneratedAppUnwrap` (new): in an app of each kit, `http.NewResponseController` can set a read limit behind all middleware.
+- [x] `TestRecordKey` in `lvt` (Chrome): the user types for one record and opens a different one with the same value, also after the X of the edit window. The text is not in the second form. `TestRecordKeys` finds no form and no row without a key.
 - [ ] `TestLargeBody` (new) in `lvtpb/`: a page accepts 40 MB if its fields permit this, and refuses it if not. PocketBase makes no copy of the body, and no temporary file stays after the answer.
 - [ ] `TestEarlyStatus` (new) in `lvtpb/`: after the status 103 on the innermost writer, the browser still gets a redirect and an error.
 
@@ -367,7 +378,7 @@ This phase also changes the generated code: the templates of a resource have `Au
 - A record of decision 11 can arrive two times. If the app must save a file one time only, it compares `ExternalRef`, as today.
 - After a sign-out, a record from before still opens for the same session. Only the tab that uploaded the file has it.
 - Without JavaScript, `OnUpload` already ran for the first files when core sees that there are too many.
-- For a file, a hidden id also names the record. For a typed text, only `data-key` does (M4b). So a form without `data-key` can protect the photo and not the comment.
+- For a file, a hidden id also names the record. For a typed text, only `data-key` does (M4b). So a form without `data-key` can protect the photo and not the comment. `WithInspect` warns about such a form, and the forms of `lvt` have the key.
 - `.lvt.UploadError` belongs to the field. If each row of a list has the same field, each row shows the error. This is as today.
 - If a click opens Bob and a goroutine of the app brings his data later, the update has no number. k5 still works, and k7 does so only for a sent value.
 - A `<select>` opens Bob while an automatic save of the typed name runs. If no hidden id changes, the photo stays. `data-key` prevents it.

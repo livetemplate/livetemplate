@@ -549,6 +549,52 @@ func writtenBytes() (n int) {
 	return n
 }
 
+// The rules for these names changed between two versions of Go. Core takes each form that
+// net/http takes, with the same texts and files, for the version that compiles it.
+func TestReadNamesAsNetHTTP(t *testing.T) {
+	for _, header := range []string{
+		"name=doc; filename*0=a; filename*1=b",
+		"name=doc; filename*0*=UTF-8''a; filename*1=b",
+		"name=doc; filename=a; filename*0=b",
+		"name=doc; filename=a; filename*=UTF-8''b",
+		"name=doc; filename*=latin1''b",
+		"name*0=d; name*1=oc; filename=a",
+		"name*0=d; name*1=oc",
+		"name*=UTF-8''doc; filename=a",
+		"name*=UTF-8''doc",
+		"name=doc; name*=UTF-8''kept; filename=a",
+		"name=doc; name*=UTF-8''kept",
+		"name=\"\"; filename=a",
+		"name=\"\"",
+		"filename=a",
+	} {
+		t.Run(header, func(t *testing.T) {
+			body := formBody(formPart{"form-data; " + header, "aaa"}, text("id", "7"))
+			std, err := multipart.NewReader(strings.NewReader(body), "XX").ReadForm(1 << 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			form, err := newTestTarget(t).read(formRequest(strings.NewReader(body)))
+			if err != nil {
+				t.Fatalf("core refuses the form %+v: %v", std, err)
+			}
+			if !reflect.DeepEqual(form.Texts, std.Value) {
+				t.Errorf("texts %q, want %q", form.Texts, std.Value)
+			}
+			var got, want []string
+			for _, file := range form.Files {
+				got = append(got, file.Field+" "+file.ClientName)
+			}
+			for field, files := range std.File {
+				want = append(want, field+" "+files[0].Filename)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("files %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func FuzzReadRequest(f *testing.F) {
 	whole := formBody(text("id", "7"), file("doc", "a.txt", "aaa"), file("doc", "", ""), text("save", ""))
 	for _, seed := range []string{

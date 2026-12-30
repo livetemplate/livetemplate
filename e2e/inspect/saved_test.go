@@ -35,6 +35,7 @@ import (
 // main checkout.
 func startCommand(t *testing.T, args ...string) (port, commit string, log *syncBuffer) {
 	t.Helper()
+	client := clientFile(t)
 	bin := filepath.Join(t.TempDir(), "inspect-example")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/inspect-example")
 	build.Dir, build.Env = "../..", append(os.Environ(), "GOWORK=off")
@@ -54,7 +55,7 @@ func startCommand(t *testing.T, args ...string) (port, commit string, log *syncB
 		t.Fatal("the binary has no vcs.revision")
 	}
 	log = &syncBuffer{}
-	args = append([]string{"--addr", ":0", "--host", "host.docker.internal", "--client-bundle", os.Getenv("LVT_CLIENT_BUNDLE")}, args...)
+	args = append([]string{"--addr", ":0", "--host", "host.docker.internal", "--client-bundle", client}, args...)
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
