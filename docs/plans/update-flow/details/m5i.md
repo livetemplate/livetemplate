@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Next: the steps 1 to 4 of [Phase C](#phase-c-pocketbase).
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Done too: the steps 1 to 4 of [Phase C](#phase-c-pocketbase). Next: its step 5.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -146,7 +146,9 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - A new page always reads by itself, so a change without a signal shows there
     - If a rule or a filter reads a second collection, a change in that collection checks the full list | because: without this, a person who left a team kept the rows (ran). The `.Live` lists of today have this fault, and they get the same repair
     - A rule with the time, for example `@now`, checks the full list at each read | because: a row that is too old otherwise stays (ran)
-    - `store.Find` goes to new apps only when it is as fast as a `.Live` list
+    - `store.Find` goes to new apps, because it is as fast as a `.Live` list. The test had 100 users with 500 rows each. One change took 277 to 331 ms of the processor with `Find`, and 345 to 388 ms with `.Live` (ran)
+    - A sorted list with more than 50 rows checks the changed rows first. It reads all rows only if a row can have a different place. At most 15 lists read at the same time, because a new connection to SQLite cost more than the read of a row (ran). Both kinds of lists have this
+    - PocketBase checks a saved record with the rule that the record was loaded with. If a job loads a record, and the rule then changes, lvtpb itself tells the lists (ran)
 13. `lvt gen store` writes one Go type and one table for each collection. `Is` gives a filter, `To` a new value, and `Up` and `Down` the order.
     - because: `store.Tasks.Titel` does not compile, and the message names the file and the line (ran)
     - `Find`, `Create`, `Update` and `Delete` use the rules and the checks of PocketBase that lvtpb has. "Cannot be blank." arrives at the field `title` (ran)
@@ -189,6 +191,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - alternative: a line in the log | because: nobody reads it
 20. lvtpb moves the number of rows shown (`.Shown`) into the address, and its tag goes away. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran). This is a part of Phase C.
     - A second tab does not follow any more (owner, 2026-12-29)
+    - Until step 7, the button on a page with its own state changes the number, and `Mount` reads the longer list before the answer
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
@@ -235,7 +238,7 @@ An existing app takes these steps:
 | core | `kept_page.go` (new), `connection.go`, `mount.go`, `page_id.go`, `takeover.go`, `end_session.go` | 3 to 5 |
 | client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
-| lvt | `lvtpb/ownstate.go` (new), `lvtpb/typed.go` (new), `lvtpb/sources.go` (new), `lvtpb/hooks.go`, `lvtpb/livelist.go`, `lvtpb/liveclients.go`, `lvtpb/live.go`, `lvtpb/query.go`, `lvtpb/records.go`, `lvtpb/register.go` | 12, 13, 25 |
+| lvt | `lvtpb/ownstate.go` (new), `lvtpb/store.go` (new), `lvtpb/mountlist.go` (new), `lvtpb/hooks.go`, `lvtpb/livelist.go`, `lvtpb/liveclients.go`, `lvtpb/live.go`, `lvtpb/query.go`, `lvtpb/records.go`, `lvtpb/register.go` | 12, 13, 25 |
 | lvt | `lvtpb/gen_store.go` (new), `lvtpb/pagecmd.go`, `internal/starters/pocketbase/files/` | 14, 15, 20 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs, `examples/form-steps/` (new) | 1, 7, 18, 19, 21 |
 
@@ -294,18 +297,19 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 Steps 1 to 4, for all apps:
 
-- [ ] `TestPageOwnState` (new): a load, a socket, a link, a refresh, `Async` and the built-in actions on a page with its own fields.
-- [ ] `TestPageWrongState` (new): the app does not start in the cases of decision 25.
-- [ ] `TestMountWritesFirst` (new): a `Mount` that writes and then calls the `Mount` of lvtpb shows the new row.
-- [ ] `TestTyped` (new): create, find, update, delete, a relation, the error of one field, and a write from the dashboard. Also a create rule with `isset`, and `Find` with a filter text and a limit.
-- [ ] `TestTypedOwnAnswer` (new): the answer to an action has the row that the action wrote.
-- [ ] `TestTypedRules` (new): the rows go away when a member leaves a team, when a rule changes, and when a rule uses the time.
-- [ ] `TestTypedNoPage` and `TestTypedTwoApps` (new): `Find` in a job gives an error. Two apps in one process do not wake each other.
-- [ ] `TestOldCopy` (new): a job saves an older copy of a record that moved to a different list. Both lists are right. In the first trial, one stayed old (ran).
-- [ ] `TestSignalTransaction` (new): a rollback changes no page, and a slow hook of the app does not hold the signal.
-- [ ] `TestStoreRandom` (new): random users, teams, rules and writes by pages, jobs, the API and the dashboard. In the end, each open page equals a new page of its user. During the run, no page shows a row that its user could not read since its `Mount` began.
-- [ ] `BenchmarkTypedFind500x100` (new) is not slower than the same `.Live` list.
-- [ ] `BenchmarkLive_ManyLists` and `BenchmarkLive_Fanout100` are not slower than on the commit before.
+- [x] `TestPageOwnState` and `TestPageOwnState_Actions` (new): a load, a socket, a link, a refresh, `Async` and the built-in actions on a page with its own fields.
+- [x] `TestPageWrongState` (new): the app does not start in the cases of decision 25.
+- [x] `TestMountWritesFirst` (new): a `Mount` that writes and then calls the `Mount` of lvtpb shows the new row.
+- [x] `TestTyped` (new): create, find, update, delete, a relation, the error of one field, and a write from the dashboard. Also a create rule with `isset`, and `Find` with a filter text and a limit.
+- [x] `TestTypedOwnAnswer` (new): the answer to an action has the row that the action wrote.
+- [x] `TestTypedRules` (new): the rows go away when a member leaves a team, when a rule changes, and when a rule uses the time.
+- [x] `TestTypedNoPage` and `TestTypedTwoApps` (new): `Find` in a job gives an error. Two apps in one process do not wake each other.
+- [x] `TestOldCopy` (new): a job saves an older copy of a record that moved to a different list. Both lists are right. In the first trial, one stayed old (ran).
+- [x] `TestSignalTransaction` (new): a rollback changes no page, and a slow hook of the app does not hold the signal.
+- [x] `TestStoreRandom` (new): random users, teams, rules and writes by pages, jobs, the API and the dashboard. In the end, each open page equals a new page of its user. During the run, no page shows a row that its user could not read since its `Mount` began.
+  - The check during the run is for the lists that `Mount` reads. The `.Live` lists of today, and the name of an expanded user, have only the check at the end
+- [x] `BenchmarkTypedFind500x100` (new) is not slower than the same `.Live` list.
+- [x] `BenchmarkLive_ManyLists` and `BenchmarkLive_Fanout100` are not slower than on the commit before.
 
 Steps 5 to 8:
 
@@ -315,6 +319,9 @@ Steps 5 to 8:
 - [ ] `TestAddPocketBase` (new): each command of decision 15 adds PocketBase to this app, and it compiles. With a changed `start.go`, the command changes no file and shows the lines.
 - [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload.
 - Learn:
+  - `x.members ?= @request.auth.id` compares the text of the whole relation in PocketBase. The rule that works for a member is `x.members.id ?= @request.auth.id`.
+  - A list of today did not show a record that a job loaded before its rule changed. Only the random test found it, in about 1 of 30 runs.
+  - The browser tests found that the records of a new guest had no context. No unit test read with them.
 
 ### Phase F: the tags go away
 - Audit: count the fields again with the script, and read each one. Find a new place for the addresses of direct uploads and for the kept files of M5f. It must work with two servers. If there is none, the owner decides before the store goes.
@@ -377,6 +384,9 @@ A new attack tests the finished phase before it goes into a branch. This is the 
 - An app with PocketBase cannot have its data on several servers.
 - A write of a second process on the same data, or with SQL, sends no signal. The page shows it at the next load.
 - A rule that uses the time changes rows without a signal. The page shows it after the next change of the list, or at the next load.
+- An app can call `IgnoreUnchangedFields(true)` on a record. Two such saves at the same time can hide a new row from a list with a path value until its next read (read).
+- After `SignInGuest`, `Find` with Go types still acts as a visitor in the same request, and finds less (ran). The records that `SignInGuest` returns act as the guest.
+- PocketBase can delete more records because of one delete. The answer to this action can lack these other changes, and the page gets them right after it (read).
 - Core does not look for tags in an embedded state. So until step 7 of Phase C, a page with its own state forgets the number of "Show more" at a reload.
 - A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
 - A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. A mark from the client for a reconnect would close this gap.
