@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **A slow action that ends after it sends nothing to the session.** `TriggerAction` returns an error. Without a user ID, a `Publish` to `SelfTopic` is dropped. `Async` and `Stream` stop with their tab. A flash from before goes away.
   - **What it does:** it removes the stored fields of all paths. After the answer, the other open tabs of the session load again and start fresh. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
   - **If your action calls `store.Delete`, put `ctx.EndSession()` in its place.** `Delete` still works as before, but an open tab stores its fields again at its next action.
+  - **A tab that slept or had no network starts fresh too.** Core refuses its first request after the sign-out, with the close code 4001 or the status 410, and stores nothing of it. This also applies if the next person has signed in by then. It needs the new client.
+  - **An address for a direct upload from before the sign-out no longer works.** Core refuses the end of such an upload.
   - **Update the client too.** An older client connects again after up to 20 seconds, or at the next click. Then a field with the cursor can keep its text.
   - `docs/references/session.md` has more, also for several handlers and servers.
 
@@ -123,13 +125,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It has each action method that a browser can send, and says if the handler has `WithActionGuard`.
   - For an action that ran, it says if the page of that browser offered it, for example with a button or a form. A script can send an action that no element names.
   - It shows the time of `Mount`, and marks a time over 100 ms if `Mount` called no `Async`.
+- **`WithInspect` warns about a form or a row that does not say which record it shows.** If a different record then takes its place, the text that the user typed for the first one stays, and the next save writes it there. An action that waits can also go to the wrong record. The warning has the file, the line and the attribute to write:
+
+  ```html
+  <form name="save" data-key="edit-{{.ID}}">
+    <input type="hidden" name="id" value="{{.ID}}">
+  ```
+
+  - It looks at each form with a hidden field `id`, and at each row of a list with such a field or a field to fill in. A form for a new record gives no warning.
+  - Two elements beside each other need different values. If a list on the page also has the record, write for example `edit-` before the id in the form.
 - **An update can use everything that `html/template` can.** `html/template` now runs each update too. A template with `{{break}}`, `{{continue}}`, or a range over a number, a channel or an iterator sent the full page each time, and now sends only the changes.
 - **A method of the state can have arguments**: `{{$.Class .ID}}`.
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
 - **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template. After each update, the server checks its own message. If a stage of the server made the page wrong, the record and the log name this stage, and its rule if there is one.
 
 - **`ctx.EndSession()` ends a session**, for a sign-out. See the first point of "Breaking". The close code of the other tabs is `WSCloseSessionEnded` (4001).
-  - It also works in `Mount`, for a sign-out page: one time for each page load or link. A tab with such a page only connects again, and its close code is `WSCloseServiceRestart` (1012).
+  - It also works in `Mount`, for a sign-out page: one time for each page load or link. A tab with such a page empties itself and connects again, without a page load.
 - **An update can change the attributes of `<html>` and `<body>`.** An action in one of these tags, such as `<html lang="{{.Lang}}">` or `<body class="{{if .Dark}}dark{{end}}">`, now follows the state. Before, it changed only after a reload. A class or an attribute that a script added stays. It needs the client release that knows `tags`.
 - **The action `__full__` gives the full page.** The client sends it over the WebSocket after an update that it could not apply. The state and the errors of the fields stay.
 - **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of a `Stream` has the number of the action that started it.
@@ -195,13 +206,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.
 
-- **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket. If a different action of this page needs more than 0.1 seconds, the form does not wait for it: the method runs at once, after `Mount`, and the page then takes what it changed. The answer to the form brings the update, as before, and has only what changed. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
+- **A form with a file uses the data of its open page.** If a page has a WebSocket, the client sends a form with a file over HTTP. The action then ran on a new page, so fields without a tag were empty. The next click also wrote the old stored fields over the change of the action. Now the action runs on the page of the WebSocket. If a different action of this page needs more than 0.1 seconds, the form does not wait for it: the method runs at once, after `Mount`, on the plain fields of the page and on the lists that `Mount` loads. The page then takes what it changed. The answer to the form brings the update, as before, and has only what changed. It needs the client release that sends `X-Lvt-Page`. The changes for an app:
   - `Mount` runs before core reads the file, as before, but its data do not come to the page. If `Mount` or `BeforeMount` returns an error, core refuses the form, and neither the method nor `OnUpload` runs. So a check in `Mount` also protects a form of an open page. A click over a WebSocket runs no `Mount`, so a right that can go away needs `WithActionGuard` too.
   - While the file still arrives, other actions of the page run, and the action with the file then sees their changes.
   - The answer over HTTP has the status 200 and the update, so middleware can compress it. The WebSocket gets a short message at the same moment, so no other update comes between. If a time limit ended the request before the method, the WebSocket brings the update. The status is then 204, if the handler can still write.
   - If the cookies of the form are not those of the WebSocket, for example after a login in a different tab, the action runs for the person of the form. `Mount` runs first, and the open page takes nothing. The flash and the cookies of known visitor counters do not count.
   - After `ctx.Redirect` with 301, 302 or 303 to a different page, the status is 200. The body is `{"location":"/new","done":true}`, and the header `X-Lvt-Location` has the address too. `done` says that the method worked, and the client then fires `lvt:success`. The client loads that page, and the page shows the flash. After a redirect to the page itself, core runs `Mount` as for a new load and sends the page. If the app has `OnConnect`, or if the method sets a cookie, the browser loads the page as before. 307 and 308 stay as before. After such a load, `ctx.ConnectRequest()` has the new address. Middleware that counts redirects by their status can look for this header. If the WebSocket closes during the action, the answer has the full page.
-  - If the page connects again while the action runs, or less than 10 seconds after it, the new WebSocket shows what the action changed. This is also true for fields without `lvt:"persist"`, for errors and for the flash. A newer value that `Mount` loaded stays. A field with a map is not taken over, and a connection with a different login takes nothing.
+  - If such a method and the slow action change the same data, `Mount` runs again on the open page and decides. So `Mount` must load the rows that both change. If it keeps the rows that the page has, only one of the two changes stays.
+  - If the page connects again while the action runs, or less than 10 seconds after it, the new WebSocket shows what the action changed. This is also true for fields without `lvt:"persist"`, for errors and for the flash. A newer value that `Mount` loaded stays. A field with a map is not taken over. Core does not see a change in the same list or map, so `Mount` runs one more time after the action. A connection with a different login takes nothing.
   - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
   - If the guard returns `ErrNotFound`, the status is 404 in each case.
   - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 503. If the action itself calls it, the other tabs load again after the answer.

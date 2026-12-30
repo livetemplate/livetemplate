@@ -299,7 +299,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 - [ ] `/simplify` on the diff.
 - [ ] `git grep -nE '__(ping|full|navigate|inspect)__|"pong"|X-Lvt-|"lvt-flash"|upload_(start|chunk|complete)' -- '*.go' ':!*_test.go'` finds one definition for each name. `serverMessages` has the redirect of a WebSocket and the events.
-- [ ] `cross-repo-test.yml` takes the client branch with the same name, as it does for lvt, and sets `LIVETEMPLATE_FIXTURES_DIR` for `npx jest wire-types`. Today it does neither (read). It runs only for a pull request and on `main`, so its first run comes at the release.
+- [ ] `cross-repo-test.yml` takes the client branch with the same name, as it does for lvt, and sets `LIVETEMPLATE_FIXTURES_DIR` for all tests of the client. The file does both since 2026-12-30. It runs only for a pull request and on `main`, so its first run comes at the release.
 - [ ] `TestCodeNamesInDocs` passes.
 - [ ] `go test ./inspect -run TestRoadmapTable` passes with the new text of rule `r4` and the new rule of list `o`. A record of an action that redirects shows `r4`.
 - [ ] A new example of docs has three parts: a save that opens the list, a scroll to a new row, and the cursor in a wrong field. Its Chrome test runs with and without a WebSocket.

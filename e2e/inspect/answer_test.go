@@ -71,7 +71,7 @@ func TestInspectPrivate(t *testing.T) {
 	rec := inspect.NewRecorder(inspect.Info{}, nil)
 	url := serveApp(t, clientBundle(t), `<!DOCTYPE html><html><head><title>P</title></head><body>
 <p>{{.Class}}</p>{{if not .Hide}}<div class="box"><span data-lvt-redact="card" class="c{{.Class}}">{{.Hint}}</span><input name="card" data-lvt-redact class="c{{.Class}}"></div>{{end}}
-<button name="mark">Mark</button><button name="text">Text</button><button name="hide">Hide</button><script>localStorage.setItem("lvt-redact:"+document.querySelector("[data-lvt-id]").dataset.lvtId+":card","`+secret+`")</script><script src="/client.js"></script></body></html>`,
+<button name="mark">Mark</button><button name="text">Text</button><button name="hide">Hide</button><script>sessionStorage.setItem("lvt-redact:"+document.querySelector("[data-lvt-id]").dataset.lvtId+":card","`+secret+`")</script><script src="/client.js"></script></body></html>`,
 		privateCtrl{}, &privateState{Hint: "hidden"}, lt.WithInspect(rec))
 	ctx, s := startTab(t, func() string { return "the server runs in the test" })
 	if err := chromedp.Run(ctx, chromedp.Navigate(url)); err != nil {

@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -500,7 +501,9 @@ func TestFileFormCalls(t *testing.T) {
 			time.Sleep(pause)
 			close(body.wait)
 		}()
-		wantStatus(t, "a form with a file", p.sendFile(t.Context(), body, contentType, 0), http.StatusOK)
+		got := p.sendFile(t.Context(), body, contentType, 0)
+		wantStatus(t, "a form with a file", got, http.StatusOK)
+		p.token = cmp.Or(got.header.Get(pageHeader), p.token)
 		receive(t, "the path", s.c.paths)
 		return store.gets.Load() - gets, store.sets.Load() - sets
 	}

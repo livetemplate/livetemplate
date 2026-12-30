@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go/modules/redis"
 )
@@ -33,11 +34,11 @@ func IsDockerAvailable() bool {
 	return dockerAvailable
 }
 
-// SkipIfNoDocker skips the test if Docker is not available.
+// SkipIfNoDocker skips the test if Docker is not available. In CI it fails.
 func SkipIfNoDocker(t testing.TB) {
 	t.Helper()
 	if !IsDockerAvailable() {
-		t.Skip("Docker not available, skipping test")
+		partner.Missing(t, "Docker")
 	}
 }
 

@@ -30,7 +30,7 @@ These files are the package `livetemplate`, which an app imports.
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |
 | `posted.go` | An action over HTTP that runs on the page of the WebSocket, its files, and the progress of an upload |
-| `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs |
+| `takeover.go` | What a form with a file changed, for a new WebSocket that opens while the form runs, and for the page if the form ran beside a slow click |
 | `state.go` | `AsState`, and the fields that stay after a reload (`lvt:"persist"`) |
 | `opened_pages.go` | Which page a session loaded last, and which pages have an open tab on each server. So a page starts fresh after a visit to a different one |
 | `stored_fields.go` | What a tab knows about its stored fields, which record a request reads, and what a save does with the record that it finds |
@@ -96,6 +96,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/parse/list.go` | Makes a list from its rows, and picks the rule for the keys |
 | `internal/parse/keys.go` | Reads the key of a row |
 | `internal/parse/keyless.go` | Finds the lists whose rows only seem to have a key, for the warning of `New` |
+| `internal/parse/records.go` | Finds the forms and rows that do not say which record they show, for the warning of `New` with `WithInspect` |
 | `internal/parse/lists.go` | The rules that each list used, for a record |
 | `internal/parse/origin.go` | The file, the line and the action of each slot, for a record |
 | `internal/parse/check.go` | Compares the HTML of a tree with the text of `html/template` |

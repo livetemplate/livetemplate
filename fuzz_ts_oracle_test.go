@@ -11,6 +11,7 @@ import (
 	"github.com/livetemplate/livetemplate/internal/fuzz/app"
 	"github.com/livetemplate/livetemplate/internal/fuzz/invariants"
 	"github.com/livetemplate/livetemplate/internal/fuzz/mutations"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 	"pgregory.net/rapid"
 )
 
@@ -31,11 +32,8 @@ func getTSOracle(t *testing.T) *invariants.TypeScriptOracle {
 		globalTSOracle, globalTSOracleErr = invariants.NewTypeScriptOracle(clientDir)
 	})
 
-	if globalTSOracleErr != nil && invariants.OracleRequired() {
-		t.Fatalf("TypeScript oracle not available: %v", globalTSOracleErr)
-	}
 	if globalTSOracleErr != nil {
-		t.Skipf("TypeScript oracle not available: %v", globalTSOracleErr)
+		partner.Missing(t, "the client: "+globalTSOracleErr.Error())
 	}
 
 	return globalTSOracle

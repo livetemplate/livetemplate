@@ -231,10 +231,6 @@ func (o *TypeScriptOracle) Close() error {
 	}
 }
 
-// OracleRequired says that a test must fail, and not skip, without a client.
-// scripts/check-pair.sh sets it.
-func OracleRequired() bool { return os.Getenv("LIVETEMPLATE_ORACLE_REQUIRED") == "1" }
-
 // FindClientDir locates the TypeScript client directory containing oracle-server.js.
 // When LIVETEMPLATE_CLIENT_DIR is set, it looks only there, so that a wrong
 // path does not test another client without a word.

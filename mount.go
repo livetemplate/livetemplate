@@ -305,6 +305,8 @@ type connState struct {
 	groupID      string                 // Session/group ID for this connection
 	over         bool                   // The store refused a save, because the session ended.
 	ended        bool                   // The last Mount of this page, or its load, ended the session.
+	token        pageToken              // What the browser said about the page, and its stamp.
+	renewed      bool                   // The browser does not have the new stamp yet.
 	life         atomic.Pointer[sessionLife]
 	carried      url.Values               // the flash that the request brought in its cookie
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
@@ -328,7 +330,7 @@ type connState struct {
 }
 
 func (c *connState) nameInPage() string {
-	name := pageToken{name: c.pageName, hasEnded: c.ended}.String()
+	name := pageToken{name: c.pageName, hasEnded: c.ended, began: c.token.began}.String()
 	if c.isFull {
 		name += fullMark
 	}
@@ -916,6 +918,23 @@ func (q *pageRequest) open() bool {
 		pageName: cmp.Or(known.id, pageName),
 		known:    known,
 		ended:    q.token.hasEnded || isAssetRequest, // the browser itself asks for favicon.ico after each load
+		token:    q.token,
+	}
+	asked := false
+	if !connSt.isProven(h) {
+		isOld, err := h.isOld(ctx, q.token.began)
+		if isOld && q.token.name != "" {
+			refuseOld(w)
+			return false
+		}
+		if isOld {
+			connSt.token.began = pageStamp{} // a load; the client sees the new stamp and drops the old text
+		}
+		asked = err == nil
+	}
+	connSt.begin(h, q.opened)
+	if asked && r.Method == http.MethodPost && q.token.name != "" {
+		connSt.proven(w)
 	}
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
@@ -1081,6 +1100,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// Handle HEAD request for capability check
 	if r.Method == http.MethodHead {
+		if isOld, _ := h.isOld(r.Context(), token.began); isOld {
+			w.Header().Set(endedHeader, "1")
+		}
 		return
 	}
 
@@ -1143,7 +1165,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
 			page := token.opened()
-			page.hasEnded = page.hasEnded || q.connSt.ended
+			page.hasEnded, page.began = page.hasEnded || q.connSt.ended, q.connSt.token.began
 			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
 				page.name = q.connSt.pageName
 			}
@@ -1574,7 +1596,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	if number != 0 { // the browser has a WebSocket, but not here
 		q.connSt.ownTab, q.connSt.userID = token.String(), userID
 	}
-	h.answerAction(&p, newTurn("http", 0), token, q.start) // a request has only one answer, so the browser needs no number
+	h.answerAction(&p, newTurn("http", 0), token) // a request has only one answer, so the browser needs no number
 	if stranger != nil {
 		stranger.Behind.Store(true)
 	}
@@ -1598,7 +1620,7 @@ func fileErrors(refused error, ended []FieldError) map[string]string {
 
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
-func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start any) {
+func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	defer h.closeTabs(&t.end, p.groupID, p.conn)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
@@ -1608,8 +1630,8 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken, start 
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
-			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads,
-		}, fieldsOf(start), fieldsOf(before))
+			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
+		}, fieldsOf(before))
 	}
 	if p.waited != nil {
 		p.waited.waits(false)
@@ -3082,13 +3104,14 @@ func (h *liveHandler) reconstructHTTPUploadComplete(ctx context.Context, body []
 		return msg.UploadName, fieldErrs, nil
 	}
 	var unknown []upload.CompletedEntryMeta
-	var storeErr error
+	store := coreStore{h.config.SessionStore}
+	ended, storeErr := store.mark(ctx, store.session(groupID))
 	for _, meta := range msg.Entries {
 		file, err := h.directUpload(ctx, directFileKey(groupID, page, msg.UploadName, meta.Ref, meta.ClientName))
 		if err != nil {
 			storeErr = err
 		}
-		if file.ID == "" {
+		if file.ID == "" || storeErr != nil || !versionTime(file.version).After(versionTime(ended)) { // an address from before a sign-out
 			unknown = append(unknown, meta)
 			continue
 		}

@@ -5,16 +5,14 @@ import (
 	"testing"
 
 	"github.com/livetemplate/livetemplate/internal/build"
+	"github.com/livetemplate/livetemplate/internal/testutil/partner"
 )
 
 func findClient(t *testing.T) string {
 	t.Helper()
 	dir, err := FindClientDir()
-	if err != nil && OracleRequired() {
-		t.Fatal(err)
-	}
 	if err != nil {
-		t.Skip("TypeScript client not found:", err)
+		partner.Missing(t, "the client: "+err.Error())
 	}
 	return dir
 }
