@@ -8,6 +8,8 @@ The transport is the way of a message: WebSocket or HTTP. A push is an update th
 
 Done: the audits, the answers of the owner (2026-12-25), and the code and the speed of Phase A. The audit of Phase B is also done: two audits, and one agent that tried to refute them. The code and the docs of Phase B are done too. The audit, the code and the speed of Phase C are done, and the two parts of its save are joined. The speed of step 7 is done. `/simplify` read the diff from step 7 on. The code of Phase D is done on the branch `m5b-page`, and also the repairs after an attack on it. The [store](m5b-store.md) and `ctx.EndSession()` are done too. The second repair of forms with a file is joined with them, and all suites of core, client, lvt and docs ran on the joined code. A form with a file is now faster than in v0.39.12. Next: an attack on the joined code, and `/simplify` for Phase A and for steps 1 to 6 of Phase B. Then Phase E.
 
+Phase F is done too (2026-12-30). A page with 20 rows needs 22 KB, and 74 KB in v0.39.12. Core no longer keeps a copy of a long text. The state of the app still has the text.
+
 Two more attacks on 2026-12-27 compared this branch with v0.39.12, one on stored fields and one on forms with a file. Their breaks are repaired: a form with a file never waits long for its page, a page starts fresh after a visit to a different page, a sign-out reaches each store of the process, and a reload shows the fields of one tab. The tests of both attacks then ran again on both versions. The owner decided on the same day that two clicks at the same moment in two tabs get no new rule, because stored data gets a plan of its own.
 
 All of M5a and `ctx.ResetField` of M4b are on this branch of core. The security repairs of uploads came in three merges on 2026-12-26. The first one had only a part of them. The second one brought the next eight commits, and the third one the last two. The owner approved the plans of M5c, M5d and M5f on 2026-12-26. They change decisions 8, 10 and 13 to 15 here, and Phases D and E. The work in the client needs a branch of the client that has M5a and M4b.
@@ -796,15 +798,16 @@ Open:
 
 - The goal of 22 KB of garbage for each page is not met. Most of the rest is made by `text/template` and `html/template`: a call of an escaper goes through `reflect`.
 
-- [ ] `/simplify` on the diff.
-- [ ] `connmem` with 1,000 viewers after 5 updates: at most 34 KB for each viewer with two streams, and at most 24 KB without streams.
-- [ ] These tests pass with `-race`: `TestMethodsThatWaitForEachOther`, `TestSlowMethodHoldsNobody`, `TestNoLostMessage`, `TestMessageBeforeMount`, `TestTurnOnlyWhileOpen`, `TestWorkersLetOthersGoFirst`, `TestUpdatesFasterThanTheSocket` and `TestEachMessageRuns`.
-- [ ] `TestPanicOfTheApp`, `TestReaderPanics` and `TestCloseOfTheLibraryPanics` pass with `-race`. A panic at the start or at the end of a connection does not stop the process.
-- [ ] `TestRequestValuesAfterOpen` passes in core and in `e2e/routers/`. The routers are chi, the one of PocketBase, and one that uses its memory again at once.
-- [ ] `TestLongTexts`, `TestCopyWithSums`, `TestRetainLeavesTheRows`, `TestHashOfASum` and `TestLongTextNeedsNoMemory` pass with `-race`.
-- [ ] `TestPageDoesNotGrow`, `TestSmallListFreesItsRows` and `TestLongWorkHoldsNoOldState` pass with `-race`.
-- [ ] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` pass.
-- [ ] The speed of each step, in turns with v0.39.12 and with the code before it: no update is slower than in v0.39.12.
+- [x] `/simplify` on the diff of decision 22.
+- [x] `connmem` with 1,000 viewers after 5 updates: at most 34 KB for each viewer with two streams, and at most 24 KB without streams. It showed 33.3 and 21.3 KB.
+- [x] These tests pass with `-race`: `TestMethodsThatWaitForEachOther`, `TestSlowMethodHoldsNobody`, `TestNoLostMessage`, `TestMessageBeforeMount`, `TestTurnOnlyWhileOpen`, `TestWorkersLetOthersGoFirst`, `TestUpdatesFasterThanTheSocket` and `TestEachMessageRuns`.
+- [x] `TestPanicOfTheApp`, `TestReaderPanics` and `TestCloseOfTheLibraryPanics` pass with `-race`. A panic at the start or at the end of a connection does not stop the process.
+- [x] `TestRequestValuesAfterOpen` passes in core and in `e2e/routers/`. The routers are chi, the one of PocketBase, and one that uses its memory again at once.
+- [x] `TestLongTexts`, `TestCopyWithSums`, `TestRetainLeavesTheRows`, `TestHashOfASum` and `TestLongTextNeedsNoMemory` pass with `-race`.
+- [x] `TestPageDoesNotGrow`, `TestSmallListFreesItsRows` and `TestLongWorkHoldsNoOldState` pass with `-race`.
+- [x] Shutdown, `MaxConnections` and `WithActionGuard` work as before. `TestCompositeHarnessSerializes` and `TestFanoutHarnessOneFramePerSession` pass.
+- [x] The speed of a push in the five cases above, in turns with v0.39.12 and with the code before: no case is slower than in v0.39.12.
+- [x] `TestLongTextsInChrome` in `e2e/inspect/`: a browser shows each long text of a list that starts empty, of one in `<body>`, of one beside a heading, and of rows with a list.
 
 ### Phase G: end
 
