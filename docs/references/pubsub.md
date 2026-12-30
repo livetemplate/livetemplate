@@ -101,7 +101,7 @@ type KeySharer interface {
 
 `RedisBroadcaster` keeps the secret in the key `livetemplate:secret`, without an end time. Core asks for it only if an upload field has the mode Direct. If Redis is away, each instance uses a secret of its own and asks again later, at most each 10 seconds. An instance also accepts the last two secrets of before, so a change of the key does not stop the uploads that run.
 
-Whoever can read this key can make an address that core accepts, so protect Redis as you protect your sessions there. To change the secret, stop all instances, delete the key, and start them again.
+Whoever can read this key can make an address that core accepts, so protect Redis as you protect your sessions there. To change the secret, stop all instances, delete the key, and start them again. A Direct upload without a WebSocket that runs at that time must start again.
 
 ## What an Instance Can Send
 

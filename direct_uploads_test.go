@@ -117,9 +117,17 @@ func TestSealedForged(t *testing.T) {
 	for _, f := range forged[len(raw):] {
 		wantRefused(t, p.complete(url, "doc", f))
 	}
+	for _, end := range []string{`\x"}]}`, `","size":"x`, ``, `"}]}}`} {
+		answer := p.post(url, "complete", `{"action":"upload_complete","upload_name":"doc","entries":[{"client_name":"a.txt","sealed":"`+good+end)
+		if strings.Contains(answer, good[len(good)-8:]) || strings.Contains(answer, good[:8]) {
+			t.Errorf("the error has the text of the browser: %.500s", answer)
+		}
+	}
 	wantAccepted(t, p.complete(url, "doc", file), file)
-	if log := logged.String(); strings.Contains(log, good[:20]) || strings.Contains(log, file.External.URL) {
-		t.Errorf("the log has the file: %.1000s", log)
+	for _, private := range []string{good[:8], good[len(good)-8:], file.External.URL, string(ownSecret), fmt.Sprintf("%x", ownSecret), base64.RawStdEncoding.EncodeToString(ownSecret), fmt.Sprintf("%d", ownSecret)} {
+		if log := logged.String(); strings.Contains(log, private) {
+			t.Errorf("the log has the file or the secret: %.1000s", log)
+		}
 	}
 }
 

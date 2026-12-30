@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
@@ -230,7 +231,8 @@ func ParseUploadCompleteMessage(data []byte) (*UploadCompleteMessage, error) {
 func ParseUploadCompleteHTTPMessage(data []byte) (*UploadCompleteHTTPMessage, error) {
 	var msg UploadCompleteHTTPMessage
 	if err := jsonutil.API.Unmarshal(data, &msg); err != nil {
-		return nil, fmt.Errorf("failed to parse upload_complete message: %w", err)
+		// The text of err has a part of the message, and a sealed file must not go into an error.
+		return nil, errors.New("failed to parse upload_complete message")
 	}
 	if msg.UploadName == "" {
 		return nil, fmt.Errorf("upload_name is required")

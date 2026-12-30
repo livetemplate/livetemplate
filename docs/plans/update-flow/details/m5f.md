@@ -133,8 +133,8 @@ The progress moves, the page stays usable, and an error names its file:
       - If Redis is away, each server has its own secret. Core asks again at the next start, or at an end that it cannot open, but at most each 10 seconds. It also accepts the two secrets before the last one. Ends that arrive during a question wait for its answer, for 2 seconds at most
       - Without a broadcaster, an upload that ends after a restart or on a different server is "missing", and decision 8 sends the file again
     - The speed over HTTP, against the code before (ran, 2026-12-30, with addresses of 500 letters):
-      - A start for one file: 50 and not 51 microseconds. For 100 files: 1.95 and not 1.93 ms. The answer for 100 files has 159 KB and not 72 KB
-      - An end for one file: 62 and not 56 microseconds. For 100 files: 1.3 and not 1.6 ms
+      - A start for one file: 50 microseconds, as before. For 100 files: 1.96 and not 1.92 ms. The answer for 100 files has 159 KB and not 72 KB
+      - An end for one file: 59 and not 56 microseconds. For 100 files: 1.1 and not 1.6 ms
     - A text that comes two times is accepted two times, as today. The client can thus repeat a request whose answer got lost
     - alternative: a signature on the address itself | because: the storage signs the address, and a change breaks it. An app can also have its own uploader that reads it
     - alternative: a table in the memory of the server | because: it needs limits for each browser, and it fails with two servers
@@ -298,7 +298,7 @@ The first commit is the sealed record of decision 11 for direct uploads, in core
 - [ ] `TestGeneratedAppSlowUpload` (new): a file that needs 20 s arrives, in an app from each kit.
 - [ ] `TestClickDuringUpload` (new): while a body or `OnUpload` waits, an action of the same page gets its answer. This runs with and without a WebSocket, and with `-race`.
 - [ ] `TestStateAfterBody` of M5b Phase E still passes with the new reader.
-- [ ] The sealed record: `TestSealedForged` for each changed byte and a cut record, and `TestSealedScope` for a different session, user, page, field or handler. `TestSealedEnds` for one that is too old. `TestSealedOnOtherServer` has two servers with one Redis and a restart, and `TestSealedSecretComesBack` a Redis that is away or lost the key. `TestDirectUploadInChrome` runs each way in Chrome.
+- [ ] The sealed record: `TestSealedForged` for each changed byte and a cut record, and `TestSealedScope` for a different session, user, page, field or handler. `TestSealedEnds` for one that is too old. `TestSealedOnOtherServer` has two servers with one Redis and a restart, and `TestSealedSecretComesBack` a Redis that is away or lost the key. `TestDirectUploadInChrome` runs each way in Chrome. None runs the action (open: over HTTP, `Upload<Field>Complete` still runs with no file, as before).
 - [ ] `TestKeptFiles` (new): each case of decision 10, also a start that replaces a file that an action already used. The file of the app stays. An Async that reads the file after the action still finds it. A field with `MaxEntries: 1` has at most 10 files on the disk.
 - [ ] `TestKeptFileOfOther` (new): an id from a different session, page or field gives "missing", and the action does not run.
 - [ ] `TestActionGuard_UploadStartOverHTTP`, `TestDirectUpload_CompleteOverHTTP` and `TestDirectUploadsAtTheSameMoment` still pass. The tests about a store that is slow, behind or full go with it.
