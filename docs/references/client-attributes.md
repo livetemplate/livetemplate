@@ -114,6 +114,8 @@ Prefer the `name` of a button or of the form, because both work as standard HTML
 
 > **Note:** The form field name `action` is **not** reserved. A form field `<input name="action" value="approve">` flows through to `ActionData` as normal data. Use the `name` of the submit button or of the `<form>` for routing.
 
+> **Note:** Do not give a form the name of a property of `document`, for example `createElement`, `querySelector` or `addEventListener`. The browser then gives the form in place of the property, so the client stops. The name `title` works.
+
 ### Opt-Out
 
 Forms that should NOT be auto-intercepted (external URLs, downloads):
@@ -216,7 +218,13 @@ Give each row that has a form or an action a `data-key`, and also a form that sh
 
 <!-- Scroll events -->
 <div lvt-on:window:scroll="loadMore" lvt-mod:throttle="100">
+
+<!-- A click anywhere closes the menu -->
+<button name="open">Menu</button>
+{{if .IsOpen}}<ul lvt-on:window:click="close"><li>...</li></ul>{{end}}
 ```
+
+Put `lvt-on:window:click` inside the `{{if}}` that shows the menu. If it is always in the page, the click that opens the menu also closes it.
 
 ---
 

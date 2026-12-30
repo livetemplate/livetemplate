@@ -41,7 +41,8 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
 |---|---|---|---|
 | Clicks Delete in a form, in a row with `lvt-on:click` | `open` and `delete` | `delete` | 4 |
 | Clicks a submit button with `lvt-on:click="preview"` | `preview`, then `save` | `preview` | 4 |
-| Presses Enter in a form whose first button is this Preview button | `preview`, then `save` | `save` | 4 |
+| Presses Enter in a form whose first button is this Preview button, with a Save button after it | `preview`, then `save` | `save` | 4 |
+| Presses Enter in a form whose only submit button has `lvt-on:click="add"`, and nothing names an action | `add`, then `submit` | `add` | 4 |
 | Clicks a label with a checkbox, in a row or with its own `lvt-on:click` | The action runs two times | One time | 4 |
 | Ticks a checkbox with `lvt-on:change` or `Change()`, in a row with `lvt-on:click` | `open` and `toggle` | `open` and `toggle`, as today | 4, 14 |
 | Presses Enter in a field with `lvt-key="Enter"`, in a form | The action without the text, then the submit | One action, with the text | 4 |
@@ -98,8 +99,8 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
    - A submit button belongs to its form, so the row around it gets nothing
      - alternative: both, as today and in LiveView (read) | because: a click on Delete also opens the row
    - A submit button with its own `lvt-on:click` sends this action, and the form stays. If the submit has the same action, only the submit goes, because it has the fields
-   - Enter in a field clicks the first submit button (ran). This click does not count as `lvt-on:click` if the form or the button names an action. So Enter still saves if the first button is Preview. The client knows this click: it comes from the browser during an Enter, has `detail` 0, and the focus is not on the button (ran in Chrome)
-     - If nothing names an action, Enter runs the `lvt-on:click` of this button, as the released client does. Decided by the lead on 2026-12-30
+   - Enter in a field clicks the first submit button (ran). This click does not count as `lvt-on:click` if the form or the button names an action, or if the form has another submit button that is enabled and has no `lvt-on:click`. The other button can be outside the form, with `form=`. So Enter still saves if the first button is Preview. The client knows this click: it comes from the browser during an Enter, has `detail` 0, and the focus is not on the button (ran in Chrome)
+     - If none of this is so, Enter runs the `lvt-on:click` of this button, as the released client does. Decided by the lead on 2026-12-30
        - alternative: the submit goes as `submit` | because: a form such as `<form><input><button lvt-on:click="add">` then showed "This action does not exist"
        - The cost: an app that also has a method `Submit` gets only the action of the button. The released client sent both
    - A select that sends its `change` takes the click from the row. Chrome sends the click of the row first (ran), so the client must look ahead
@@ -127,8 +128,8 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
    - `lvt-form:disable-with` also works on a button outside a form
    - A button outside a form gets its focus back after the lock
      - alternative: none considered | because: a keyboard user cannot press it a second time otherwise
-   - A button outside a form shows its icon again after `lvt-form:disable-with`. It does not if the server wrote something else. The text of the server also stays in a form
-     - alternative: none considered | because: after the lock, only the text came back
+   - `lvt-form:disable-with` keeps the nodes of the button, and gives them back after the answer, in a form and outside. It does not if an update or a script wrote in the button during the wait. Patch tells it when an update writes there
+     - alternative: compare the text of the button with the text of the wait | because: the server can write the same text, for example "Working"
 8. `lvt-on:submit` gets the rules of each other submit: `lvt-form:no-intercept`, the button and its value.
 9. The browser sends a form to a different server. It also sends a form without any action name whose `method` is `get` or whose `action` has a different path. `lvt-on:submit` counts as an action name in both cases.
    - alternative: `lvt-form:no-intercept` on each such form | because: a search form of plain HTML then reports a success and does nothing (known gap of M5b)
@@ -169,9 +170,10 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
     - because: the type depends on the digits today. The id `61977923` arrives as a number and `6197a923` as text (ran). `Bind` and `GetString` repair this, but code that reads the raw data does not
     - Fields with one name, and a select with more than one choice, send a list. **Owner, 2026-12-28.** Only fields inside the app, or inside the element that names the action, count for this list. Their edits then count as sent (known gap of M4b)
       - alternative: fields with one name count anywhere on the page | because: the page around the app can have a checkbox with the same name
-    - A Go type for one value takes the last value of a list, and an empty list counts as missing. **Owner, 2026-12-30.** This is for `Bind` and for `GetString`, `GetInt`, `GetFloat` and `GetBool`. `Get` gives the list. A type with its own `UnmarshalJSON` gets the list first, and the last value if it refuses the list
+    - A Go type for one value takes the last value of a list, and an empty list counts as an empty field. So `Bind` sets a string to an empty text, and a number keeps its value. **Owner, 2026-12-30.** This is for `Bind` and for `GetString`, `GetInt`, `GetFloat` and `GetBool`. `Get` gives the list. A type with its own `UnmarshalJSON` gets the list first, and the last value if it refuses the list
       - alternative: `Bind` gives an error | because: a slider with a number field beside it works in the released client
-      - `ValidateForm` checks each value of the list. A required field needs a text in the last one
+      - `ValidateForm` checks the last value of the list, as `Bind` reads it. An empty list is an error for a required field
+        - alternative: it checks each value | because: a form with two fields of one name passed in the released version, and only the last one counted
 16. If two sources have the same name, the clicked button wins over the field, and the field wins over the `data-*` of its form.
     - because: a button with `data-id` in a row says more than a hidden field. It is so today (ran)
 17. Core reads what HTML sends without JavaScript:
@@ -462,7 +464,7 @@ Rules `e`, which element and which action. The client asks each element from the
 
 | | When | Then |
 |---|---|---|
-| e1 | A click that Enter in a field made. Not if no name says what the submit does and the button has its own `lvt-on:click` | no action. The submit follows |
+| e1 | A click that Enter in a field made. Not if no name and no other button says what the submit does, and the button has its own `lvt-on:click` | no action. The submit follows |
 | e2 | The element has `lvt-on:` for this event, and its key fits. Not if its form sends the same action with this act | its value. For a key without `lvt-key`, the client also asks on, and this is not the action of the act |
 | e3 | A click on a button with a name, outside a form | the name of the button |
 | e4 | A submit | the name of the button, of the form, or `submit` |

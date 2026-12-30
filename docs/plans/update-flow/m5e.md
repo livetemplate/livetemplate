@@ -55,7 +55,7 @@ No new attribute is necessary. Today, the first two examples do not work, and th
 Before I change the pages, I search our own apps, the docs and the generator for each of these cases. An app gets no warning at its start, except for question 6. The changelog names each case.
 
 - An app that needs two actions from one click gets only one. The action of the element nearest to the click wins. A link with an action still runs the action and opens its page.
-- A submit button with its own `lvt-on:click` runs only this action, and does not send the form. Enter in a field still sends the form, if the form or the button has a name for its action. If not, Enter runs only the action of the button.
+- A submit button with its own `lvt-on:click` runs only this action, and does not send the form. Enter in a field still sends the form, if one of these is true: the form or this button has a name for its action, or the form has another submit button without `lvt-on:click`. If not, Enter runs only the action of the button.
 - A field with its own `lvt-on:input` or `lvt-on:change` does not go to `Change()` any more. An app whose `Change()` reads it must call the same code from both methods.
 - `Change()` gets no field from an element with `lvt-ignore`. Today it gets a select there, and a field whose value the template writes.
 - A Go type of your own that reads only a JSON number, for example `*big.Int`, gives an error for the value of a button. It gets text (question 2).
@@ -65,6 +65,8 @@ Before I change the pages, I search our own apps, the docs and the generator for
 - If Go code reads a checkbox as a string, an unticked one gives an empty text. Today it gives the text "false".
 - A project that imports the npm package must now call `connect` itself. Without this call, the page shows, but no button works. Nothing changes for the script tag, which our docs and generator use.
 - An app can add its own attributes with `registerAttribute`. Their setting `delegatedEvents` has no effect any more, because each event works without it.
+- A page script can replace `liveTemplateClient.send` and drop a message. Then no answer comes, so a button with `lvt-form:disable-with` outside a form stays locked too. Such a page must not use `lvt-form:disable-with` for this message.
+- A click on a link waits for a save that is not finished. If the user presses Back during this wait, the browser can go one page further back than today. The save arrives.
 - The questions 1, 5, 6 and 8 show more changes.
 
 ## The questions

@@ -470,11 +470,31 @@ func TestLastOfList(t *testing.T) {
 		if err := asSent(t, map[string]any{field: tc.sent}).Bind(&got); err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %+v, %v", field, got, err)
 		}
-		// A select without a choice sends an empty list. It was missing before, so the field keeps its value.
-		got = listForm{S: "old", I: 3}
-		if err := asSent(t, map[string]any{field: []any{}}).Bind(&got); err != nil || got.S != "old" || got.I != 3 {
+	}
+	// A select without a choice sends an empty list. It counts as an empty field, so a text
+	// gets empty, and a number keeps its value.
+	for field, change := range map[string]func(*listForm){
+		"S": func(f *listForm) { f.S = "" },
+		"B": func(f *listForm) { f.B = false },
+		"L": func(f *listForm) { f.L = []string{} },
+		"N": func(f *listForm) { f.N = []int{} },
+		"J": func(f *listForm) { f.J = "" }, // it reads the list itself
+		"I": func(*listForm) {}, "U": func(*listForm) {}, "F": func(*listForm) {}, "P": func(*listForm) {},
+		"D": func(*listForm) {}, "T": func(*listForm) {}, "Q": func(*listForm) {},
+	} {
+		old := func() listForm {
+			return listForm{S: "old", I: 3, U: 3, F: 3, B: true, P: &nine, D: 1, T: date, J: "9", Q: 3, L: []string{"a"}, N: []int{3}}
+		}
+		got, want := old(), old()
+		change(&want)
+		if err := asSent(t, map[string]any{field: []any{}}).Bind(&got); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s, an empty list: %+v, %v", field, got, err)
 		}
+	}
+	text := "old"
+	pointer := struct{ S *string }{&text}
+	if err := asSent(t, map[string]any{"S": []any{}}).Bind(&pointer); err != nil || pointer.S == nil || *pointer.S != "" {
+		t.Errorf("a pointer to a text, an empty list: %+v, %v", pointer, err)
 	}
 	var m listForm
 	if err := asSent(t, map[string]any{"M": map[string]any{"a": []any{"5", "9"}, "b": []any{}}}).Bind(&m); err != nil || !reflect.DeepEqual(m.M, map[string]int{"a": 9}) {
@@ -496,11 +516,14 @@ func TestLastOfList(t *testing.T) {
 	}
 }
 
-// TestRulesOfList: ValidateForm checks each value of a list, and the last one fills a
-// required field, because the app gets it.
+// TestRulesOfList: ValidateForm checks the last value of a list, because Bind gives this
+// one to a field for one value.
 func TestRulesOfList(t *testing.T) {
 	schema := ExtractFormSchema([]string{`<form><input name="n" type="number" min="2" max="5"><input name="n" type="range">` +
-		`<input name="mail" type="email"><input name="q" required><input name="q"></form>`})
+		`<input name="mail" type="email"><input name="q" required><input name="q">` +
+		`<select name="kind" required><option value="">Choose</option><option>own</option></select><input name="kind">` +
+		`<input type="checkbox" name="days" value="mon" required><input type="checkbox" name="days" value="tue">` +
+		`<input type="email" multiple name="to"></form>`})
 	for _, tc := range []struct {
 		field string
 		sent  []any
@@ -508,16 +531,23 @@ func TestRulesOfList(t *testing.T) {
 	}{
 		{"n", []any{"3", "4"}, ""},
 		{"n", []any{"3", "9999"}, "at most"},
-		{"n", []any{"9999", "3"}, "at most"},
+		{"n", []any{"9999", "3"}, ""},
 		{"n", []any{"", "3"}, ""},
 		{"mail", []any{"", "a@b.de"}, ""},
+		{"mail", []any{"x", "a@b.de"}, ""},
 		{"mail", []any{"x", "y"}, "valid email"},
+		{"mail", []any{"a@b.de", "y"}, "valid email"},
 		{"q", []any{"", "abc"}, ""},
 		{"q", []any{"", ""}, "required"},
 		{"q", []any{"abc", " "}, "required"},
 		{"q", []any{}, "required"},
+		{"kind", []any{"", "my own"}, ""},
+		{"kind", []any{"own", ""}, "required"},
+		{"days", []any{}, "required"},
+		{"days", []any{"tue"}, ""},
+		{"to", []any{"a@b.de, c@d.de"}, "valid email"}, // as in the released version
 	} {
-		data := map[string]any{"q": "x", tc.field: tc.sent}
+		data := map[string]any{"q": "x", "kind": "own", "days": "mon", tc.field: tc.sent}
 		err := NewContext(context.Background(), "save", data).WithFormSchema(schema).ValidateForm()
 		var errs MultiError
 		if errors.As(err, &errs); len(errs) > 1 || (tc.want == "") != (err == nil) || !strings.Contains(fmt.Sprint(err), tc.want) {

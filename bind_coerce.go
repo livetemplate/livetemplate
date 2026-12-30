@@ -134,7 +134,10 @@ func coerceField(v interface{}, t reflect.Type) (interface{}, bool) {
 	}
 	if list, ok := v.([]interface{}); ok && !readsList(elem, list) {
 		if v, ok = lastOf(list); !ok {
-			return nil, false
+			if decodesItself(elem) {
+				return nil, false
+			}
+			v = "" // without a choice, it is an empty field
 		}
 	}
 	if s, ok := v.(string); ok && isTextList(elem) {
