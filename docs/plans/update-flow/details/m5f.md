@@ -79,11 +79,11 @@ The progress moves, the page stays usable, and an error names its file:
    - Both inputs use the same start, the same checks and the same progress. A usual input for a direct upload also sends its bytes to the storage
    - If the app did not declare the field of a file input, core refuses the file, and the log names the field. A file that a middleware of the app already read belongs to the app, and core leaves it alone
      - because: today the file is lost, and the action reports success | alternative: only a line in the log
-5. A request with a file reads its body before it takes the turn of the page (built, `postedAction`). Without a WebSocket, core runs `Mount` after the body (open: M5b Phase E). `takeChanges` and `quickBody` then go.
+5. A request with a file reads its body before it takes the turn of the page (built, `postedAction`). Without a WebSocket, core runs `Mount` after the body (built in M5b Phase E).
    - because: otherwise each click waits for the bytes again. This is a condition for M5b, decision 13
    - `OnUpload` runs while the bytes arrive, so it is also outside the turn. It has no state today, and this stays (read). It sees the texts and the files that came before its file
    - If the body breaks after the file, `OnUpload` ran, but the action does not (ran). The docs say it
-   - The cost: without a WebSocket, a `Mount` that refuses the user does this only after the upload. `WithActionGuard` still runs before the first byte
+   - Before the first byte, `Mount` runs for the right only, with and without a WebSocket (M5b, decision 14). `WithActionGuard` runs there too
    - alternative: none considered
 6. While core waits for bytes, it has a read limit of its own: each 64 KB must arrive in 30 seconds. The time in which `OnUpload` works does not count. The write limit is off while the body arrives and while the action runs. Just before the answer, core sets the write limit of the server, or none if the server has none. This also replaces a write limit that a middleware set for the route, and the docs say it.
    - because: with HTTP/2, a write limit ends the request during the body, also one that moves, if `OnUpload` stops for a moment. A read limit that goes on during this stop loses the file (ran). HTTP/1 hides these faults. If the limit starts again before the action, a slow action loses its answer, also in a route whose middleware gave it more time (ran)
@@ -275,13 +275,12 @@ Built. The four modules wait for a page that uses them. The rule and the progres
 
 ### Phase C: the generator and lvtpb
 
-Built (read): `Unwrap` in both kits, and `lvtpb/bodylimit.go`. The three tests exist. Core must send the status 103 as [M5b](m5b.md), decision 14 says, because the innermost writer alone is not safe.
+Built (read): `Unwrap` in both kits, and `lvtpb/bodylimit.go`. The three tests exist. `Unwrap` stays, because core moves the write limit while an action runs ([M5b](m5b.md), decision 14).
 
 - [ ] `/simplify` on the diff.
 - [ ] `TestGeneratedAppUnwrap` (new): in an app of each kit, `http.NewResponseController` can set a read limit behind all middleware.
 - [x] `TestRecordKey` in `lvt` (Chrome): the user types for one record and opens a different one with the same value, also after the X of the edit window. The text is not in the second form. `TestRecordKeys` finds no form and no row without a key.
 - [ ] `TestLargeBody` (new) in `lvtpb/`: a page accepts 40 MB if its fields permit this, and refuses it if not. PocketBase makes no copy of the body, and no temporary file stays after the answer.
-- [ ] `TestEarlyStatus` (new) in `lvtpb/`: after the status 103 on the innermost writer, the browser still gets a redirect and an error.
 
 ### Phase D: the server
 

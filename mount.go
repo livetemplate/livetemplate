@@ -857,10 +857,26 @@ type pageRequest struct {
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
 	opened          time.Time
-	saves           uint64      // of this session on this server, before open read the store
 	start           any         // the state before Mount
 	end             *sessionEnd // of the Mount of open
 	isLoading       bool        // the browser gets the page without the work of Mount, see connectsLater
+}
+
+// fields says which stored fields the request gets, see pageRecord.
+func (q *pageRequest) fields(isAsset bool) (pageName, from string, reader storeReader) {
+	r := q.r
+	pageName, reader = q.h.pageName(r, q.token), readByOther
+	switch {
+	case isAsset && r.Method == http.MethodGet:
+		reader = readByAsset
+	case r.Method == http.MethodGet || q.token.name != "":
+		reader = readByPage
+	case r.Method == http.MethodPost && wantsJSON(r):
+		reader = readByLive
+	case r.Method == http.MethodPost:
+		from = q.h.referringPage(r)
+	}
+	return pageName, from, reader
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -876,17 +892,7 @@ func (q *pageRequest) open() bool {
 	// as a page asks for HTML.
 	isAssetRequest := r.Method != http.MethodPost && isKnownAssetExt(path.Ext(path.Clean(r.URL.Path))) && q.token.name == "" && !strings.Contains(r.Header.Get("Accept"), "text/html")
 	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
-	pageName, from, reader := h.pageName(r, q.token), "", readByOther
-	switch {
-	case isAssetRequest && r.Method == http.MethodGet:
-		reader = readByAsset
-	case isPageLoad || q.token.name != "":
-		reader = readByPage
-	case r.Method == http.MethodPost && wantsJSON(r):
-		reader = readByLive
-	case r.Method == http.MethodPost:
-		from = h.referringPage(r)
-	}
+	pageName, from, reader := q.fields(isAssetRequest)
 
 	if isPageLoad && h.persistable != nil {
 		h.openedPages.Store(groupID, openedPage{pageName, time.Now()})
@@ -895,7 +901,7 @@ func (q *pageRequest) open() bool {
 	if h.persistable != nil && q.token.name == "" && (isPageLoad || r.Method == http.MethodPost && !wantsJSON(r)) {
 		opening = h.opens(ctx, groupID)
 	}
-	q.opened, q.saves = time.Now(), savesOf(groupID).Load()
+	q.opened = time.Now()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if ok && isPageLoad && opening != nil && !opening.keeps(pageName, r) {
 		ok = false
@@ -1044,14 +1050,15 @@ func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context
 	return ctx
 }
 
-// mountRefuses asks Mount if this person still has the right to the page. The action runs on the
-// page of a WebSocket, which has its data, but an app can check the right only in Mount. So Mount
-// runs as before each action over HTTP, with a state of its own that starts from the stored
-// fields. Only its error counts: this state and all that Mount asked for go away, and
-// EndSession does nothing. It returns true if it wrote the answer.
-func (q *pageRequest) mountRefuses() bool {
+// mountRefuses asks Mount if this person still has the right to the page, before a file arrives
+// or before an action runs on the page of a WebSocket, whose data are there already. An app can
+// check the right only in Mount. This Mount has a state of its own that starts from the stored
+// fields. Only its error counts: this state and all that Mount asked for go away, and EndSession
+// does nothing. It returns true if it wrote the answer.
+func (q *pageRequest) mountRefuses(hasSocket bool) bool {
 	h, ctx := q.h, q.r.Context()
-	state, _, ok, err := h.loadPage(ctx, q.groupID, h.pageName(q.r, q.token), "", readByPage)
+	pageName, from, reader := q.fields(false)
+	state, known, ok, err := h.loadPage(ctx, q.groupID, pageName, from, reader)
 	if err == nil && !ok {
 		state, err = h.cloneStateTyped()
 	}
@@ -1059,7 +1066,13 @@ func (q *pageRequest) mountRefuses() bool {
 		http.Error(q.w, err.Error(), http.StatusInternalServerError)
 		return true
 	}
-	connSt := &connState{messages: map[string]string{}, groupID: q.groupID}
+	connSt := &connState{messages: map[string]string{}, groupID: q.groupID, known: known, token: q.token}
+	if !hasSocket && q.token.name != "" && !connSt.isProven(h) { // else core closed the WebSocket
+		if isOld, _ := h.isOld(ctx, q.token.began); isOld {
+			refuseOld(q.w)
+			return true
+		}
+	}
 	connSt.life.Store(h.life(q.groupID))
 	mountCtx := q.mountContext(connSt, ConnectKindAction)
 	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get(), false) // a check can read a form value, but not the file
@@ -1168,8 +1181,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			own = nil
 		}
 	}
-	if own == nil && !q.open() || own != nil && q.mountRefuses() {
+	ct := r.Header.Get("Content-Type")
+	isUpload := strings.HasPrefix(ct, "multipart/form-data") || r.Header.Get(uploadPhaseHeader) == "start"
+	switch {
+	case r.Method == http.MethodGet:
+		if !q.open() {
+			return
+		}
+	case r.Method != http.MethodPost:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
+	case own != nil || isUpload: // else Mount runs after the body, which is short
+		if q.mountRefuses(own != nil) {
+			return
+		}
 	}
 	queryData, connectReq := q.query, q.connectReq
 
@@ -1211,18 +1236,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
-	// Handle POST request for actions
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	readBefore := r.MultipartForm != nil // by middleware
 
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
-
-	ct := r.Header.Get("Content-Type")
 
 	// Upload handshake over HTTP (WS-disabled fallback): the client posts the
 	// upload_start JSON with the X-Lvt-Upload: start header when the socket isn't
@@ -1535,13 +1552,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		http.Error(w, "The page has no WebSocket", http.StatusGone)
 		return
 	}
-	if q.connSt != nil {
-		// The body of a large file needs a long time, and other actions can run meanwhile. A
-		// usual form needs no second read of the store.
-		if strings.HasPrefix(ct, "multipart/form-data") && (time.Since(q.opened) > quickBody || savesOf(q.groupID).Load() != q.saves) {
-			h.takeChanges(q.connSt)
-		}
-	} else if !q.open() {
+	// Only now, because other actions can run while the body arrives.
+	if !q.open() {
 		removeKeptUploads(uploadRegistry, false)
 		return
 	}

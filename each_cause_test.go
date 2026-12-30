@@ -1553,7 +1553,7 @@ func eachCause() []cause {
 			this:   []string{refusal("photo", "only for members")},
 		}},
 		{rule: "m7 r2", name: "form with a refused file", over: "HTTP", opts: onlyPDF, do: withFile("application/json"), want: effects{
-			ran:    []string{mountOfPost, "guard upload"},
+			ran:    []string{mountOfPost, "guard upload", mountOfPost},
 			page:   firstValues,
 			errors: wrongFormFile,
 			answer: jsonReply,
@@ -1561,7 +1561,7 @@ func eachCause() []cause {
 			other:  []string{"upload_progress"},
 		}},
 		{rule: "m7 r2", name: "form with a refused file", over: "form", opts: onlyPDF, do: withFile("text/html"), want: effects{
-			ran:    []string{mountOfPost, "guard upload"},
+			ran:    []string{mountOfPost, "guard upload", mountOfPost},
 			page:   firstValues,
 			answer: htmlPage,
 			this:   []string{"HTML"},
@@ -1581,7 +1581,7 @@ func eachCause() []cause {
 			other:  []string{"upload_progress"},
 		}},
 		{rule: "m7 r2", name: "file whose OnUpload asks for work", over: "HTTP", opts: streamed, do: withFile("application/json"), want: effects{
-			ran:    []string{mountOfPost, "guard upload", "OnUpload"},
+			ran:    []string{mountOfPost, "guard upload", "OnUpload", mountOfPost},
 			page:   firstValues,
 			answer: jsonReply,
 			this:   []string{`reply to "submit": full page`},
@@ -1759,7 +1759,6 @@ func eachCause() []cause {
 			this:   []string{`reply to "__navigate__" (n=7): {photo: Mount failed} name= photo=Mount failed`},
 		}},
 		{rule: "m6", name: "link", over: "HTTP", do: overHTTP(action(actionNavigate)), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __navigate__ is only supported over WebSocket"},
 		}},
@@ -1800,7 +1799,6 @@ func eachCause() []cause {
 			this:   []string{`reply to "__full__": {` + errorList + "} full page"},
 		}},
 		{rule: "m4", name: "full page", over: "HTTP", do: overHTTP(action(actionFull)), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __full__ is only supported over WebSocket"},
 		}},
@@ -1821,7 +1819,6 @@ func eachCause() []cause {
 			this:   []string{"pong after 0s"},
 		}},
 		{rule: "m1", name: "ping", over: "HTTP", do: overHTTP(ping()), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __ping__ is only supported over WebSocket"},
 		}},
@@ -1890,7 +1887,6 @@ func eachCause() []cause {
 			log:    []string{"WARN Failed to parse message error=" + unreadable},
 		}},
 		{rule: "m3", name: "message that cannot be read", over: "HTTP", do: overHTTP("nonsense"), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{unreadable},
 		}},

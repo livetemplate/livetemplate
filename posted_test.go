@@ -485,48 +485,33 @@ func TestClickDuringUpload(t *testing.T) {
 	}
 }
 
-// A form with a small file needs one read and one write of the store, also while other
-// sessions save. It reads again if the body was slow, or if its own session saved meanwhile.
+// A form with a file reads the stored fields two times: before the body to check the right, and
+// after it for the action. It writes them one time, and it sees what a click saved meanwhile.
 func TestFileFormCalls(t *testing.T) {
 	store := newAppStore()
 	s := newFileServer(t, WithSessionStore(store))
-	p := loadPageOf(t, s.Server, "/", "g1")
-	send := func(pause time.Duration, meanwhile func()) (gets, sets int32) {
+	p, same := loadPageOf(t, s.Server, "/", "g1"), loadPageOf(t, s.Server, "/", "g1")
+	send := func(name string, meanwhile func()) (gets, sets int32) {
 		data, contentType := fileForm("save", "a.txt", 5000)
 		body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}
 		gets, sets = store.gets.Load(), store.sets.Load()
 		go func() {
 			time.Sleep(20 * time.Millisecond) // the server has the start of the body
 			meanwhile()
-			time.Sleep(pause)
 			close(body.wait)
 		}()
 		got := p.sendFile(t.Context(), body, contentType, 0)
-		wantStatus(t, "a form with a file", got, http.StatusOK)
+		wantStatus(t, name, got, http.StatusOK)
 		p.token = cmp.Or(got.header.Get(pageHeader), p.token)
 		receive(t, "the path", s.c.paths)
 		return store.gets.Load() - gets, store.sets.Load() - sets
 	}
-	other := "g2"
-	for savesOf(other) == savesOf("g1") {
-		other += "x"
+	send("the first one", func() {}) // core also asks one time if the session ended
+	if gets, sets := send("alone", func() {}); gets != 2 || sets != 1 {
+		t.Errorf("%d reads and %d writes, want 2 and 1", gets, sets)
 	}
-	quick := 0
-	for range 20 { // a busy computer can need more than 100 ms
-		savesOf(other).Add(1)
-		if gets, sets := send(0, func() { savesOf(other).Add(1) }); gets == 1 && sets == 1 {
-			quick++
-		}
-	}
-	if quick == 0 {
-		t.Error("a form with a small file never needs only one read and one write")
-	}
-	if gets, _ := send(quickBody, func() {}); gets != 2 {
-		t.Errorf("a slow body: %d reads, want 2", gets)
-	}
-	same := loadPageOf(t, s.Server, "/", "g1")
-	if gets, sets := send(0, func() { same.post(t, "/", "setNote", "note", "in the meantime") }); gets != 3 || sets != 2 {
-		t.Errorf("a save of the same session: %d reads and %d writes with its own ones, want 3 and 2", gets, sets)
+	if gets, sets := send("beside a click", func() { same.post(t, "/", "setNote", "note", "in the meantime") }); gets != 3 || sets != 2 {
+		t.Errorf("beside a click: %d reads and %d writes with its own ones, want 3 and 2", gets, sets)
 	}
 }
 
@@ -557,8 +542,8 @@ func TestFileAfterMount(t *testing.T) {
 	}
 }
 
-// The store goes back to older data while the body arrives. The action then runs on the newer
-// data that it has, and gives it back to the store. A change that came later still counts.
+// The store goes back to older data while the body arrives. The action then runs on what the store
+// has, as each action over HTTP. A change that came later counts.
 func TestFileWithAnOlderStore(t *testing.T) {
 	for name, store := range storesWithCopy(t) {
 		for _, later := range []bool{false, true} {
@@ -582,7 +567,7 @@ func TestFileWithAnOlderStore(t *testing.T) {
 				go func() { done <- p.sendFile(context.Background(), body, contentType, 0) }()
 				time.Sleep(50 * time.Millisecond) // the server has the start of the body
 				restore()
-				want := "new"
+				want := "old"
 				if later {
 					p.post(t, "/", "setNote", "note", "later")
 					want = "later"
@@ -592,11 +577,7 @@ func TestFileWithAnOlderStore(t *testing.T) {
 				got := receive(t, "the answer", done)
 				wantStatus(t, "the file", got, http.StatusOK)
 				wantIn(t, "the answer", got.body, "after ["+want+"]")
-				html := s.html(t)
-				wantIn(t, "the store", html, "note-"+want+"-file")
-				if !later {
-					wantIn(t, "the store", html, "kept-new")
-				}
+				wantIn(t, "the store", s.html(t), "note-"+want+"-file")
 			})
 		}
 	}

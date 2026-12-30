@@ -736,20 +736,6 @@ func (s *shownUploads) GetUpload(name string) any {
 	return posted
 }
 
-// takeChanges takes the fields that a different request or tab stored after connSt read
-// them. Those that Mount changed stay.
-func (h *liveHandler) takeChanges(connSt *connState) {
-	_, err := h.takeFromStore(connSt, func(i int, _ persistFieldInfo, stored uint64) bool {
-		return stored != 0 && (connSt.known.prints == nil || connSt.known.prints[i] != stored)
-	})
-	if err != nil {
-		slog.Warn("The action runs with the stored fields from before its files arrived",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID),
-			slog.Any("error", err))
-	}
-}
-
 // reportProgress tells the page how much of a request arrived. A page that gave its id gets
 // only its own progress. For an older client, each tab of the session gets it.
 func (h *liveHandler) reportProgress(token pageToken, userID, groupID string, bytesRead, total int64) {
