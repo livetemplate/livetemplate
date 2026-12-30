@@ -36,7 +36,7 @@ Today core answers a refused start on both transports, and M5f deletes the WebSo
 | With HTTP/2, the write limit also ends a request in the middle of its body. A slow `OnUpload` ends it too, if the read limit goes on while core does not read | ran |
 | If a file changes on the disk after the choice, Chrome cannot read it any more. The request fails like a broken network, each time | ran |
 | Six uploads at once stop a click over HTTP until one ends, because Chrome opens six connections to a server. With two uploads, the click took 1 ms | ran |
-| Chrome shows the answer of a server that refuses a file of 30 MB before it read all of it. This was on one computer, without a proxy | ran |
+| If a server refuses a file of 30 MB before it read all of it, Chrome shows the answer only with status 403 or 500. A redirect with 303 gave `ERR_CONNECTION_RESET` in 20 of 20 tries, because the server closed the connection. So core reads the rest first, for 30 s at most (`readRest`). This was on one computer, without a proxy | ran, 2026-12-30 |
 | Without a WebSocket, core runs `Mount` before it reads the body. After a slow body, `takeChanges` puts the newer stored fields into the state. After M5i there are none, so the action starts from old data (`handleHTTP`) | read |
 | If a middleware reads the form first, for example a check of a CSRF token, `MultipartReader` gives an error. The files are then in `r.MultipartForm` | ran |
 | The streaming reader cuts a text of more than 1 MB without an error, and it has no limit for the number of fields (`StreamMultipart`) | read |
