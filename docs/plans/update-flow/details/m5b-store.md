@@ -253,7 +253,7 @@ Decision 31 came later. The table has medians of 15 turns with a real connection
 | No stored fields: click over HTTP | 87 | 137 | 88 |
 | No stored fields: new WebSocket | 282 | 307 | 285 |
 
-An app with Redis and without stored fields is slower in two ways, because of one more call to Redis. A click over HTTP waits for this call. A new WebSocket makes it beside the subscription, so it does not wait longer for the network. With the memory store and stored fields, two runs show a page load 0% to 11% slower and a new WebSocket 2% to 10% slower. The two controls of the same code differ there by up to 11%.
+An app with Redis and without stored fields is slower in two ways, because of one more call to Redis. A click over HTTP waits for this call. A new WebSocket makes it beside the subscription, so it does not wait longer for the network. With the memory store and stored fields, two runs show a page load 0% to 11% slower and a new WebSocket 2% to 10% slower. The two controls of the same code differ there by up to 7%.
 
 A store of an app that needs 10 ms for each call, median time of a click in milliseconds:
 
