@@ -197,12 +197,12 @@ func TestActionNumber(t *testing.T) {
 
 	t.Run("HTTP", func(t *testing.T) {
 		_, _, h := setupTopicServerH(t, c, AsState(&numberState{}), numberPage, WithAuthenticator(headerGroupAuth{}))
-		r := stepRequest(0)
+		r := stepRequest()
 		r.Body = io.NopCloser(strings.NewReader(`{"action":"save","data":{"text":"a"},"n":7}`))
 		if got := summary(answer(t, h, r)); got != "no number, save success=true" {
 			t.Errorf("the answer has %s", got)
 		}
-		get := stepRequest(0)
+		get := stepRequest()
 		get.Method = http.MethodGet
 		if got := summary(answer(t, h, get)); got != "no number, <nil> success=true" {
 			t.Errorf("the page has %s", got)

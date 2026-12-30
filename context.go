@@ -575,14 +575,17 @@ func (c *Context) redirectClient(url string, code int) bool {
 // remove a header that it does not know.
 func (c *Context) writeLocation(to string) {
 	c.shared.redirected = http.StatusOK
-	c.w.Header().Set(locationHeader, to)
-	worked := !c.shared.inGuard
+	sendAddress(c.w, to, !c.shared.inGuard)
+}
+
+func sendAddress(w http.ResponseWriter, to string, worked bool) {
+	w.Header().Set(locationHeader, to)
 	if worked {
-		c.w.Header().Set(doneHeader, "1")
+		w.Header().Set(doneHeader, "1")
 	}
-	startJSON(c.w)
+	startJSON(w)
 	body, _ := jsonutil.API.Marshal(redirectBody{to, worked})
-	if _, err := c.w.Write(body); err != nil {
+	if _, err := w.Write(body); err != nil {
 		slog.Warn("Failed to write redirect body", slog.String("component", "context"), slog.Any("error", err))
 	}
 }

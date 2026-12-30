@@ -204,7 +204,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Without a WebSocket, a list keeps its order.** If a form and a click got their answers in the wrong order, the page could show an old list. The client now puts the answers of forms in order too.
 - **A form opens when the user clicks too frequently.** The answer of the rate limit had `"tree": null`, which stopped the client. It now has an empty tree.
 - **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
-- **Without a WebSocket, a page does not miss a change after a lost answer.** When an answer did not arrive, after a reload, or after a WebSocket that closed again, the next answer had only the changes since a page that the browser did not show. It now has the full page. The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
+- **Without a WebSocket, a page does not miss a change.** Two tabs of one browser shared one copy of the page on the server. So after a change in one tab, the other tab could keep the old text. A lost answer had the same effect. Now each tab has its own copy, and each request says which answer the tab shows. If the copy does not fit, the answer has the full page.
+  - A client before this version does not say what it shows. Then each answer to an action has the full page.
+  - If a fast action of a tab ends while a slow one runs, `Mount` runs one more time for the answer of the slow one. So this answer has the change of the fast one too.
+  - All copies of a process need at most 64 MB, for example for 26,000 tabs with 20 rows. Then the oldest one goes, and the next answer to this tab has the full page.
+  - The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
 - **`errors` is always an object in a message.** It was `null` in the first message and in some others, so `Object.keys(event.detail.errors)` could fail.
 
 - **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.

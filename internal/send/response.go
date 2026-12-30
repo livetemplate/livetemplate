@@ -57,9 +57,9 @@ type UpdateResponse struct {
 	// Uploads says that only the state of the uploads changed, and not the data of the
 	// app. So each file input is for the same record as before, and keeps its file.
 	Uploads bool `json:"uploads,omitempty"`
-	// Order is only in an answer over HTTP. The server makes the answers to one browser
-	// one after the other, and each has a higher number than the one before. They can
-	// arrive in a different sequence.
+	// Order is the number of an answer over HTTP to a page without a WebSocket. Each answer has a
+	// higher number than the ones before. The browser says in X-Lvt-Shows which one its page
+	// shows, and changes start from this one.
 	Order uint64 `json:"order,omitempty"`
 	// Page is the name and the id of the page, "<name>.<id>". It is only in the first
 	// message, and only if the browser gave a name. The browser sends it back when it

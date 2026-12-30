@@ -77,14 +77,15 @@ func post(t *testing.T, url, accept, contentType string, body io.Reader) []byte 
 	return b
 }
 
-func postStep(t *testing.T, url string, step int) map[string]any {
-	t.Helper()
-	b := post(t, url, "application/json", "application/json", strings.NewReader(fmt.Sprintf(`{"action":"show","data":{"step":%d}}`, step)))
-	var message map[string]any
-	if err := json.Unmarshal(b, &message); err != nil {
-		t.Fatal(err)
-	}
-	return message["tree"].(map[string]any)
+// postStep sends an action over HTTP and returns the tree of the answer.
+func postStep(p *plainTab, step int) map[string]any {
+	p.t.Helper()
+	return treeIn(p.act("show", map[string]any{"step": step}))
+}
+
+func treeIn(message map[string]any) map[string]any {
+	tree, _ := message["tree"].(map[string]any)
+	return tree
 }
 
 // TestUpdateIsTheOnlyPath gives the same states to an action, a push from
@@ -106,11 +107,12 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 		t.Fatalf("the last message has no change of the list: %v", want[2])
 	}
 
+	plain := openPlainTab(t, h, "http")
 	acting, pushed := openTab(t, srv, "/", "action"), openTab(t, srv, "/", "push")
 	got := map[string][]map[string]any{
 		"action": {acting.first["tree"].(map[string]any)},
 		"push":   {pushed.first["tree"].(map[string]any)},
-		"post":   {postStep(t, srv.URL, 0)},
+		"post":   {postStep(plain, 0)},
 	}
 	for i := 1; i < len(steps); i++ {
 		acting.send(t, "show", map[string]any{"step": i})
@@ -120,7 +122,7 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		got["push"] = append(got["push"], pushed.next(t, "the push")["tree"].(map[string]any))
-		got["post"] = append(got["post"], postStep(t, srv.URL, i))
+		got["post"] = append(got["post"], postStep(plain, i))
 	}
 	for name, trees := range got {
 		for i, tree := range trees {
@@ -131,17 +133,11 @@ func TestUpdateIsTheOnlyPath(t *testing.T) {
 	}
 }
 
-// TestHTMLAnswerStartsANewPage: after an HTML answer with an error, the browser
-// shows another page than the last update. So the next update has the full page.
-func TestHTMLAnswerStartsANewPage(t *testing.T) {
+// A browser without JavaScript gets a page with the error and the file of its form.
+func TestHTMLAnswerHasErrorAndFile(t *testing.T) {
 	t.Chdir(t.TempDir()) // for .uploads
 	srv, _, _ := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage,
 		WithAuthenticator(headerGroupAuth{}), WithUpload("photo", uploadtypes.UploadConfig{}))
-	full := postStep(t, srv.URL, 0)
-	if tree := postStep(t, srv.URL, 0); len(tree) != 0 {
-		t.Fatalf("the second message of the same state is %v", tree)
-	}
-
 	var form bytes.Buffer
 	w := multipart.NewWriter(&form)
 	_ = w.WriteField("lvt-action", "save")
@@ -151,10 +147,6 @@ func TestHTMLAnswerStartsANewPage(t *testing.T) {
 	page := string(post(t, srv.URL, "text/html", w.FormDataContentType(), &form))
 	if !strings.Contains(page, "<em>no name</em>") || !strings.Contains(page, "<s>cat.png</s>") {
 		t.Errorf("the page has no error or no file:\n%s", page)
-	}
-
-	if tree := postStep(t, srv.URL, 0); !reflect.DeepEqual(tree, full) {
-		t.Errorf("the update after the HTML answer is %v, want the full page", tree)
 	}
 }
 

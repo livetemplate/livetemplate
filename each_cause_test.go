@@ -1855,8 +1855,9 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r6", name: "rate limit", over: "HTTP", opts: oneMessage, before: overHTTP(action("showNameError")), do: overHTTP(action("sync")), want: effects{
 			ran:    []string{mountOfPost, "guard sync"},
+			page:   "count=0 stored=0 synced=1 loading=false",
 			answer: jsonReply,
-			this:   []string{`reply to "sync": synced=1 name=`},
+			this:   []string{`reply to "sync": full page`},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=0 synced=1"},
 		}},

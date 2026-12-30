@@ -26,7 +26,8 @@ These files are the package `livetemplate`, which an app imports.
 | File | What is in it |
 |---|---|
 | `mount.go` | The handler: an HTTP request and its action, and the actions of the server |
-| `http_page.go` | The answer to an action over HTTP, and the page that the server keeps for it |
+| `http_page.go` | The answer to an action over HTTP |
+| `http_tabs.go` | What the server keeps of each tab without a WebSocket, so that its answers have only the changes, and the limit for all of them |
 | `shutdown.go` | `Shutdown`: how the handler ends its connections |
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
@@ -110,6 +111,7 @@ These files are the package `livetemplate`, which an app imports.
 | `internal/build/types.go` | `TreeNode` |
 | `internal/build/encode.go` | Writes a tree as JSON. HTML that repeats in a message goes only one time |
 | `internal/build/sum.go` | The sum that the server copy has in place of a long text |
+| `internal/build/size.go` | About how much memory a tree needs, for the limit in `http_tabs.go` |
 | `internal/build/wrapper.go` | The random ID of the `<div>` around the live part |
 | `internal/diff/compare.go` | `Compare`: the slots that changed |
 | `internal/diff/list.go` | The operations of a list |

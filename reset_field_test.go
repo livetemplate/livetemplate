@@ -222,14 +222,14 @@ func TestResetFieldOverHTTP(t *testing.T) {
 		{`{"action":"refuse"}`, "no number, refuse success=false, reset [password]"},
 		{`{"action":"same"}`, "no number, same success=true"},
 	} {
-		r := stepRequest(0)
+		r := stepRequest()
 		r.Body = io.NopCloser(strings.NewReader(test.message))
 		if got := resetSummary(answer(t, h, r)); got != test.want {
 			t.Errorf("%s: got %q, want %q", test.message, got, test.want)
 		}
 	}
 
-	get := stepRequest(0)
+	get := stepRequest()
 	get.Method = http.MethodGet
 	if got := resetSummary(answer(t, h, get)); got != "no number, <nil> success=true" {
 		t.Errorf("the first tree has %s", got)

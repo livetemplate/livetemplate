@@ -90,7 +90,7 @@ handler := tmpl.Handle(&TodoController{DB: db}, livetemplate.AsState(&TodoState{
 
 | Option | Description |
 |--------|-------------|
-| `WithEphemeralSweepTTL(ttl time.Duration)` | How long an idle ephemeral HTTP cache entry survives before eviction (default 30m; no effect in persistent mode) |
+| `WithEphemeralSweepTTL(ttl time.Duration)` | How long the server keeps the copy of an idle page without a WebSocket (default 30m). Without the copy, the next answer has the full page. For a state with `lvt:"persist"` fields, the copy goes with the session in the `SessionStore` |
 
 > The session store is set at construction via `WithSessionStore` (a `New` option), not per-handler.
 

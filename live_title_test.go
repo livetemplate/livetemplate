@@ -192,7 +192,7 @@ func TestLiveTitle_OverHTTP(t *testing.T) {
 	}
 	for _, step := range []struct{ action, want string }{
 		{"read", `"Inbox"`},
-		{"read", ``},
+		{"read", `"Inbox"`}, // this client does not say what it shows, so it gets all again
 	} {
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/", strings.NewReader(`{"action":"`+step.action+`"}`))
 		if err != nil {

@@ -228,15 +228,13 @@ type liveHandler struct {
 	metricsExporter *observe.PrometheusExporter // nil when metrics are disabled
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
-	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	leftForms       sync.Map // id of a page → *leftForm
 	outbox          outbox   // the changes for the other servers
 	lives           sync.Map // group → weak.Pointer[sessionLife]
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
-	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
-	// ephemeral mode (no persist fields). Always positive; defaults to
-	// defaultEphemeralSweepTTL.
+	// ephemeralSweepTTL is how long httpTabs keeps an idle tab of a page without persist fields.
+	// Always positive; defaults to defaultEphemeralSweepTTL.
 	ephemeralSweepTTL time.Duration
 
 	// actionGuard runs before each action a client sends (WithActionGuard).
@@ -570,7 +568,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
-	r, token, number := h.takePageToken(r)
+	r, token, sent := h.takePageToken(r)
 
 	// net/http removes the files that it writes for a large form, but not if the
 	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
@@ -592,7 +590,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := r.Body // handleHTTP changes it
-	if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, number); return nil }); err != nil {
+	if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, sent); return nil }); err != nil {
 		// A fault of core. The body goes out in one piece at the end, so it is still missing.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -857,6 +855,7 @@ type pageRequest struct {
 	query           map[string]interface{} // the parameters of the address
 	connSt          *connState             // after open
 	opened          time.Time
+	since           uint64      // the last answer over HTTP before open read the data
 	start           any         // the state before Mount
 	end             *sessionEnd // of the Mount of open
 	isLoading       bool        // the browser gets the page without the work of Mount, see connectsLater
@@ -901,7 +900,7 @@ func (q *pageRequest) open() bool {
 	if h.persistable != nil && q.token.name == "" && (isPageLoad || r.Method == http.MethodPost && !wantsJSON(r)) {
 		opening = h.opens(ctx, groupID)
 	}
-	q.opened = time.Now()
+	q.opened, q.since = time.Now(), tabsOfProcess.now()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if ok && isPageLoad && opening != nil && !opening.keeps(pageName, r) {
 		ok = false
@@ -924,7 +923,6 @@ func (q *pageRequest) open() bool {
 		}
 		if h.persistable != nil {
 			isNewSession = true
-			h.dropHTTPPage(groupID)
 			slog.Info("Created new session group",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID))
@@ -1118,7 +1116,7 @@ func (q *pageRequest) refuse(ctx *Context, err error) {
 	}
 }
 
-func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, number uint64) {
+func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, sent sentNumbers) {
 	// Also for the page: a cache that keeps it must not give it to the client,
 	// which asks the same address for JSON.
 	w.Header().Add("Vary", "Accept")
@@ -1157,19 +1155,12 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
 
-	// A page load gives the browser a new page, so the next answer to a post has
-	// the full page too. A post can come and go while this request runs, or come
-	// before this function returns, so do it at both ends.
-	if r.Method == http.MethodGet {
-		h.dropHTTPPage(groupID)
-		defer h.dropHTTPPage(groupID)
-	}
-
 	q := &pageRequest{
 		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
 		connectReq: &openRequest{copy: withoutBody(r)}, query: send.QueryParamsToData(r),
 	}
-	if token.id == "" || !wantsJSON(r) {
+	number := sent.action
+	if token.id == "" || !wantsJSON(r) || sent.hasShows {
 		number = 0 // no answer can go over a WebSocket
 	}
 	defer h.closeTabs(&q.end, groupID, nil)
@@ -1561,6 +1552,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	p := livePage{
 		connState: q.connSt, h: h, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited, beside: beside,
+		shows: sent.shows, since: q.since,
+	}
+	if sent.hasShows && token.id != "" {
+		p.tab = h.tabOf(token, groupID, userID)
 	}
 	if beside != nil {
 		waited.request, waited.opened = r, connectReq

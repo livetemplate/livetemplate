@@ -107,6 +107,10 @@ type livePage struct {
 	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
 	waited  *postedAction       // over HTTP, the action waited for a WebSocket that closed
 	beside  *session.Connection // over HTTP, the WebSocket of the page, which was busy
+
+	tab   tabKey // over HTTP, without a WebSocket, see httpTabs
+	shows uint64 // the number of the answer that this tab shows
+	since uint64 // the last answer before this request loaded its data
 }
 
 // socket gives the WebSocket of the page, or nil.
@@ -304,13 +308,19 @@ func (p *livePage) refresh(t *turn) error {
 	return err
 }
 
-// loadAddressAgain answers an HTTP request so that the browser loads the page of the
-// request.
-func (p *livePage) loadAddressAgain(ctx *Context) {
+// ownAddress is the address of the page as a browser finds it from there.
+func (p *livePage) ownAddress() string {
 	address := relativeSelfReference(p.request)
 	if query := p.request.URL.RawQuery; query != "" {
 		address += "?" + query
 	}
+	return address
+}
+
+// loadAddressAgain answers an HTTP request so that the browser loads the page of the
+// request.
+func (p *livePage) loadAddressAgain(ctx *Context) {
+	address := p.ownAddress()
 	if isOfClient(p.request) { // a fetch would follow a redirect by itself
 		ctx.writeLocation(hexEscapeNonASCII(address))
 	} else if err := ctx.Redirect(address, http.StatusSeeOther); err != nil {

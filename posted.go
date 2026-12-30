@@ -534,9 +534,7 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 		p.endContext()
 		if res.redirected == 0 {
 			h.leaveForm(token, p.left, fieldsOf(before))
-			h.dropHTTPPage(page.groupID)
 			h.answerUpdate(page, t, res)
-			h.dropHTTPPage(page.groupID)
 		}
 		return
 	case res.redirected == 0:

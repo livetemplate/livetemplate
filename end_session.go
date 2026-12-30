@@ -467,6 +467,7 @@ func (h *liveHandler) closeSession(groupID string, own *session.Connection) {
 // forgetSession removes what the handler has in memory for a session.
 func (h *liveHandler) forgetSession(groupID string) {
 	h.shared.clean(func(other string) bool { return other != groupID })
+	tabsOfProcess.dropSession(h, groupID)
 	h.pendingMessages.Range(func(key, _ any) bool {
 		if key.(browserKey).groupID == groupID {
 			h.pendingMessages.Delete(key)
