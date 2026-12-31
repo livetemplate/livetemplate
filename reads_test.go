@@ -1409,65 +1409,65 @@ func serveRedisApp(t *testing.T, redisAddress string) (app *redisApp, address st
 	return app, address
 }
 
-// cable is between a server and Redis, so that a test can cut it.
+// cable is between a server and Redis, so that a test can cut it. It keeps its port while it is
+// cut, because another program could take a free port.
 type cable struct {
 	address, to string
 	mu          sync.Mutex
-	listener    net.Listener
+	broken      bool
 	conns       []net.Conn
 }
 
 func newCable(t *testing.T, to string) *cable {
 	t.Helper()
-	c := &cable{address: "127.0.0.1:0", to: to}
-	c.mend(t)
-	t.Cleanup(c.cut)
-	return c
-}
-
-func (c *cable) mend(t *testing.T) {
-	t.Helper()
-	listener, err := net.Listen("tcp", c.address)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.address = listener.Addr().String()
-	c.mu.Lock()
-	c.listener = listener
-	c.mu.Unlock()
+	c := &cable{address: listener.Addr().String(), to: to}
+	t.Cleanup(func() { _ = listener.Close(); c.cut() })
 	go func() {
 		for {
 			from, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			to, err := net.Dial("tcp", c.to)
-			if err != nil {
-				_ = from.Close()
-				continue
-			}
-			c.mu.Lock()
-			if c.listener != listener { // it was cut meanwhile
-				_, _ = from.Close(), to.Close()
-			}
-			c.conns = append(c.conns, from, to)
-			c.mu.Unlock()
-			go func() { _, _ = io.Copy(from, to); _ = from.Close() }()
-			go func() { _, _ = io.Copy(to, from); _ = to.Close() }()
+			c.connect(from)
 		}
 	}()
+	return c
+}
+
+func (c *cable) connect(from net.Conn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.broken {
+		_ = from.Close()
+		return
+	}
+	to, err := net.Dial("tcp", c.to)
+	if err != nil {
+		_ = from.Close()
+		return
+	}
+	c.conns = append(c.conns, from, to)
+	go func() { _, _ = io.Copy(from, to); _ = from.Close() }()
+	go func() { _, _ = io.Copy(to, from); _ = to.Close() }()
 }
 
 func (c *cable) cut() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.listener != nil {
-		_ = c.listener.Close()
-	}
 	for _, conn := range c.conns {
 		_ = conn.Close()
 	}
-	c.listener, c.conns = nil, nil
+	c.broken, c.conns = true, nil
+}
+
+func (c *cable) mend() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.broken = false
 }
 
 // The pages on two servers get the changes of each other, and the message has no value of a
@@ -1548,7 +1548,7 @@ func TestReadsTwoServers(t *testing.T) {
 		t.Errorf("Changed waited %v while Redis was away", took)
 	}
 	time.Sleep(quiet)
-	link.mend(t)
+	link.mend()
 	p.waitFor("bread")
 	q.waitFor("bread")
 }
@@ -1556,17 +1556,16 @@ func TestReadsTwoServers(t *testing.T) {
 // A message that gets lost while Redis connects again leaves no page old.
 func TestReadsAfterRedis(t *testing.T) {
 	mr := miniredis.RunT(t)
-	_, address := serveRedisApp(t, mr.Addr())
+	link := newCable(t, mr.Addr())
+	_, address := serveRedisApp(t, link.address)
 	p := openTestPage(t, address)
-	mr.Close()
+	link.cut()
 	time.Sleep(100 * time.Millisecond)
-	if err := mr.Restart(); err != nil {
-		t.Fatal(err)
-	}
 	// The data changed somewhere while the connection was away, and no message came.
 	if _, err := mr.Push(privateList, "bread"); err != nil {
 		t.Fatal(err)
 	}
+	link.mend()
 	p.waitFor("bread")
 }
 
