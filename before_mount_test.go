@@ -140,3 +140,24 @@ func TestActionOnFilePathRunsMount(t *testing.T) {
 		}
 	}
 }
+
+type awayState struct{ N int }
+
+func (*awayState) BeforeMount(ctx *Context) error { return ctx.Redirect("/login", http.StatusSeeOther) }
+
+type awayController struct{}
+
+func (awayController) Click(s awayState, _ *Context) (awayState, error) { return s, nil }
+
+// BeforeMount can send the browser away, as Mount can.
+func TestRedirectOfBeforeMount(t *testing.T) {
+	srv, _, _ := setupTopicServerH(t, awayController{}, AsState(&awayState{}), `<p>{{.N}}</p>`, WithAuthenticator(headerGroupAuth{}))
+	p := &browserPage{srv: srv, group: "g1"}
+	res, _ := p.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"text/html"}})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
+		t.Errorf("a load: %d %v", res.StatusCode, res.Header)
+	}
+	if got, want := asText(p.connect(t, "/").first), `{"done":true,"location":"/login","replace":true}`; got != want {
+		t.Errorf("a new connection: %s, want %s", got, want)
+	}
+}

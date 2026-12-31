@@ -6,7 +6,7 @@
       "state": {
         "Text": "a"
       },
-      "message": "{\"tree\":{\"0\":\"a\",\"1\":\"a\",\"s\":[\"\\u003ctemplate\\u003e\\u003cb\\u003e\",\"\\u003c/b\\u003e\\u003c/template\\u003e\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
+      "message": "{\"tree\":{\"0\":\"a\",\"1\":\"a\",\"s\":[\"\\u003ctemplate\\u003e\\u003cb\\u003e\",\"\\u003c/b\\u003e\\u003c/template\\u003e\\u003cp\\u003e\",\"\\u003c/p\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<template><b>a</b></template><p>a</p>"
     },
     {

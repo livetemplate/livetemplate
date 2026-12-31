@@ -16,7 +16,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":{\"d\":[{\"0\":\"x\",\"1\":\"x\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text x\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"_k\":\"32ef541dd6fd\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cselect\\u003e\",\"\\u003c/select\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":{\"d\":[{\"0\":\"x\",\"1\":\"x\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text x\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"_k\":\"32ef541dd6fd\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003cselect\\u003e\",\"\\u003c/select\\u003e\"]},\"s\":[\"\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<select><option data-key=\"x\" value=\"x\" selected>text x</option></select>"
     },
     {

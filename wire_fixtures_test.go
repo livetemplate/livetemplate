@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
+	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 // The files in testdata/wire hold real updates: the text that a live handler
@@ -26,6 +27,10 @@ import (
 var updateWire = flag.Bool("update", false, "write testdata/wire")
 
 const wireDir = "testdata/wire"
+
+// clientWire is the format number in the saved updates. It is the one of the client that belongs
+// to this commit. When the client reads format 5, remove it, and write the files again.
+const clientWire = 4
 
 type wireFile struct {
 	Name     string         `json:"name"`
@@ -123,7 +128,8 @@ func serveWireCase[T any](t *testing.T, name, text string, steps []wireStep[T]) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		step := wireFileStep{State: state, Message: waitFrame(t, frames), InPlace: s.inPlace}
+		message := strings.Replace(waitFrame(t, frames), fmt.Sprintf(`"wire":%d`, send.Wire), fmt.Sprintf(`"wire":%d`, clientWire), 1)
+		step := wireFileStep{State: state, Message: message, InPlace: s.inPlace}
 		step.HTML, step.Title = wirePage(t, std, s.state)
 		file.Steps = append(file.Steps, step)
 	}

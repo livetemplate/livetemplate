@@ -25,7 +25,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"\",\"1\":\"\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text \"},{\"0\":\"anna\",\"1\":\"anna\",\"2\":\"\",\"3\":\"text anna\"},{\"0\":\"ben\",\"1\":\"ben\",\"2\":\"\",\"3\":\"text ben\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\\u003cselect\\u003e\",\"\\u003c/select\\u003e\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"\",\"1\":\"\",\"2\":{\"s\":[\" selected\"]},\"3\":\"text \"},{\"0\":\"anna\",\"1\":\"anna\",\"2\":\"\",\"3\":\"text anna\"},{\"0\":\"ben\",\"1\":\"ben\",\"2\":\"\",\"3\":\"text ben\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003coption data-key=\\\"\",\"\\\" value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\\u003cselect\\u003e\",\"\\u003c/select\\u003e\\u003c/li\\u003e\"]},\"s\":[\"\\u003cul\\u003e\",\"\\u003c/ul\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<ul><li data-key=\"1\"><select><option data-key=\"\" value=\"\" selected>text </option><option data-key=\"anna\" value=\"anna\">text anna</option><option data-key=\"ben\" value=\"ben\">text ben</option></select></li></ul>"
     },
     {

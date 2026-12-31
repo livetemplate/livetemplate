@@ -52,7 +52,9 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(state.opened)
 		guardCtx.shared.canEnd(h, endsNowhere)
 		guardCtx = guardCtx.WithUserID(connection.UserID).WithGroupID(connection.GroupID)
-		if err := h.guardAction(guardCtx); err != nil {
+		err := h.guardAction(guardCtx)
+		guardCtx.dropEvents("WithActionGuard for an upload")
+		if err != nil {
 			h.refuseUploadStart("m5", rawData, err.Error(), state, uploadRegistry, connection)
 			return err
 		}

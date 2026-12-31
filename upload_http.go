@@ -168,6 +168,7 @@ func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, connec
 	ctx.shared.canEnd(h, endsNowhere)
 	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
 	refusal = h.guardAction(ctx)
+	ctx.dropEvents("WithActionGuard for an upload")
 	if to := ctx.shared.to; to != nil {
 		to.answer(w, r, nil, false)
 		return refusal, true

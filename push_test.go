@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -139,6 +140,8 @@ func TestPushOnce(t *testing.T) {
 	if place["answers"] != 1.0 || place["changes"] != nil {
 		t.Errorf("a later message does not wait for the event: %s", asText(place))
 	}
+	own := p.sendForm(t, 2, "own").body
+	wantIn(t, "a redirect to the own page over HTTP", own, `"push":[{"to":"sales","event":"points","data":1}]`, `"address":"/?a=1"`)
 }
 
 // Without a WebSocket, the answer has the events of an Async, or its redirect.
@@ -146,6 +149,32 @@ func TestAsyncRedirectOverHTTP(t *testing.T) {
 	p := newHubWorld(t)
 	wantIn(t, "the events", p.sendForm(t, 1, "work").body, `{"to":"sales","event":"result","data":2}]`)
 	wantIn(t, "the redirect", p.sendForm(t, 2, "workAway").body, `{"location":"/report","done":true`)
+}
+
+// No update shows what the guard of an upload asks for.
+func TestPushOfAnUploadGuard(t *testing.T) {
+	t.Chdir(t.TempDir())
+	guard := func(ctx *Context) error { ctx.Push("sales", "guard", 1); return nil }
+	tmpl := Must(New("page", WithParseText(`<p>{{.N}}</p>`), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}})))
+	srv := httptest.NewServer(tmpl.Handle(&hubController{}, AsState(&hubState{}), WithActionGuard(guard)))
+	t.Cleanup(srv.Close)
+	p := loadPageOf(t, srv, "/", "g1")
+	ws := p.connect(t, "/")
+	const warning = "ctx.Push calls in WithActionGuard for an upload are ignored"
+	for how, send := range map[string]func(){
+		"over the WebSocket": func() {
+			sendText(t, ws.ws, fmt.Sprintf(startUpload, "doc"))
+			ws.next(t, "the start")
+		},
+		"over HTTP": func() {
+			_, body := p.do(t, http.MethodPost, "/", strings.NewReader(fmt.Sprintf(startUpload, "doc")), http.Header{"Content-Type": {"application/json"}, "Accept": {"application/json"}, uploadPhaseHeader: {"start"}})
+			wantIn(t, "the start", body, "entry_id")
+		},
+	} {
+		logs := quietLogs(t)
+		send()
+		wantIn(t, how, logs.String(), warning)
+	}
 }
 
 // The answer to a form with files brings the redirect. The WebSocket sends nothing for it.

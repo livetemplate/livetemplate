@@ -21,7 +21,7 @@
         ],
         "P": "p1"
       },
-      "message": "{\"tree\":{\"0\":\"p1\",\"1\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"},{\"0\":\"new\",\"1\":\"new\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"2\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cul data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/ul\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/section\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
+      "message": "{\"tree\":{\"0\":\"p1\",\"1\":{\"d\":[{\"0\":\"1\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"},{\"0\":\"new\",\"1\":\"new\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}},{\"0\":\"2\",\"1\":{\"d\":[{\"0\":\"red\",\"1\":\"red\"}],\"m\":{\"idKey\":\"0\"},\"s\":0}}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003cul data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/ul\\u003e\"]},\"S\":[[\"\\u003cli data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/li\\u003e\"]],\"s\":[\"\\u003csection data-key=\\\"\",\"\\\"\\u003e\",\"\\u003c/section\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<section data-key=\"p1\"><ul data-key=\"1\"><li data-key=\"red\">red</li><li data-key=\"new\">new</li></ul><ul data-key=\"2\"><li data-key=\"red\">red</li></ul></section>"
     },
     {

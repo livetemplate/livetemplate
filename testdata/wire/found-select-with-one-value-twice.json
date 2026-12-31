@@ -22,7 +22,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"de\",\"1\":\"text de\",\"_k\":\"e948ed6264ac\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\\u003e\",\" (often)\\u003c/option\\u003e\"]},\"1\":{\"d\":[{\"0\":\"at\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text at\",\"_k\":\"f9142a09b0ed\"},{\"0\":\"de\",\"1\":\"\",\"2\":\"text de\",\"_k\":\"a92e53dafce2\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"s\":[\"\\u003cselect\\u003e\",\"\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"de\",\"1\":\"text de\",\"_k\":\"e948ed6264ac\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\\u003e\",\" (often)\\u003c/option\\u003e\"]},\"1\":{\"d\":[{\"0\":\"at\",\"1\":{\"s\":[\" selected\"]},\"2\":\"text at\",\"_k\":\"f9142a09b0ed\"},{\"0\":\"de\",\"1\":\"\",\"2\":\"text de\",\"_k\":\"a92e53dafce2\"}],\"m\":{\"idKey\":\"_k\"},\"s\":[\"\\u003coption value=\\\"\",\"\\\"\",\"\\u003e\",\"\\u003c/option\\u003e\"]},\"s\":[\"\\u003cselect\\u003e\",\"\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
       "html": "<select><option value=\"de\">text de (often)</option><option value=\"at\" selected>text at</option><option value=\"de\">text de</option></select>"
     },
     {
