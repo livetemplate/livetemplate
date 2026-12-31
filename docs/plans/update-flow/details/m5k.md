@@ -182,6 +182,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - [x] The diff of A, B and C was read with the questions of `/simplify`, by hand and without its review agents. One dead field, two hashes and two slices for each request went away.
 - [x] `go test -race` passes for the root package, `./internal/...` and `./pubsub/...`.
 - [x] Chrome: the programs of the two trials and of the attack pass, with a real deploy from v0.39.12. Six cases of `TestSteps` and `TestNote` say FAIL as in the second trial, because the programs themselves are wrong there. In no case does the next person see or save something of Alice, outside the known gaps.
+- [x] `e2e/inspect` passes in Chrome. `TestEndSession_FileFormInChrome` shows the page of the redirect after a sign-out with a file.
 - [x] Forty normal events lose the same as before M5k (`TestKeeps`, a program of the trial).
 - [x] `TestOwnerOfEachValue`, a program of the trial, finds no value of a different person in an answer or in memory. It finds the five planted leaks.
 - [x] A page load costs at most 1 microsecond more than before M5k. It costs 0.5 more. A click and a connect over the WebSocket cost the same. A click over HTTP costs 0.4 more of 48, which is less than the difference between two builds of the same code.
@@ -235,6 +236,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap after the Back button. The page shows its old text until then, or until the next click (ran, and the same before M5k). The docs say it.
 - **A page of core in a shared cache.** It has the hash of the first browser, so it connects one second later at each visit (ran). No text of a different person comes. The docs say that a page of core does not go into a shared cache.
 - **Late news at a second server.** Two servers have one store and no message channel, and the app gives all guests one group. An `Async` or a kept `Session` of Alice can then still reach the open tab of Bob (ran, 2 of 8 cases, and 4 of 8 before M5k).
+- **A link of the page goes to a page whose `Mount` ends the session.** The WebSocket of the old page often closes before the client has the new page. The session is over, but the browser then loads the old address, for nobody (ran, Chrome, and the same before M5k). [M5d](../m5d.md) closes it, because the browser then opens such a link itself (read). After M5d is in, a Chrome test of this link must show the new address.
 - **The `HEAD` never arrives, and the server restarts.** The page of Alice then works for the next person of the same browser (ran). Without a restart it is closed.
 
 ## Risks
