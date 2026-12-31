@@ -9,22 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- **Security: call `ctx.EndSession()` when a user signs out.** Look at this first. A second tab on a different path now keeps its `lvt:"persist"` fields. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this call, the next person at the same browser can see private fields in the tabs that are still open. Nothing warns your app:
+- **Security: call `EndSession` when a user signs out.** Look at this first. A second tab on a different path now keeps its `lvt:"persist"` fields. Before, a visit to a different path removed them. An action that clears its fields still clears them for its own path only. So without this call, the next person at the same browser can see private fields in the tabs that are still open. Nothing warns your app:
 
   ```go
   func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (AccountState, error) {
       return AccountState{}, ctx.EndSession() // new
   }
+
+  func logout(w http.ResponseWriter, r *http.Request) { // a handler of your own
+      http.SetCookie(w, &http.Cookie{Name: "login", Path: "/", MaxAge: -1})
+      livetemplate.EndSession(w, r) // new
+      http.Redirect(w, r, "/", http.StatusSeeOther)
+  }
   ```
 
-  - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. With `CookieAuthenticator`, each signed-in user has a session of their own, so the next person does not see these fields. There, the call also removes the fields for the other devices of the user, which stay signed in.
+  - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. `SignIn` and `SignOut` of `CookieAuthenticator` now end the session themselves. There, `ctx.EndSession()` also removes the stored fields of the user, also for the other devices, which stay signed in.
+  - **What it does:** the browser gets a new random name for its session, in the cookie `livetemplate-session` or `__Host-livetemplate-session`. A page works only for the session that it came from. After the answer, all open tabs of this browser load again and start fresh, also the one of the action. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
+  - **First delete the login, then call `livetemplate.EndSession(w, r)`.** The answer must lead to a page with the client, because this page tells the other tabs.
+  - **All apps on one host share the session.** A sign-out in one app loads the tabs of the other apps again. A guest there loses his stored fields.
+  - **A guest who signs in with `SignIn` gets a new session too.** His other tabs load again. Keep a cart in your database.
+  - **A user needs one user ID.** If your `Authenticator` gives a new one for each request, a click without a WebSocket gets the status 410.
+  - **Do not put a page into a shared cache.** The page has a hash of the session, so a different browser connects about one second later.
   - **A slow action that ends after it sends nothing to the session.** `TriggerAction` returns an error. Without a user ID, a `Publish` to `SelfTopic` is dropped. `Async` and `Stream` stop with their tab. A flash from before goes away.
-  - **What it does:** it removes the stored fields of all paths. After the answer, the other open tabs of the session load again and start fresh. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
   - **If your action calls `store.Delete`, put `ctx.EndSession()` in its place.** `Delete` still works as before, but an open tab stores its fields again at its next action.
   - **A tab that slept or had no network starts fresh too.** Core refuses its first request after the sign-out, with the close code 4001 or the status 410, and stores nothing of it. This also applies if the next person has signed in by then. It needs the new client.
   - **An address for a direct upload from before the sign-out no longer works.** Core refuses the end of such an upload.
   - **Update the client too.** An older client connects again after up to 20 seconds, or at the next click. Then a field with the cursor can keep its text.
   - `docs/references/session.md` has more, also for several handlers and servers.
+
+- **If an `Authenticator` cannot check the login, the status is 503 in place of 401.** This applies to an error that wraps `ErrAuthUnavailable`, and to a panic. All other errors stay 401.
 
 - **A `SessionStore` of your own needs new methods.** A store now has one record for each page of a session, and each record has a version. An app that uses `MemorySessionStore` or `RedisSessionStore` and does not call it needs no change:
 
@@ -148,8 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The functions of an app work with each source of a page**, also when `New` finds the files itself. `Validate` takes the same options as `New`.
 - **`WithInspect` records each update**, and `LVT_INSPECT=log` writes to the log which rule sent each part, with the file and the line of the template. After each update, the server checks its own message. If a stage of the server made the page wrong, the record and the log name this stage, and its rule if there is one.
 
-- **`ctx.EndSession()` ends a session**, for a sign-out. See the first point of "Breaking". The close code of the other tabs is `WSCloseSessionEnded` (4001).
-  - It also works in `Mount`, for a sign-out page: one time for each page load or link. A tab with such a page empties itself and connects again, without a page load.
+- **`ctx.EndSession()` and `livetemplate.EndSession(w, r)` end a session**, for a sign-out in an action and in a handler of your own. See the first point of "Breaking". The close code of the tabs is `WSCloseSessionEnded` (4001).
+  - `ctx.EndSession()` also works in `Mount`, for a sign-out page. The page belongs to the new session and can stay open.
+  - If a cookie of an open tab goes away and nobody called `EndSession`, core writes one line into the log.
 - **An update can change the attributes of `<html>` and `<body>`.** An action in one of these tags, such as `<html lang="{{.Lang}}">` or `<body class="{{if .Dark}}dark{{end}}">`, now follows the state. Before, it changed only after a reload. A class or an attribute that a script added stays. It needs the client release that knows `tags`.
 - **The action `__full__` gives the full page.** The client sends it over the WebSocket after an update that it could not apply. The state and the errors of the fields stay.
 - **An update names the action that caused it.** The client sends a number `n` with each action over the WebSocket, and core repeats it as `answers`. The reply has it, and also the result of `Async`, and what the action triggers in its own tab with `Session.TriggerAction` while it runs. An event of a `Stream` has the number of the action that started it.
@@ -228,7 +242,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - If the page connects again while the action runs, or less than 10 seconds after it, the new WebSocket shows what the action changed. This is also true for fields without `lvt:"persist"`, for errors and for the flash. A newer value that `Mount` loaded stays. A field with a map is not taken over. Core does not see a change in the same list or map, so `Mount` runs one more time after the action. A connection with a different login takes nothing.
   - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
   - If the guard returns `ErrNotFound`, the status is 404 in each case.
-  - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 503. If the action itself calls it, the other tabs load again after the answer.
+  - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 503. If the action itself calls it, the tabs load again after the answer.
   - A form that arrived in full counts, also if a time limit of middleware ends the request, or if the user loads the page again while the action waits.
   - While the action waits for its page or runs, the `WriteTimeout` of the server does not end the request. It starts again for the answer.
   - A temporary file stays until the next form with a file of its page, or until the WebSocket closes. A file that an `Async` or a `Stream` of its action uses stays until this work ends.

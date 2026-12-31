@@ -43,12 +43,15 @@ type Connection struct {
 	Conn    WSConn      // WebSocket connection
 	GroupID string      // Session group ID (shared state boundary)
 	UserID  string      // User identity ("" for anonymous)
+	Session string      // The session of the browser, by the hash of the name in its cookie
+	Shared  string      // Of all browsers of the user that send no cookie, or "" if this one sent it
 	Page    interface{} // What the browser shows (*livetemplate.Page)
 	State   interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).
 	Uploads interface{} // Per-connection upload registry (*upload.Registry)
-	// Path is the URL path of the page, and Cookies are the Cookie headers of the upgrade
+	// Path and Query are of the address of the page, and Cookies are the Cookie headers of the upgrade
 	// request. The server keeps no other part of this request for the life of the page.
 	Path    string
+	Query   string
 	Cookies []string
 	// PageName is equal for all tabs with the same page, and PageID is random for each
 	// page. PageID is "" for a browser that gave no name. Nobody changes them after
@@ -888,6 +891,7 @@ type MetricsRecorder interface {
 type ConnectionRegistry struct {
 	byGroup            map[string][]*Connection // groupID → connections
 	byUser             map[string][]*Connection // userID → connections  (empty string for anonymous)
+	bySession          map[string][]*Connection // Connection.Session and Connection.Shared → the tabs of one browser
 	byTopic            map[string][]*Connection // exact pub/sub topic → connections
 	byTopicPattern     map[string][]*Connection // wildcard topic pattern (contains "*") → connections
 	mu                 sync.RWMutex             // Protects all four maps
@@ -903,6 +907,7 @@ func NewConnectionRegistry() *ConnectionRegistry {
 	return &ConnectionRegistry{
 		byGroup:        make(map[string][]*Connection),
 		byUser:         make(map[string][]*Connection),
+		bySession:      make(map[string][]*Connection),
 		byTopic:        make(map[string][]*Connection),
 		byTopicPattern: make(map[string][]*Connection),
 		workers:        newWorkers(),
@@ -962,6 +967,9 @@ func (r *ConnectionRegistry) Register(conn *Connection, bufferSize int) {
 
 	// Add to byUser index
 	r.byUser[conn.UserID] = append(r.byUser[conn.UserID], conn)
+	for _, session := range conn.sessions() {
+		r.bySession[session] = append(r.bySession[session], conn)
+	}
 }
 
 // Unregister removes a connection from the registry and closes it.
@@ -1020,6 +1028,11 @@ func (r *ConnectionRegistry) remove(conn *Connection) {
 	// Clean up empty slices
 	if len(r.byUser[conn.UserID]) == 0 {
 		delete(r.byUser, conn.UserID)
+	}
+	for _, session := range conn.sessions() {
+		if r.bySession[session] = removeConnection(r.bySession[session], conn); len(r.bySession[session]) == 0 {
+			delete(r.bySession, session)
+		}
 	}
 
 	// Topics are many-to-many, so unlike byGroup/byUser there is no O(1)
@@ -1287,6 +1300,20 @@ func (r *ConnectionRegistry) GetByUser(userID string) []*Connection {
 	result := make([]*Connection, len(conns))
 	copy(result, conns)
 	return result
+}
+
+func (c *Connection) sessions() []string {
+	if c.Shared == "" {
+		return []string{c.Session}
+	}
+	return []string{c.Session, c.Shared}
+}
+
+// GetBySession returns the tabs of one browser.
+func (r *ConnectionRegistry) GetBySession(session string) []*Connection {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Clone(r.bySession[session])
 }
 
 // GetAll returns all active connections.

@@ -34,38 +34,38 @@ package twopeople_test
 //	    Its tab can send what the first person typed.
 var tpWant = map[string]string{
 	// F1
-	"a-persist": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
+	"a-persist": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"b-persist-sync": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
-	"c-plain-field":  "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"b-persist-sync": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"c-plain-field":  "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F3
-	"d-flash":      "S S S S ok ok S S S ok S ok S ok ok ok ok ok ok",
-	"e-form-error": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"d-flash":      "S S S S ok ok S S S/ok ok S/ok ok S ok ok ok ok ok ok ok ok ok ok ok ok",
+	"e-form-error": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F6, F9
-	"f-async-result": "ok ok ok ok ok ok ok ok ?S ok S/ok ok ok ok ok ok ok ok ok",
+	"f-async-result": "ok ok ok ok ok ok ok ok ?S ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F5
-	"g1-publish-own-topic":       "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
-	"g2-publish-developer-topic": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
-	"h-upload-and-file-name":     "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"g1-publish-own-topic":       "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"g2-publish-developer-topic": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"h-upload-and-file-name":     "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F8, F1
-	"i1-headers-of-the-page": "SH/H H SH/H H H H SH/H H SH/H H SH/H H H H H H H H H",
+	"i1-headers-of-the-page": "SH/H H SH/H H H H SH/H H SH/H H SH/H H H H H H H H H H H H H H H",
 	// F1
-	"i2-back-and-reload": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
+	"i2-back-and-reload": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F4
-	"i3-back-before-any-load": "S/ok S/ok S/ok S/ok ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
+	"i3-back-before-any-load": "S/ok S/ok S/ok S/ok ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F2
-	"j-second-handler": "SC/ok SC/ok SC/ok SC/ok SC/ok ok SC/ok SC/ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok",
+	"j-second-handler": "SC/ok SC/ok SC/ok SC/ok SC/ok ok SC/ok SC/ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F7
-	"k-open-websocket":    "SRC/RC RC SRC/RC RC RC ok SRC/RC RC SRC/RC ok SRC/RC ok RC ok ok ok ok ok ok",
-	"l-changed-and-reads": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
-	"m-outbox-waits":      "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
-	"n-async-of-mount":    "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"k-open-websocket":    "SRC/ok RC/ok SRC/ok RC/ok RC/ok ok SRC/ok RC/ok SRC/ok ok SRC/ok ok RC/ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"l-changed-and-reads": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"m-outbox-waits":      "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
+	"n-async-of-mount":    "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F10
-	"p-tab-that-slept": "S S S S S ok S S S ok S ok S ok ok ok ok ok ok",
+	"p-tab-that-slept": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"q-body-on-its-way": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
+	"q-body-on-its-way": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"r-address-of-an-upload": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok",
+	"r-address-of-an-upload": "S/ok S/ok S/ok S/ok S/ok ok S/ok S/ok S/ok ok S/ok ok S/ok ok ok ok ok ok ok ok ok ok ok ok ok",
 	// F1
-	"o-inspector": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok",
+	"o-inspector": "SC/ok ok SC/ok ok ok ok SC/ok ok SC/ok ok SC/ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok",
 }

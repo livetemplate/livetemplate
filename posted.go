@@ -295,12 +295,12 @@ func (p *postedAction) answer(h *liveHandler) {
 	p.w.WriteHeader(http.StatusNoContent)
 }
 
-// closeTabs comes after the answer. It closes the tabs that must load again because the session
-// ended: the other ones after ctx.EndSession, and this one if the store refused its save.
-func (p *postedAction) closeTabs(h *liveHandler, groupID string) {
-	h.closeTabs(&p.turn.end, groupID, p.conn)
+// closeTabs comes after the answer. It closes the tabs that must load again: all after the end of
+// the session, and this one if the store refused its save.
+func (p *postedAction) closeTabs(h *liveHandler, of visitor) {
+	h.endAfter(&p.turn.end, of, nil)
 	if p.over {
-		closeEnded(p.conn)
+		closeEnded(p.conn, otherSession)
 	}
 }
 
@@ -403,7 +403,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	})
 	if p.end.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
 		s.h.leaveForm(s.token, &leftForm{
-			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads, request: p.request.Context(),
+			from: s.connection, owner: s.browser(), login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads, request: p.request.Context(),
 		}, before)
 	}
 	return goOn
@@ -508,7 +508,7 @@ func (p *postedAction) besideContext(conn *session.Connection) *postedContext {
 func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	h, conn, t := page.h, p.conn, p.turn
 	defer t.endValues() // also if the loop never takes it
-	defer h.closeTabs(&t.end, page.groupID, nil)
+	defer h.endAfter(&t.end, page.by, nil)
 	conn.AddPosted(t.msg.N)
 	page.state = h.withPlainFields(page.state, start, conn.CurrentState())
 	before, goesOn := page.state, false
@@ -524,9 +524,9 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	res := &p.outcome
 	p.end = postedEnd{success: res.reply != nil && res.reply.Success, status: res.redirected}
 	p.left = &leftForm{
-		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
+		owner: page.by.browser(), login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
 	}
-	ended := t.end != nil && t.end.mark != 0 // the session, so the page of conn closes
+	ended := t.end.worked() // the session, so the page of conn closes
 	switch {
 	case res.isNotFound():
 		p.refused = true
@@ -631,7 +631,7 @@ func (s *socket) keepFiles(p *postedAction) {
 		removeKeptUploads(p.uploads, false)
 	} else if p.outcome.err != errNoAction && hasOwnFiles(p.uploads) {
 		p.folder.kept.Store(true)
-		p.folder.workOf(&p.outcome, s.connSt)
+		p.folder.workOf(&p.outcome)
 		s.folders = append(s.folders, p.folder)
 	}
 }
@@ -642,27 +642,14 @@ type uploadFolder struct {
 	name  string
 	kept  atomic.Bool  // a connection removes it
 	works atomic.Int32 // the Async and the Stream of the action that still run
-
-	stopped <-chan struct{} // closed when EndSession stops this work, or nil
 }
 
-// isUsed says if the work of the action can still need the files. The result of an Async that
-// EndSession stopped never comes, so nothing counts this Async down.
-func (f *uploadFolder) isUsed() bool {
-	select {
-	case <-f.stopped:
-		return false
-	default:
-		return f.works.Load() > 0
-	}
-}
+// isUsed says if the work of the action can still need the files.
+func (f *uploadFolder) isUsed() bool { return f.works.Load() > 0 }
 
 // workOf counts the work that an action asked for, until it ends.
-func (f *uploadFolder) workOf(res *outcome, of *connState) {
+func (f *uploadFolder) workOf(res *outcome) {
 	f.works.Store(int32(len(res.async) + len(res.streams)))
-	if len(res.async) > 0 {
-		f.stopped = of.asyncContext().Done()
-	}
 	for i := range res.async {
 		apply := res.async[i].apply
 		res.async[i].apply = func(state, result any, err error) (any, error) {

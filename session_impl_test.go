@@ -186,7 +186,7 @@ func TestLocalSession_TriggerActionDisconnectedReturnsError(t *testing.T) {
 	if !ok {
 		t.Fatalf("Handle() returned unexpected concrete type %T", handler)
 	}
-	sess := newLocalSession(h, "never-connected-group")
+	sess := newLocalSession(h, "never-connected-group", browserSession{})
 
 	// No WebSocket has ever connected for this group, and there's no
 	// PubSubBroadcaster, so local+remote delivery both have nothing to do.
@@ -421,12 +421,12 @@ func TestLocalSession_FromDispatchedFlag(t *testing.T) {
 		t.Fatalf("Handle() returned unexpected concrete type %T", handler)
 	}
 
-	plain := newLocalSession(h, "g")
+	plain := newLocalSession(h, "g", browserSession{})
 	if plain.fromDispatched() {
 		t.Error("newLocalSession should produce fromDispatched=false")
 	}
 
-	dispatched := newLocalSessionFromDispatched(h, "g")
+	dispatched := newLocalSessionFromDispatched(h, "g", browserSession{})
 	if !dispatched.fromDispatched() {
 		t.Error("newLocalSessionFromDispatched should produce fromDispatched=true")
 	}

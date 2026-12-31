@@ -74,6 +74,10 @@ const changedTopic = "lvt:changed"
 // publishChange gives c to the other servers, one time through each broadcaster. It has no
 // value of a row, only its hash.
 func publishChange(c rowChange) {
+	eachBroadcaster(func(h *liveHandler, tab pubsub.TopicActionBroadcaster) { h.outbox.add(c, tab, h.shutdownChan) })
+}
+
+func eachBroadcaster(do func(h *liveHandler, tab pubsub.TopicActionBroadcaster)) {
 	var sent []pubsub.TopicActionBroadcaster
 	for _, h := range thisProcess.all() {
 		tab, ok := h.config.PubSubBroadcaster.(pubsub.TopicActionBroadcaster)
@@ -81,7 +85,7 @@ func publishChange(c rowChange) {
 			continue
 		}
 		sent = append(sent, tab)
-		h.outbox.add(c, tab, h.shutdownChan)
+		do(h, tab)
 	}
 }
 

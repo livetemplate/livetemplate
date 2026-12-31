@@ -85,7 +85,7 @@ func (m *mountWork) mounted(ops []asyncContinuation, answers uint64, depth int32
 // took counts a result. It returns false if Mount did not ask for it. The first result of stale
 // work ends the rest.
 func (m *mountWork) took(done *session.AsyncCompletion) bool {
-	if done.Stopped != m.ends {
+	if done.Stopped == nil || done.Stopped != m.ends {
 		return false
 	}
 	if m.stale {

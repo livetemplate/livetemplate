@@ -4,14 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -40,10 +37,6 @@ const (
 	// addressHeader is in the answer if the page stays but has a new query.
 	addressHeader = "X-Lvt-Address"
 
-	// endedHeader is in the answer to a request of a page whose session ended after the page
-	// began. Core does nothing for such a request, except that it answers a HEAD.
-	endedHeader = "X-Lvt-Ended"
-
 	pageRandomSize = 22
 
 	// fullMark follows the name in a page that has the results of the work of Mount. Its first
@@ -54,96 +47,13 @@ const (
 	// data do not come, and the first connection of the page removes the flash cookie.
 	waitMark = "~wait"
 
-	// endMark follows the name, before the other marks and the id, in a page whose Mount ended
-	// the session, see mountEnds. The page keeps it, also on a different server.
+	// endMark follows the name in a page whose load ended the session, see connState.mountEnds.
 	endMark = "~end"
+
+	// endedHeader is in an answer if the session of the page is over, and names the session that the
+	// browser has now, see sessionKey. The client tells its other tabs, and loads the page again.
+	endedHeader = "X-Lvt-Ended"
 )
-
-// pageStamp says in which session a page began, and when. It follows the name of the page as
-// "~<hash><time>". If this session ended later, the page can have text of a user who signed out,
-// so core serves it no more, also with the login of the next person. The browser can forge the
-// stamp, and then it only hurts itself.
-type pageStamp struct {
-	session string // sessionHash, or "" without a stamp
-	at      int64  // Unix time in milliseconds
-}
-
-const (
-	stampHash = 11 // the size of 8 bytes in base64
-	stampSize = 1 + stampHash + 8
-)
-
-func (s pageStamp) String() string {
-	if s.session == "" {
-		return ""
-	}
-	return "~" + s.session + base64.RawURLEncoding.EncodeToString(binary.BigEndian.AppendUint64(nil, uint64(s.at))[2:])
-}
-
-// cutStamp takes a stamp from the start of text, if there is one.
-func cutStamp(text string) (stamp pageStamp, rest string) {
-	if len(text) < stampSize || text[0] != '~' || !isBase64URL(text[1:stampSize]) {
-		return stamp, text
-	}
-	at, err := base64.RawURLEncoding.DecodeString(text[1+stampHash : stampSize])
-	if err != nil {
-		return stamp, text
-	}
-	return pageStamp{strings.Clone(text[1 : 1+stampHash]), int64(binary.BigEndian.Uint64(append([]byte{0, 0}, at...)))}, text[stampSize:]
-}
-
-func (h *liveHandler) hashOf(groupID string) string {
-	return sessionHash(coreStore{h.config.SessionStore}.session(groupID))
-}
-
-// maxMarkTime limits the wait for the mark, because a page without stored fields worked without
-// the store before.
-const maxMarkTime = time.Second
-
-// isOld says if the session of a page ended after the page began, or in the same millisecond.
-// After an error of the store, core serves the page: a short fault must not take the text of
-// each user away.
-func (h *liveHandler) isOld(ctx context.Context, began pageStamp) (bool, error) {
-	if began.session == "" {
-		return false, nil
-	}
-	if _, isMemory := h.config.SessionStore.(*MemorySessionStore); !isMemory { // a timer costs more than its answer
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, maxMarkTime)
-		defer cancel()
-	}
-	mark, err := coreStore{h.config.SessionStore}.markOf(ctx, began.session)
-	logFailed(slog.LevelWarn, "Failed to ask the SessionStore if the session of a page ended", err)
-	return err == nil && versionTime(mark).UnixMilli() >= began.at, err
-}
-
-// isProven says that the session did not end since the page began. EndSession removes the stored
-// fields, so fields that are older than the page prove it.
-func (c *connState) isProven(h *liveHandler) bool {
-	return c.known.origin != 0 && versionTime(c.known.origin).UnixMilli() <= c.token.began.at && c.token.began.session == h.hashOf(c.groupID)
-}
-
-// proven tells the browser after a call to h.isOld that the page is younger than its stored
-// fields, so that core asks one time for each page, and not for each click over HTTP.
-func (c *connState) proven(w http.ResponseWriter) {
-	if c.known.origin != 0 {
-		page := c.token
-		page.began.at = max(page.began.at, versionTime(c.known.origin).UnixMilli())
-		w.Header().Set(pageHeader, page.String())
-	}
-}
-
-// begin gives a page its stamp. A page keeps the one that it has, but not from before a sign-in.
-func (c *connState) begin(h *liveHandler, at time.Time) {
-	if own := h.hashOf(c.groupID); c.token.began.session != own {
-		c.token.began = pageStamp{own, max(at.UnixMilli(), versionTime(c.known.origin).UnixMilli())}
-	}
-}
-
-func refuseOld(w http.ResponseWriter) {
-	w.Header().Set(endedHeader, "1")
-	http.Error(w, "The session of this page is over", http.StatusGone)
-}
 
 // pageToken says which page of which browser sent a request. Its text is "<name>" or
 // "<name>.<id>", with the stamp and the marks after the name. Core writes the name into the page,
@@ -153,21 +63,23 @@ func refuseOld(w http.ResponseWriter) {
 // Nothing of it is a secret, and core trusts nothing of it. A name opens only stored
 // fields of the same session group, and an id only finds a page of the same user.
 type pageToken struct {
+	stamp  string // see visitor.stamp
 	name   string // the pageID of the path of the page, or "" if the request gave none
 	id     string // random, and "" before the first message
 	isFull bool   // see fullMark, or the page had a connection before
 
 	isWaiting bool // see waitMark
 	hasEnded  bool // see endMark
-
-	began pageStamp
 }
 
 func (t pageToken) String() string {
 	if t.name == "" {
 		return ""
 	}
-	name := t.name + t.began.String()
+	name := t.name
+	if t.stamp != "" {
+		name += "!" + t.stamp
+	}
 	if t.hasEnded {
 		name += endMark
 	}
@@ -183,8 +95,11 @@ func parsePageToken(text, handler, prefix string) pageToken {
 		return pageToken{}
 	}
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
-	var rest string
-	t.began, rest = cutStamp(text[pageIDSize:])
+	rest := text[pageIDSize:]
+	if stamp, ok := strings.CutPrefix(rest, "!"); ok {
+		end := strings.IndexAny(stamp+".", ".~")
+		t.stamp, rest = strings.Clone(stamp[:end]), stamp[end:]
+	}
 	rest, t.hasEnded = strings.CutPrefix(rest, endMark)
 	if rest == fullMark {
 		t.isFull = true
@@ -219,14 +134,6 @@ func (t pageToken) opened() pageToken {
 	return t
 }
 
-// stampOf gives the stamp of a token, also of a page of a different handler or path.
-func stampOf(text string) (began pageStamp) {
-	if len(text) > pageIDSize {
-		began, _ = cutStamp(text[pageIDSize:])
-	}
-	return began
-}
-
 // takePageToken reads what a request says about its page, and returns the request without
 // it. So no code of the app sees it, also not in the address. number is 0 if the browser
 // wants the answer in the request itself.
@@ -236,14 +143,11 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 	if !hasHeader && !hasParam {
 		return r, token, 0
 	}
-	text, began := "", pageStamp{}
-	if r.Method == http.MethodPost {
+	text := ""
+	if r.Method == http.MethodPost || r.Method == http.MethodHead {
+		// Not in a GET, because fetch sends the header again when it follows a redirect.
 		text = r.Header.Get(pageHeader)
 		number, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
-	} else {
-		// fetch sends the header again when it follows a redirect. This is a new page, but the
-		// browser can keep the text of the old one.
-		began = stampOf(r.Header.Get(pageHeader))
 	}
 	ctx := r.Context()
 	if r.Header.Get(pageHeader) != "" {
@@ -266,7 +170,7 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 	}
 	if hasParam {
 		// A page load is a new page, also with an old address.
-		if r.Method == http.MethodHead || r.Method == http.MethodGet && (WSIsUpgrade(r) || wantsJSON(r)) {
+		if r.Method == http.MethodGet && (WSIsUpgrade(r) || wantsJSON(r)) {
 			text = value
 		}
 		r.RequestURI = withQuery(r.RequestURI, r.URL.RawQuery, query)
@@ -274,10 +178,7 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		address.RawQuery = query
 		r.URL = &address
 	}
-	if token = parsePageToken(text, h.config.Template.name, mountPrefix(r)); token.name == "" {
-		token.began = began
-	}
-	return r, token, number
+	return r, parsePageToken(text, h.config.Template.name, mountPrefix(r)), number
 }
 
 type ofClientKey struct{}

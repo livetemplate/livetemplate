@@ -36,38 +36,31 @@ var ErrSessionDisconnected = errors.New("livetemplate: session disconnected")
 type localSession struct {
 	handler *liveHandler
 	groupID string
+	of      browserSession // of the page that has this Session
 
 	// A session can live longer than its connection, so it holds no pointer to it.
 	caller  uint64        // Serial of the connection whose action has this session, ofPush, or 0
 	answers atomic.Uint64 // the number of that action while it runs, then 0
-
-	life atomic.Pointer[sessionLife] // of the session when somebody got this Session
 }
 
 // newLocalSession constructs a localSession scoped to a specific session
 // group. The returned value implements the Session interface and is safe
 // to store in a controller across goroutines.
-func newLocalSession(handler *liveHandler, groupID string) *localSession {
-	return &localSession{handler: handler, groupID: groupID}
+func newLocalSession(handler *liveHandler, groupID string, of browserSession) *localSession {
+	return &localSession{handler: handler, groupID: groupID, of: of}
 }
 
 // newCallerSession is newLocalSession for action n of the browser of caller. What
 // the action triggers in the caller has its number. What a goroutine of the
 // action triggers after ended is a push.
 func newCallerSession(handler *liveHandler, caller *session.Connection, n uint64) *localSession {
-	s := newLocalSession(handler, caller.GroupID)
+	s := newLocalSession(handler, caller.GroupID, browserSession{handler.process, caller.Session})
 	s.caller = caller.Serial
 	s.answers.Store(n)
 	return s
 }
 
 func (s *localSession) ended() { s.answers.Store(0) }
-
-// of puts s into the life of the page whose method gets it.
-func (s *localSession) of(page *connState) *localSession {
-	s.life.Store(page.life.Load())
-	return s
-}
 
 // ofPush is the caller of the Session of a dispatched action. No connection has this Serial.
 // One field says both, so that the Session, which each action has, stays small.
@@ -76,8 +69,8 @@ const ofPush = ^uint64(0)
 // fromDispatched is for the log of #337.
 func (s *localSession) fromDispatched() bool { return s.caller == ofPush }
 
-func newLocalSessionFromDispatched(handler *liveHandler, groupID string) *localSession {
-	return &localSession{handler: handler, groupID: groupID, caller: ofPush}
+func newLocalSessionFromDispatched(handler *liveHandler, groupID string, of browserSession) *localSession {
+	return &localSession{handler: handler, groupID: groupID, of: of, caller: ofPush}
 }
 
 // TriggerAction dispatches a server-initiated action to every connection
@@ -158,10 +151,9 @@ func (s *localSession) TriggerAction(action string, data map[string]interface{})
 	if s.groupID == "" {
 		return fmt.Errorf("livetemplate: session has no groupID")
 	}
-	if isOver(&s.life) { // the browser can belong to the next person
-		return errSessionOver
+	if s.of.isOver() {
+		return fmt.Errorf("%w — the session is over", ErrSessionDisconnected)
 	}
-
 	if s.fromDispatched() {
 		// #337: log before EnqueueDispatch so recursion shows up even if the WS drops mid-loop.
 		slog.Debug("Session.TriggerAction called from within a dispatched action",

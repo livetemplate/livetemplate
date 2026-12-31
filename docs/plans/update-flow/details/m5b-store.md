@@ -2,6 +2,8 @@
 
 A store gets one record for each page of a session. Core compares versions, so a usual save stays one call. A sign-out leaves a small mark, so an open tab does not bring old fields back. [Known gaps](#known-gaps) has the exceptions.
 
+[M5k](m5k.md) replaces a part of this page: decisions 3 to 8, 17, 21, 22, 31 and 33 now apply only to stored fields. A page has the hash of its session, so core does not ask the store if a page is old. A page of a sign-out stays open as a page of the new session.
+
 The owner approved the interface and `ctx.EndSession()` on 2026-12-26. This page has decision 11 of [m5b.md](m5b.md), and the gaps about stored fields and the sign-out. "Tested" means a trial with real code in a copy. "Modelled" means a program that runs the store calls in many random orders. "Phase C" is the code that this branch had before step 3.
 
 ## State

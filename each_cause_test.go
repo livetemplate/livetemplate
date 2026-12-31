@@ -546,6 +546,7 @@ func (b *causeBrowser) head(w *httptest.ResponseRecorder) string {
 		return noAnswer
 	}
 	header := w.Result().Header
+	header["Set-Cookie"] = slices.DeleteFunc(header["Set-Cookie"], func(c string) bool { return strings.HasPrefix(c, plainSessionCookie+"=") })
 	for name, value := range map[string]string{"Vary": "Accept", "X-Livetemplate-Websocket": "enabled", "Set-Cookie": "livetemplate-id=browser"} {
 		if len(header[name]) != 1 || !strings.HasPrefix(header[name][0], value) {
 			b.Errorf("the header %s of an answer is %q", name, header[name])

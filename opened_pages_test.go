@@ -33,10 +33,10 @@ func openedWorlds(t *testing.T, test func(t *testing.T, w *openedWorld)) {
 	t.Run("two servers", func(t *testing.T) {
 		mr := miniredis.RunT(t)
 		w := &openedWorld{}
-		for _, name := range []string{"one", "two"} {
+		for range 2 {
 			srv := storedServer(t, redisStoreWith(t, redis.NewClient(&redis.Options{Addr: mr.Addr()})))
 			h := srv.Config.Handler.(*liveHandler)
-			own := &process{name: name} // as in a process of its own
+			own := &process{} // as in a process of its own
 			own.add(h)
 			w.servers = append(w.servers, srv)
 		}

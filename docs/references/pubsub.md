@@ -307,7 +307,7 @@ When Redis confirms this channel again after a new connection, each page that wa
 handler.Close(livetemplate.UserTopic(userID), "signed out")
 ```
 
-If a user signs out in an action, use [`ctx.EndSession()`](session.md#the-end-of-a-session) in its place. It also removes the stored fields. Its close code is `livetemplate.WSCloseSessionEnded` (4001), and the client then loads the page again.
+If a user signs out in an action, use [`ctx.EndSession()`](session.md#the-end-of-a-session) in its place. It ends the session of this browser only, and it also removes the stored fields. Its close code is `livetemplate.WSCloseSessionEnded` (4001), and the client then loads the page again.
 
 The client reconnects, and the new connection runs the `Authenticator` again, so a revoked user comes back signed out. `Close` never goes through a connection's dispatch queue, so it does not wait for a busy page. It returns an error when the broadcaster cannot reach other instances.
 

@@ -151,7 +151,7 @@ func newRightWorld(t *testing.T, way string, servers int) *rightWorld {
 		})}
 	var all []*httptest.Server
 	_, mr := newRedisStore(t)
-	for i := range servers {
+	for range servers {
 		own := opts
 		if servers > 1 {
 			client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
@@ -159,7 +159,7 @@ func newRightWorld(t *testing.T, way string, servers int) *rightWorld {
 			own = append(own, WithSessionStore(redisStoreWith(t, client)), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
 		}
 		srv, _, h := setupTopicServerH(t, w.c, AsState(&rightState{}), rightPage, own...)
-		(&process{name: fmt.Sprint("server ", i)}).add(h.(*liveHandler))
+		(&process{}).add(h.(*liveHandler))
 		all, w.h = append(all, srv), h
 	}
 	w.forms = all[servers-1]

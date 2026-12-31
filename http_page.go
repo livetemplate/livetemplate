@@ -48,7 +48,7 @@ func startJSON(w http.ResponseWriter) {
 // answerAction runs the action of an HTTP request, and answers with the changes. A
 // browser without JavaScript gets a page.
 func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
-	defer h.closeTabs(&t.end, p.groupID, p.conn)
+	defer h.endAfter(&t.end, p.by, nil)
 	before := p.state
 	if p.ownTab != "" { // the browser shows the page of a WebSocket, so it needs the full one
 		h.dropHTTPPage(p.groupID)
@@ -57,7 +57,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	res := p.run(t)
 	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
-			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
+			owner: p.by.browser(), login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
 		}, fieldsOf(before))
 	}
 	if p.waited != nil {
@@ -98,9 +98,7 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		h.dropHTTPPage(p.groupID)
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
-		if !isOver(&p.life) {
-			h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
-		}
+		h.parkPendingMessages(p.by.browser(), messages)
 		return
 	}
 

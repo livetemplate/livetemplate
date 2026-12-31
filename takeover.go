@@ -186,7 +186,7 @@ func (form *leftForm) changedBy(h *liveHandler, before reflect.Value) {
 
 // leaveForm keeps what a form changed for a newer WebSocket of the page.
 func (h *liveHandler) leaveForm(token pageToken, form *leftForm, before reflect.Value) {
-	if form.connSt.over || isOver(&form.connSt.life) { // the session ended while the form ran, so its data is of the last person
+	if form.connSt.over || form.connSt.by.session.isOver() { // so its data is of the last person
 		return
 	}
 	form.changedBy(h, before)
@@ -242,7 +242,7 @@ func (p *livePage) followLeft() {
 func (s *socket) leftForm() *leftForm {
 	v, _ := s.h.leftForms.Load(s.token.id)
 	form, _ := v.(*leftForm)
-	if form == nil || form.from == s.connection || form.owner != (browserKey{s.groupID, s.userID}) || form.page != s.connSt.pageName ||
+	if form == nil || form.from == s.connection || form.owner != s.browser() || form.page != s.connSt.pageName ||
 		form.login != loginOf(s.r) || form.from != nil && (form.from.ClosedByApp.Load() || form.from.Serial > s.connection.Serial) {
 		return nil
 	}
@@ -312,7 +312,7 @@ func (s *socket) takeBeside(form *leftForm, n uint64) {
 	}
 	if isOther || !bytes.Equal(view.changeTo(s.connSt.state).message, form.change.message) {
 		again := &turn{msg: message{N: n}}
-		defer s.h.closeTabs(&again.end, s.groupID, s.connection)
+		defer s.h.endAfter(&again.end, s.visitor, s.connection)
 		if s.live.refresh(again) != nil {
 			s.live.reads.failed(1) // so Mount runs again later
 		}
@@ -335,7 +335,7 @@ func (s *socket) takeEnded() {
 		t.ctx = s.r.Context() // see fromServer
 	}
 	t.tr = newTrace(s.h.config.Template, "websocket", "Push")
-	defer s.h.closeTabs(&t.end, s.groupID, s.connection)
+	defer s.h.endAfter(&t.end, s.visitor, s.connection)
 	res := s.live.settle(t)
 	if s.connection.ClosedByApp.Load() {
 		return
@@ -349,7 +349,7 @@ func (s *socket) takeEnded() {
 func (s *socket) takeForm(form *leftForm, fields map[int]reflect.Value) {
 	// The store can have a later change of a different tab.
 	if len(form.stored) > 0 {
-		if _, err := s.h.takeFromStore(s.connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return slices.Contains(form.stored, f.jsonName) }); err != nil && err != errSessionOver {
+		if _, err := s.h.takeFromStore(s.connSt, func(_ int, f persistFieldInfo, _ uint64) bool { return slices.Contains(form.stored, f.jsonName) }); err != nil {
 			slog.Warn("The page shows the stored fields from before a form with a file",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", s.groupID),
@@ -405,7 +405,7 @@ func loginOfCookies(headers []string) string {
 	cookies := strings.Split(header, ";")
 	cookies = slices.DeleteFunc(cookies, func(c string) bool {
 		name, _, _ := strings.Cut(strings.TrimSpace(c), "=")
-		return name == "" || name == flashCookieName || counterCookies.MatchString(name)
+		return name == "" || isOfCore(name) || counterCookies.MatchString(name)
 	})
 	for i := range cookies {
 		cookies[i] = strings.TrimSpace(cookies[i])

@@ -101,14 +101,19 @@ type tab struct {
 
 func openTab(t *testing.T, srv *httptest.Server, path, group string) *tab {
 	t.Helper()
-	return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+path, http.Header{"X-Group": {group}})
+	header := http.Header{"X-Group": {group}}
+	browserOf(t, group).send(header)
+	return dialTab(t, "ws"+strings.TrimPrefix(srv.URL, "http")+path, header)
 }
 
 func dialTab(t *testing.T, address string, header http.Header) *tab {
 	t.Helper()
-	ws, _, err := websocket.DefaultDialer.Dial(address, header)
+	ws, res, err := websocket.DefaultDialer.Dial(address, header)
 	if err != nil {
 		t.Fatalf("dial %s: %v", address, err)
+	}
+	if group := header.Get("X-Group"); group != "" {
+		browserOf(t, group).take(res)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
 	tb := &tab{ws: ws, updates: make(chan map[string]interface{}, 16), closed: make(chan int, 1)}

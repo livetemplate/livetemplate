@@ -197,12 +197,18 @@ func (p *browserPage) sendFileTo(ctx context.Context, path string, body io.Reade
 	if p.cookie != "" {
 		req.Header.Set("Cookie", p.cookie)
 	}
+	if p.browser != nil {
+		p.browser.send(req.Header)
+	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
 		return answered{body: err.Error()}
 	}
 	defer func() { _ = res.Body.Close() }()
+	if p.browser != nil {
+		p.browser.take(res)
+	}
 	data, _ := io.ReadAll(res.Body)
 	return answered{res.StatusCode, string(data), res.Header}
 }
@@ -812,7 +818,7 @@ func TestFileActionEnds(t *testing.T) {
 		}
 		defer func() { _ = conn.Close() }()
 		data, _ := io.ReadAll(w.body.rest)
-		_, _ = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: x\r\nX-Group: g1\r\nAccept: application/json\r\n"+
+		_, _ = fmt.Fprintf(conn, "POST / HTTP/1.1\r\nHost: x\r\nX-Group: g1\r\nCookie: "+w.p.browserIn(t).cookie+"\r\nAccept: application/json\r\n"+
 			"Content-Type: %s\r\n%s: %s\r\n%s: 3\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\nno number\r\n",
 			w.ct, pageHeader, w.p.token, numberHeader, len(data), data)
 		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
@@ -1106,7 +1112,7 @@ func TestPageOfAnotherUser(t *testing.T) {
 	}
 	defer func() { _ = res.Body.Close() }()
 	data, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK || strings.Contains(string(data), "count-1") {
+	if res.StatusCode != http.StatusGone || strings.Contains(string(data), "count-1") {
 		t.Errorf("a different user gets %d %s", res.StatusCode, data)
 	}
 	ws.expectNothing(t, "the action of a different user")
@@ -1371,6 +1377,7 @@ func TestPostedFlash(t *testing.T) {
 		body, contentType := fileForm(action, "a.txt", 5)
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/", bytes.NewReader(body))
 		req.Header = http.Header{"X-Group": {"g1"}, "Accept": {"application/json"}, "Content-Type": {contentType}, pageHeader: {p.token}, numberHeader: {fmt.Sprint(n)}, dialogHeader: {"1"}}
+		p.browserIn(t).send(req.Header)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

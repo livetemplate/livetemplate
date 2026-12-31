@@ -99,7 +99,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
        - The cost: an address with a different name, for example `/bye`, needs `rel="nofollow"`. The docs say so
      - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs if the client itself opens the address. So the one function in which the client loads a page first removes the rule. The page was then new. The rule does not come back in this page, because a new rule brings the old page back
        - The answer of core to `ctx.EndSession()` over HTTP has the header `Clear-Site-Data: "prefetchCache"`. The other tabs then drop their fetched pages too. A browser without this value ignores it
-       - A sign-out that does not call `EndSession` must send this header itself. The generated `HandleLogout` does not call it (read), so it gets the header. The docs name it for apps with their own handler
+       - `SignIn`, `SignOut` and the hook `livetemplate.EndSession(w, r)` of [M5k](m5k.md) send it too. The generated `HandleLogout` calls the hook. The docs name the hook for apps with their own handler
        - alternative: no fetch after the first action of a page | because: links of a page with many clicks are then slow
      - **A flash that an unopened page uses up.** If a request has `Sec-Purpose: prefetch` and the cookie `lvt-flash`, core answers with 503 and changes nothing. The browser then loads the page at the click. In the trial with core, the flash showed on the next page, and without the rule it was gone
        - alternative: status 204 | because: the click then does nothing

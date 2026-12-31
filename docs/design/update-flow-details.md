@@ -1035,7 +1035,7 @@ Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 
 *Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 
 1. When the server is shutting down: answer 503.
-2. When `Identify` fails: answer 401. When `GetSessionGroup` fails: answer 500.
+2. When `Identify` fails: answer 401, or 503 if it cannot check the login. When `GetSessionGroup` fails: answer 500.
 3. When the connection limit is reached: answer 503, `Service at capacity, please try again later`.
 4. Upgrade the request, with the session cookie in the handshake.
 5. Make a `Page`, so that this connection has its own empty record.

@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/livetemplate/livetemplate/pubsub"
+	"github.com/redis/go-redis/v9"
 )
 
 type lateState struct{ Heard string }
@@ -48,6 +52,9 @@ func (c *lateController) Slow(s lateState, ctx *Context) (lateState, error) {
 	ctx.SetFlash("success", "late-flash")
 	if err := ctx.Publish(ctx.SelfTopic(), "Hear", map[string]interface{}{"w": "late-publish"}); err != nil {
 		return s, err
+	}
+	if !ctx.IsHTTP() {
+		return s, nil
 	}
 	return s, ctx.Redirect("/", http.StatusSeeOther)
 }
@@ -140,15 +147,29 @@ func (annDevices) Identify(*http.Request) (string, error) { return "ann", nil }
 func TestEndSession_LateNewsForAnotherDevice(t *testing.T) {
 	for count := 1; count <= 2; count++ {
 		t.Run(fmt.Sprint(count, " servers"), func(t *testing.T) {
-			s := outServers(t, "each Mount", count, WithAuthenticator(annDevices{}))
-			c := s[0].c
-			old := loadPageOf(t, s[0].Server, "/", "g1").connect(t, "/")
-			device := loadPageOf(t, s[count-1].Server, "/", "g2").connect(t, "/")
+			c := &lateController{entered: make(chan struct{}), release: make(chan struct{}),
+				triggered: make(chan error, 1), worked: make(chan struct{}, 4), left: make(chan struct{}, 4)}
+			var s []*httptest.Server
+			var h []*liveHandler
+			_, mr := newRedisStore(t)
+			for range count {
+				client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+				t.Cleanup(func() { _ = client.Close() })
+				srv, _, handler := setupTopicServerH(t, c, AsState(&lateState{}), `<p>{{.Heard}}</p>`,
+					WithAuthenticator(annDevices{}), WithSessionStore(redisStoreWith(t, client)), WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
+				(&process{}).add(handler.(*liveHandler))
+				s, h = append(s, srv), append(h, handler.(*liveHandler))
+			}
+			first := loadPageOf(t, s[0], "/", "g1")
+			old := first.connect(t, "/")
+			key := sessionKey(strings.TrimPrefix(browserOf(t, "g1").cookie, plainSessionCookie+"="))
+			device := loadPageOf(t, s[count-1], "/", "g2").connect(t, "/")
 			old.send(t, "slow", nil)
 			receive(t, "the slow action", c.entered)
-			life := s[0].h.life("g1")
-			loadPageOf(t, s[0].Server, "/out", "g1")
-			waitFor(t, "the end of the session", life.over.Load)
+			if res, _ := first.do(t, http.MethodPost, "/", strings.NewReader("lvt-action=out"), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, pageHeader: {first.token}}); res == nil || res.StatusCode != http.StatusSeeOther {
+				t.Fatal("no sign-out: ", res)
+			}
+			waitFor(t, "the end of the session", func() bool { return h[0].process.isOver(key) })
 			close(c.release)
 			if err := receive(t, "TriggerAction", c.triggered); err == nil {
 				t.Error("TriggerAction of the ended session gave no error")
@@ -156,37 +177,5 @@ func TestEndSession_LateNewsForAnotherDevice(t *testing.T) {
 			device.until(t, "late-publish")
 			device.wantOpen(t, "the other device")
 		})
-	}
-}
-
-// Work of a session can go on in a handler without a tab. It ends too, on a different server
-// where another handler has a tab, and for a different handler with the same store.
-func TestEndSession_WithoutATab(t *testing.T) {
-	a, b := endServers(t, true)
-	quiet := newEndServer(t, b.h.config.SessionStore).h
-	useOwnProcess(t, quiet)
-	b.h.process.add(quiet)
-	work, stranger := quiet.life("g1"), quiet.life("g2")
-	_, other := b.open(t, "/")
-	_, own := a.open(t, "/")
-	own.do(t, "signOut", "", nil)
-	other.wantClosed(t, "the tab on the other server")
-	eventually(t, "the work on the other server goes on", work.over.Load)
-	if stranger.over.Load() {
-		t.Error("the work of a different session ended")
-	}
-
-	store := NewMemorySessionStore()
-	a, b = newEndServer(t, store), newEndServer(t, store)
-	key, others := browserKey{groupID: "g1"}, browserKey{groupID: "g2"}
-	b.h.pendingMessages.Store(key, &pendingMessages{messages: map[string]string{"email": "no account for alice"}})
-	b.h.pendingMessages.Store(others, &pendingMessages{})
-	_, own = a.open(t, "/")
-	own.do(t, "signOut", "", nil)
-	if _, ok := b.h.pendingMessages.Load(key); ok {
-		t.Error("the other handler keeps a form error of the ended session")
-	}
-	if _, ok := b.h.pendingMessages.Load(others); !ok {
-		t.Error("the other handler lost the message of a different session")
 	}
 }

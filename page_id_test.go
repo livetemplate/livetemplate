@@ -24,12 +24,13 @@ func (h *liveHandler) loadFields(ctx context.Context, urlPath string) (any, know
 
 // browserPage is a page in a browser with a client that knows the page tokens.
 type browserPage struct {
-	srv    *httptest.Server
-	path   string
-	group  string
-	token  string
-	cookie string
-	text   string // of the first page, for example "saved-1 note-x tags-0 text-"
+	srv     *httptest.Server
+	path    string
+	group   string
+	token   string
+	cookie  string
+	browser *testBrowser // see browserIn
+	text    string       // of the first page, for example "saved-1 note-x tags-0 text-"
 }
 
 var pageNameInHTML = regexp.MustCompile(`<div data-lvt-id="[^"]*"[^>]* data-lvt-page="([^"]*)"`)
@@ -60,6 +61,8 @@ func (p *browserPage) do(t *testing.T, method, address string, body io.Reader, h
 	}
 	req.Header = header.Clone()
 	req.Header.Set("X-Group", p.group)
+	browser := p.browserIn(t)
+	browser.send(req.Header)
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
@@ -67,8 +70,51 @@ func (p *browserPage) do(t *testing.T, method, address string, body io.Reader, h
 		return nil, ""
 	}
 	defer func() { _ = res.Body.Close() }()
+	browser.take(res)
 	data, _ := io.ReadAll(res.Body)
 	return res, string(data)
+}
+
+// testBrowser keeps the cookie of the session. Each group of a test is one browser.
+type testBrowser struct {
+	mu     sync.Mutex
+	cookie string
+}
+
+var testBrowsers sync.Map
+
+func browserOf(t *testing.T, group string) *testBrowser {
+	b, had := testBrowsers.LoadOrStore([2]string{t.Name(), group}, &testBrowser{})
+	if !had {
+		t.Cleanup(func() { testBrowsers.Delete([2]string{t.Name(), group}) })
+	}
+	return b.(*testBrowser)
+}
+
+// browserIn stays the same for a page, also in a subtest.
+func (p *browserPage) browserIn(t *testing.T) *testBrowser {
+	if p.browser == nil {
+		p.browser = browserOf(t, p.group)
+	}
+	return p.browser
+}
+
+func (b *testBrowser) send(header http.Header) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cookie != "" && !strings.Contains(header.Get("Cookie"), plainSessionCookie) {
+		header.Set("Cookie", strings.TrimPrefix(header.Get("Cookie")+"; "+b.cookie, "; "))
+	}
+}
+
+func (b *testBrowser) take(res *http.Response) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, c := range res.Cookies() {
+		if c.Name == plainSessionCookie {
+			b.cookie = c.Name + "=" + c.Value
+		}
+	}
 }
 
 // post sends an action over HTTP, without a WebSocket.
@@ -86,6 +132,9 @@ func (p *browserPage) post(t *testing.T, address, action, name, value string) st
 	p.renamed(body)
 	return body
 }
+
+// unstamped is the name of the page alone.
+func unstamped(token string) string { return parsePageToken(token, "test", "").name }
 
 // renamed takes the new name of the page from an answer, as the client does.
 func (p *browserPage) renamed(body string) {
@@ -105,38 +154,13 @@ func (p *browserPage) connect(t *testing.T, address string) *tab {
 	if p.cookie != "" {
 		header.Set("Cookie", p.cookie)
 	}
+	p.browserIn(t).send(header)
 	tb := dialTab(t, "ws"+strings.TrimPrefix(p.srv.URL, "http")+address+sep+pageParam+"="+p.token, header)
 	if token, ok := tb.first["page"].(string); ok {
 		p.token = token
 	}
 	tb.page = p
 	return tb
-}
-
-// wantGone sends a request that core must refuse, because the session of the page is over.
-func (p *browserPage) wantGone(t *testing.T, method, action string) {
-	t.Helper()
-	res, body := p.do(t, method, p.path, strings.NewReader("note=PRIVATE&lvt-action="+action), http.Header{
-		"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}, pageHeader: {p.token},
-	})
-	if res == nil || res.StatusCode != http.StatusGone || res.Header.Get(endedHeader) == "" || strings.Contains(body, "PRIVATE") {
-		t.Errorf("%s of an old page: %v %s", method, res, body)
-	}
-}
-
-// wantRefused connects as a page does whose session ended in the meantime. Then the page
-// forgets all that it has, as the client does.
-func (p *browserPage) wantRefused(t *testing.T) {
-	t.Helper()
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(p.srv.URL, "http")+p.path+"?"+pageParam+"="+p.token, http.Header{"X-Group": {p.group}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ws.Close() }()
-	if _, text, err := ws.ReadMessage(); !websocket.IsCloseError(err, WSCloseSessionEnded) {
-		t.Errorf("an old page connects and gets %s %v", text, err)
-	}
-	p.token = emptied(p.token)
 }
 
 // seenRequests keeps what the code of the app sees of each request.
@@ -212,9 +236,10 @@ func TestPageToken(t *testing.T) {
 		}
 	}
 
+	loadPageOf(t, srv, "/a", "g1") // the browser gets its session
 	page := loadPageOf(t, srv, "/a", "g1")
 	name := page.token
-	if emptied(name) != pageID("test", "", "/a") || !strings.HasPrefix(name[pageIDSize:], "~"+sessionHash("g1")) {
+	if unstamped(name) != pageID("test", "", "/a") || name[pageIDSize] != '!' {
 		t.Fatalf("the page has the name %q", name)
 	}
 	seen.take()
@@ -268,13 +293,13 @@ func TestPageToken(t *testing.T) {
 	}
 	seen.take()
 	_, html := page.do(t, http.MethodGet, res.Header.Get("Location"), nil, http.Header{"Accept": {"text/html"}, pageHeader: {first}, numberHeader: {"3"}})
-	if got := nameInHTML(html); emptied(got) != pageID("test", "", "/b") {
+	if got := nameInHTML(html); unstamped(got) != pageID("test", "", "/b") {
 		t.Errorf("the page after the redirect has the name %q", got)
 	}
 	isClean("GET after a redirect", "/b")
 	// The answer to a form with an error is a page too.
 	_, html = page.do(t, http.MethodPost, "/a", strings.NewReader("lvt-action=refuse"), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}})
-	if got := nameInHTML(html); emptied(got) != emptied(name) {
+	if got := nameInHTML(html); unstamped(got) != unstamped(name) {
 		t.Errorf("the answer to a form has the name %q", got)
 	}
 
@@ -285,7 +310,10 @@ func TestPageToken(t *testing.T) {
 		t.Errorf("a client without a name gets %s", body)
 	}
 	id := first[len(name):]
-	for _, bad := range []string{"", "x", name[1:], name + "x", name + strings.Repeat("a", 5000), name[:29] + "%2B", name + "%00",
+	for _, bad := range []string{name + "x", name + strings.Repeat("a", 5000), name + "%00"} {
+		(&browserPage{srv: srv, group: "g1", path: "/ws", token: bad}).wantRefused(t) // a wrong stamp
+	}
+	for _, bad := range []string{"", "x", name[1:], name[:29] + "%2B",
 		pageID("other", "", "/a"), pageID("other", "", "/a") + id, "." + name} {
 		seen.take()
 		if tb := openTab(t, srv, "/ws?lvt-page="+bad, "g1"); tb.first["page"] != nil {
@@ -406,7 +434,7 @@ func TestPageName_FormWithoutJavaScript(t *testing.T) {
 		if !strings.Contains(html, "saved-5 ") {
 			t.Errorf("the answer has other fields: %s", html)
 		}
-		if got := nameInHTML(html); emptied(got) != pageID("test", at, "/edit") {
+		if got := nameInHTML(html); unstamped(got) != pageID("test", at, "/edit") {
 			t.Errorf("the answer has the name %q", got)
 		}
 		wantPage(t, loadPageOf(t, srv, at+"/edit", "g1").text, "saved-5 note- tags-0 text-")
@@ -444,7 +472,7 @@ func TestPageName_NoFieldsOfAnotherPage(t *testing.T) {
 		_, html := early.do(t, http.MethodPost, at+"/form", strings.NewReader("lvt-action=refuse"), http.Header{
 			"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"},
 		})
-		if got := nameInHTML(html); emptied(got) != pageID("test", at, "/a") || !strings.Contains(html, "saved-1 ") {
+		if got := nameInHTML(html); unstamped(got) != pageID("test", at, "/a") || !strings.Contains(html, "saved-1 ") {
 			t.Errorf("the answer has the name %q: %s", got, html)
 		}
 	})
@@ -534,4 +562,33 @@ func TestPageName_FixedAddressOutside(t *testing.T) {
 			wantPage(t, loadPageOf(t, one, "/app/b", group).text, "saved-0 note-live-b tags-0 text-")
 		}
 	})
+}
+
+// wantGone sends a request that core must refuse, because the session of the page is over.
+func (p *browserPage) wantGone(t *testing.T, method, action string) {
+	t.Helper()
+	res, body := p.do(t, method, p.path, strings.NewReader("note=PRIVATE&lvt-action="+action), http.Header{
+		"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}, pageHeader: {p.token},
+	})
+	if res == nil || res.StatusCode != http.StatusGone || res.Header.Get(endedHeader) == "" || strings.Contains(body, "PRIVATE") {
+		t.Errorf("%s of an old page: %v %s", method, res, body)
+	}
+}
+
+// wantRefused connects as a page does whose session ended in the meantime. Then the page
+// forgets all that it has, as the client does.
+func (p *browserPage) wantRefused(t *testing.T) {
+	t.Helper()
+	header := http.Header{"X-Group": {p.group}}
+	p.browserIn(t).send(header)
+	ws, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(p.srv.URL, "http")+p.path+"?"+pageParam+"="+p.token, header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.browserIn(t).take(res)
+	defer func() { _ = ws.Close() }()
+	if _, text, err := ws.ReadMessage(); !websocket.IsCloseError(err, WSCloseSessionEnded) {
+		t.Errorf("an old page connects and gets %s %v", text, err)
+	}
+	p.token = unstamped(p.token)
 }

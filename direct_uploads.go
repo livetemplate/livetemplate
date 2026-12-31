@@ -56,25 +56,26 @@ type sealedFile struct {
 	Started int64  `json:"b"` // Unix time in milliseconds
 }
 
-// uploadScope says who can end an upload, and where. Each scope has its own key.
-type uploadScope struct{ groupID, userID, template, path, field string }
+// uploadScope says who can end an upload, and where. Each scope has its own key. After a sign-out,
+// the browser has a different session, so no file of before opens.
+type uploadScope struct{ session, groupID, userID, template, path, field string }
 
 // uploadScope is the only place that makes a scope. Handlers can share a session, and each has
 // its own guard and its own storage, so the template and the path are parts of it. The path is the one that the
 // browser sent, because http.StripPrefix gives the same URL.Path to handlers with different
 // prefixes.
-func (h *liveHandler) uploadScope(r *http.Request, groupID, userID, field string) uploadScope {
+func (h *liveHandler) uploadScope(r *http.Request, of visitor, field string) uploadScope {
 	path, _, _ := strings.Cut(r.RequestURI, "?")
 	if path == "" {
 		path = r.URL.Path
 	}
-	return uploadScope{groupID, userID, h.config.Template.name, path, field}
+	return uploadScope{of.keptSession(), of.groupID, of.userID, h.config.Template.name, path, field}
 }
 
 // box makes the cipher of a scope.
 func (s uploadScope) box(secret []byte) cipher.AEAD {
 	var text []byte
-	for _, part := range []string{"upload", s.groupID, s.userID, s.template, s.path, s.field} {
+	for _, part := range []string{"upload", s.session, s.groupID, s.userID, s.template, s.path, s.field} {
 		text = append(binary.AppendUvarint(text, uint64(len(part))), part...) // the length keeps "a", "bc" and "ab", "c" apart
 	}
 	mac := hmac.New(sha256.New, secret)
@@ -249,8 +250,7 @@ func validateDirectCount(count int, config uploadtypes.UploadConfig) error {
 }
 
 // sealDirect gives the browser each file of an answer to upload_start that gets an address.
-// started is a time before the address was made, so a sign-out in between ends it too.
-func (h *liveHandler) sealDirect(r *http.Request, groupID, userID string, started time.Time, response *upload.UploadStartResponse) {
+func (h *liveHandler) sealDirect(r *http.Request, of visitor, response *upload.UploadStartResponse) {
 	var box cipher.AEAD
 	for i := range response.Entries {
 		info := &response.Entries[i]
@@ -259,33 +259,23 @@ func (h *liveHandler) sealDirect(r *http.Request, groupID, userID string, starte
 		}
 		if box == nil {
 			h.uploadKeys.ask() // no start waits for the answer
-			box = h.uploadScope(r, groupID, userID, response.UploadName).box(h.uploadKeys.all()[0])
+			box = h.uploadScope(r, of, response.UploadName).box(h.uploadKeys.all()[0])
 		}
 		info.Sealed = sealedFile{
 			ID: info.EntryID, Name: info.ClientName, Type: info.ClientType, Size: info.ClientSize,
-			Address: info.External.URL, Started: started.UnixMilli(),
+			Address: info.External.URL, Started: time.Now().UnixMilli(),
 		}.seal(box)
 	}
 }
 
 // openDirect returns the files of the end of an upload. A file that this session and user did
-// not start on this page for this field is nil, and one that is too old or from before a
-// sign-out too.
-func (h *liveHandler) openDirect(r *http.Request, groupID, userID string, msg *upload.UploadCompleteHTTPMessage) (files []*sealedFile, err error) {
-	files = h.uploadKeys.open(r.Context(), h.uploadScope(r, groupID, userID, msg.UploadName), msg.Entries)
-	if !slices.ContainsFunc(files, func(f *sealedFile) bool { return f != nil }) {
-		return files, nil
-	}
-	store := coreStore{h.config.SessionStore}
-	ended, err := store.ended(r.Context(), store.session(groupID))
+// not start on this page for this field is nil, and one that is too old too.
+func (h *liveHandler) openDirect(r *http.Request, of visitor, msg *upload.UploadCompleteHTTPMessage) []*sealedFile {
+	files := h.uploadKeys.open(r.Context(), h.uploadScope(r, of, msg.UploadName), msg.Entries)
 	for i, f := range files {
-		if f == nil {
-			continue
-		}
-		started := time.UnixMilli(f.Started)
-		if err != nil || !started.After(ended) || time.Since(started) > directLifetime {
+		if f != nil && time.Since(time.UnixMilli(f.Started)) > directLifetime {
 			files[i] = nil
 		}
 	}
-	return files, err
+	return files
 }

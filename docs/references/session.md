@@ -131,6 +131,16 @@ The name is no secret, and it gives no access. The library looks only in the ses
 
 ### The end of a session
 
+A session is one person at one browser, from one sign-out to the next. Its random name is in the cookie `livetemplate-session`, or in `__Host-livetemplate-session` over HTTPS. A page works only for the session that it came from. If the browser has a new session, the page loads again, so it never shows the data of the last person to the next one.
+
+These calls end a session:
+
+| The app | What ends the session |
+|---|---|
+| Uses `CookieAuthenticator` | `SignOut` ends it. `SignIn` ends it for a guest and for a different user. The stored fields stay |
+| Signs out in an action | `ctx.EndSession()`. It also removes the stored fields |
+| Has its own handler for the login or the logout | `livetemplate.EndSession(w, r)`. It also removes the stored fields |
+
 An action that clears its fields clears them for its own path only. When a user signs out, call `ctx.EndSession()`:
 
 ```go
@@ -139,27 +149,36 @@ func (c *AccountController) SignOut(_ AccountState, ctx *livetemplate.Context) (
 }
 ```
 
-It does these things:
+In a handler that is no LiveTemplate action, call the function `livetemplate.EndSession` before you write the answer:
 
-- It removes the stored fields of all paths of this session, before it returns.
-- The other open tabs of the session load their page again and start fresh. They close after the answer to this action, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
+```go
+func logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "login", Path: "/", MaxAge: -1})
+	livetemplate.EndSession(w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+```
+
+First delete the login, also in your database, and then call the function. If a tab loads again while the login still works, the user is signed in there again. Redirect to a page with the LiveTemplate client, because this page tells the other tabs of the browser about the new session.
+
+The end of a session does these things:
+
+- `ctx.EndSession()` and `livetemplate.EndSession(w, r)` remove the stored fields of all paths. `SignIn` and `SignOut` keep them for the next sign-in of the user.
+- All open tabs of this browser load their page again and start fresh, in each handler of the process. They close after the answer, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
+- The page of the action loads again too. To show your own page, go to it with `ctx.Redirect`.
 - A tab that had no network, or that the browser froze, starts fresh when it wakes. The library refuses its first request and stores nothing of it, also if the next person has signed in by then.
-- The page of the action also drops what the user typed, the files that the user chose, and uploads that are not complete.
-- The values of `data-lvt-redact` fields go away in each tab.
-- It stops each `Async` and `Stream` that this page started before.
-- If a click in a different tab runs at this moment, the library does not store its fields.
-- What still runs for the session sends nothing to it from then on. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. Also, `TriggerAction` returns an error, and its `Async` and `Stream` stop with its tab. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
-- A flash from before the sign-out goes away. A flash that the sign-out action sets stays.
+- A page without a WebSocket shows the old text until its next click or load. The library refuses this click, and the page loads again.
+- The values of `data-lvt-redact` fields and the flash messages of before go away. A flash that the sign-out action sets stays.
+- An upload that is not complete is dropped, and the address of a direct upload does not work any more.
+- What still runs for the session sends nothing to it from then on. Each `Async` and `Stream` stops with its tab, `TriggerAction` returns an error, and a click that runs at this moment stores nothing. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
 
-**What the page of the action shows.** It shows the state that the method returns. So return one without the data of the user, or go to a different page with `ctx.Redirect`. The library stores only the fields that the method changed. If you return `AccountState{}`, these fields are empty at the next load. If your app has start values, return them. A field that the method did not change is gone at the next load, also if the page still shows it.
+**The other devices of the user stay signed in.** Their tabs stay open. If your app calls `EndSession`, the stored fields of the user are gone on all devices. A tab there loads again when it stores a field the next time. To close the pages of a user on all devices, call [`handler.Close`](pubsub.md#handlerclosetopic-reason) with `livetemplate.UserTopic(id)`.
 
 **The login.** `EndSession` does not remove a login cookie. Do this in the same action, before or after it. A cookie needs an action over HTTP, see [Sign in and sign out](authentication.md#sign-in-and-sign-out).
 
-**Who shares a session.** Without a login, a session is one browser. `CookieAuthenticator` puts all devices of a user into one session, so the pages of all of them start fresh. The other devices stay signed in, because each has its own cookie. If your `Authenticator` puts several people into one group, such as a team, the pages of all of them start fresh too, and text that they did not send is gone.
+**Errors.** If the `SessionStore` fails, the session is over all the same, and `ctx.EndSession()` returns an error. The user sees "The session ended, but its saved data is not removed yet.", and the log has the cause.
 
-**Errors.** If the `SessionStore` fails, the method returns an error, and the session is not over. No tab closes. The user sees "The session did not end. Please try again.", and the log has the cause. If your action fails after a call that worked, the session is still over.
-
-**Where you can call it.** In an action, `Mount` and `OnConnect`. In `OnUpload`, in the guard of an upload, or after the method ended, it returns an error. In a unit test without a handler, it does nothing.
+**Where you can call `ctx.EndSession()`.** In an action, in the `Mount` of a link, and in `Mount` when the browser loads a page. In `OnConnect`, in the `Mount` of a new WebSocket, in `OnUpload` or after the method ended, it returns an error. In a unit test without a handler, it does nothing.
 
 **A sign-out page.** A page can sign out in its `Mount`:
 
@@ -174,32 +193,26 @@ func (c *ByeController) Mount(_ ByeState, ctx *livetemplate.Context) (ByeState, 
 }
 ```
 
-The call does the same as in an action, one time for each visit. A visit is a page load, or a link of the page to its own path. `Mount` also runs again for a page that stays open, for example after `livetemplate.Changed` or for a new WebSocket. If the last `Mount` of this page ended the session, a new call then does nothing. So the next person can work while the sign-out page is still open in a different tab.
+The page belongs to the new session and can stay open. If its `Mount` runs again, `ctx.EndSession()` does nothing. So the next person can work in a different tab while the sign-out page is still open.
 
-- The other tabs load their page again. Two sign-out pages in two tabs would load each other again without end. So a different tab with a sign-out page empties itself after one second and connects again, without a page load.
-- A flash of an action that redirects to this page stays, for example "You are signed out".
-- With client 0.39.8 or older, a call for a new WebSocket removes only the stored fields. The call at the page load does everything.
+**Several apps on one host.** They share the cookie. A sign-out in one app loads the open tabs of the other apps again. A user who is signed in there stays signed in. A guest there starts fresh, and his stored fields are gone. On `localhost`, all ports are one host.
 
-**Several handlers and servers.**
+**A guest who signs in.** His other tabs load again, and his stored fields are gone. Keep a cart in your database, under a cookie of your own.
 
-- Handlers in one process that use one store, or one Redis, end the session together.
-- If two handlers have different stores, or no store from your app, the call still reaches each handler of the process with the same login: the cookie of the library, the same `Authenticator`, or a `CookieAuthenticator` with the same cookie name. Two `Authenticator` values of your own type count as the same login, if they are pointers. If one store fails, the method returns an error.
-- For the tabs on other servers, you need a shared store and a `PubSubBroadcaster`. Without a broadcaster, such a tab stays open until its next click that stores a field. This click is not stored, and the tab loads again.
-- Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back. A tab that opened shortly before the sign-out can also keep its text, if it was open for less time than the clocks differ.
+**Several servers.** With a `PubSubBroadcaster`, the tabs on the other servers close too. Without one, the tabs of the browser tell each other when one of them shows a page of the new session.
 
 **What it does not do.**
 
-- A `Session` that your app got before the sign-out stays refused, also for the page of the action. Get a new one in the next action or `Mount`.
-- If a sign-out page signs a user in without a new page load, and the login ends while its WebSocket is broken, the call for the new WebSocket does nothing. The next page load ends the session.
-- A sign-out over a WebSocket cannot remove a flash cookie that the browser has. It ends after 10 seconds.
-- A different server hears of the sign-out only while the session has a WebSocket there. Without one, slow work on that server can still publish, call `TriggerAction` or set a flash cookie.
-- A page without a WebSocket shows the old text until its next click or load. The library refuses this click, and the page loads again.
-- The library remembers a sign-out as long as a stored record, which is 24 hours by default. A tab that sleeps longer keeps its text. If the `SessionStore` does not answer within one second, a tab that wakes in this moment keeps its text too.
+- An app with its own login that calls nothing of this keeps the old pages open. The library closes them only if an open page would now show a different user. If the cookie of an open tab goes away, the library writes one line into the log.
+- If your app deletes the login first, no tab is open, and your `Authenticator` gives several people one group, `livetemplate.EndSession` cannot find the stored fields. In such an app, remove them with `store.Delete`.
+- If a browser refuses all cookies, the library cannot know that two tabs belong together. If they have a user ID, they still close together.
+- If a frame on a different site sends no cookie of the library, a sign-out in this frame does not close the other tabs of the browser. A sign-out in the other tabs closes the frame.
+- Do not put a page of LiveTemplate into a shared cache. The page belongs to one browser, so a different browser connects about one second later.
 - A form that the browser sends without the client names no page, so the library cannot refuse it.
-- A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text.
+- A tab with an older client connects again after up to 20 seconds, or at its next click. It then shows the fresh state, but a field with the cursor can keep its text. Update the client together with the library.
 - An app inside a different page, with `embedded: true` in the client, empties itself and connects again. It does not load that page.
 
-**Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out. If you do neither, the next person at the same browser can find old fields on the other paths. A tab of the first person that wakes later can also show its typed text to the next person, and save it as the next person.
+**Without `EndSession`.** `store.Delete(ctx, ctx.GroupID())` still removes the stored fields of a session. But an open tab stores its fields again at its next action, so do not use it for a sign-out.
 
 If an action makes all stored fields of its path empty, the library stores all of them. So a field that a different tab changed in the meantime is gone too.
 

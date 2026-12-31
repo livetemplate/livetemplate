@@ -140,15 +140,15 @@ func (k *keyRing) opens(t *testing.T, scope uploadScope, e upload.CompletedEntry
 }
 
 func TestSealedScope(t *testing.T) {
-	k, scope := &keyRing{}, uploadScope{"group", "user", "page", "/a", "doc"}
+	k, scope := &keyRing{}, uploadScope{"s", "group", "user", "page", "/a", "doc"}
 	file := sealedIn(k, scope, "1")
 	if !k.opens(t, scope, file) {
 		t.Fatal("its own scope does not open it")
 	}
 	for _, other := range []uploadScope{
-		{"group2", "user", "page", "/a", "doc"}, {"group", "", "page", "/a", "doc"}, {"group", "user2", "page", "/a", "doc"},
-		{"group", "user", "page2", "/a", "doc"}, {"group", "user", "page", "/b", "doc"}, {"group", "user", "page", "/a", "doc2"},
-		{"groupuser", "", "page", "/a", "doc"}, {"", "groupuser", "page", "/a", "doc"}, {"group", "user", "page/a", "", "doc"}, {"group", "user", "page", "/ado", "c"},
+		{"s2", "group", "user", "page", "/a", "doc"}, {"", "group", "user", "page", "/a", "doc"}, {"s", "group2", "user", "page", "/a", "doc"}, {"s", "group", "", "page", "/a", "doc"}, {"s", "group", "user2", "page", "/a", "doc"},
+		{"s", "group", "user", "page2", "/a", "doc"}, {"s", "group", "user", "page", "/b", "doc"}, {"s", "group", "user", "page", "/a", "doc2"},
+		{"s", "groupuser", "", "page", "/a", "doc"}, {"s", "", "groupuser", "page", "/a", "doc"}, {"s", "group", "user", "page/a", "", "doc"}, {"s", "group", "user", "page", "/ado", "c"},
 	} {
 		if k.opens(t, other, file) {
 			t.Errorf("%+v opens it", other)
@@ -189,10 +189,11 @@ func TestSealedEnds(t *testing.T) {
 	r := httptest.NewRequest("POST", "/", nil)
 	for age, want := range map[time.Duration]bool{directLifetime + time.Second: false, directLifetime - time.Minute: true, 0: true, -time.Minute: true} {
 		start := &upload.UploadStartResponse{UploadName: "doc", Entries: []upload.UploadEntryInfo{{EntryID: "1", External: &upload.ExternalUploadMeta{URL: "x"}}}}
-		h.sealDirect(r, "group", "", time.Now().Add(-age), start)
-		files, err := h.openDirect(r, "group", "", &upload.UploadCompleteHTTPMessage{UploadName: "doc", Entries: []upload.CompletedEntryMeta{{Sealed: start.Entries[0].Sealed}}})
-		if err != nil || (files[0] != nil) != want {
-			t.Errorf("after %s: %v %v", age, files[0], err)
+		box := h.uploadScope(r, visitor{}, "doc").box(h.uploadKeys.all()[0])
+		start.Entries[0].Sealed = sealedFile{ID: "1", Started: time.Now().Add(-age).UnixMilli()}.seal(box)
+		files := h.openDirect(r, visitor{}, &upload.UploadCompleteHTTPMessage{UploadName: "doc", Entries: []upload.CompletedEntryMeta{{Sealed: start.Entries[0].Sealed}}})
+		if (files[0] != nil) != want {
+			t.Errorf("after %s: %v", age, files[0])
 		}
 	}
 }
@@ -212,7 +213,7 @@ func (k *keyRing) later() {
 // Redis is away at the start of a server, comes back, loses the secret, and gets it again.
 func TestSealedSecretComesBack(t *testing.T) {
 	mr := miniredis.RunT(t)
-	scope := uploadScope{"g", "", "p", "/", "doc"}
+	scope := uploadScope{"", "g", "", "p", "/", "doc"}
 	mr.SetError("away")
 	a := ringOn(sharedOver(t, mr))
 	a.wait(t.Context())
@@ -249,7 +250,7 @@ func TestSealedSecretComesBack(t *testing.T) {
 // A server that started while Redis was away gets only ends. All at once ask for the secret.
 func TestSealedServerThatOnlyOpens(t *testing.T) {
 	mr := miniredis.RunT(t)
-	scope := uploadScope{"g", "", "p", "/", "doc"}
+	scope := uploadScope{"", "g", "", "p", "/", "doc"}
 	mr.SetError("away")
 	opens := ringOn(sharedOver(t, mr))
 	opens.wait(t.Context())
@@ -371,41 +372,6 @@ func TestSlowSharer(t *testing.T) {
 		}
 		time.Sleep(time.Minute) // synctest wants no goroutine at the end
 	})
-}
-
-// An app can read the end of an upload after the sign-out of a different tab.
-func TestSealedAfterEndSession(t *testing.T) {
-	s := newEndServer(t, nil)
-	h, r := s.h, httptest.NewRequest("POST", "/", nil)
-	open := func(started time.Time) bool {
-		start := &upload.UploadStartResponse{UploadName: "direct", Entries: []upload.UploadEntryInfo{{EntryID: "1", External: &upload.ExternalUploadMeta{URL: "x"}}}}
-		h.sealDirect(r, "g1", "", started, start)
-		files, _ := h.openDirect(r, "g1", "", &upload.UploadCompleteHTTPMessage{UploadName: "direct", Entries: []upload.CompletedEntryMeta{{Sealed: start.Entries[0].Sealed}}})
-		return files[0] != nil
-	}
-	before := time.Now()
-	if !open(before) {
-		t.Fatal("a file without a sign-out")
-	}
-	if _, err := (coreStore{h.config.SessionStore}).end(t.Context(), "g1"); err != nil {
-		t.Fatal(err)
-	}
-	if open(before) || !open(time.Now()) {
-		t.Error("a file of before the sign-out must not open, and one after it must")
-	}
-}
-
-// Core refuses a file if it cannot know that nobody signed out.
-func TestSealedWithoutTheMark(t *testing.T) {
-	memory := NewMemorySessionStore()
-	t.Cleanup(memory.Close)
-	logged := captureSlog(t)
-	url := addressServer(t, WithSessionStore(markStore{memory, func(context.Context) error { panic("no connection") }})).URL
-	p := newPerson(t, url)
-	wantRefused(t, p.complete(url, "doc", p.docFile(url)))
-	if n := strings.Count(logged.String(), "level=ERROR"); n != 1 || strings.Contains(logged.String(), "level=WARN") {
-		t.Errorf("the log must have the panic one time: %s", logged.String())
-	}
 }
 
 // What the browser chooses can be long.

@@ -183,7 +183,7 @@ func (tab *ordersTab) click(i int, value string) {
 }
 
 func (o *orders) end(server int) {
-	if _, err := (coreStore{o.servers[server].config.SessionStore}).end(o.Context(), "u"); err != nil {
+	if err := (coreStore{o.servers[server].config.SessionStore}).end(o.Context(), "u"); err != nil {
 		o.fault(err.Error())
 	}
 }
@@ -456,7 +456,7 @@ func TestEndMark_SameUserSignsInAgain(t *testing.T) {
 		old := loadTab(t, srv, "/")
 		old.change(t, func(s *storedState) { s.Note = "old" })
 		for i := range 2 {
-			if _, err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
+			if err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(2 * time.Millisecond) // the new person needs longer
@@ -491,7 +491,7 @@ func TestEndMark_ValueOfV03912(t *testing.T) {
 	a, b := loadTab(t, srv, "/"), loadTab(t, srv, "/")
 	a.change(t, func(s *storedState) { s.Saved = 4 }) // b never saved, so it knows no origin
 	time.Sleep(2 * time.Millisecond)
-	if _, err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
+	if err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
 		t.Fatal(err)
 	}
 	for _, next := range []bool{false, true} {
@@ -517,7 +517,7 @@ func TestEndMark_OlderSession(t *testing.T) {
 	tab.change(t, func(s *storedState) { s.Note = "old" })
 	older := maps.Clone(store.rows)
 	tab.change(t, func(s *storedState) { s.Note = "old too" })
-	if _, err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
+	if err := (coreStore{store}).end(t.Context(), "g1"); err != nil {
 		t.Fatal(err)
 	}
 	maps.Copy(store.rows, older)
@@ -533,7 +533,7 @@ func TestEndMark_NamesOfSessions(t *testing.T) {
 	seen := map[string]string{}
 	for _, group := range []string{"alice", "lvt-end:alice", "lvt-name:lvt-end:alice", long, long + "b", "lvt-long:x"} {
 		name := app.session(group)
-		for _, name := range []string{name, endSessions + sessionHash(name)} {
+		for _, name := range []string{name, app.short(endSessions + name)} {
 			if len(name) > maxSessionName {
 				t.Errorf("%.20s has a name of %d bytes", group, len(name))
 			}

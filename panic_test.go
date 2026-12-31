@@ -206,7 +206,7 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Guard", click, "WithActionGuard", panicText},
 		{"Guard", onSocket(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", refusedStart},
 		{"Guard", startOverHTTP(fmt.Sprintf(startUpload, "photo")), "WithActionGuard", "200 " + refusedStart},
-		{"Identify", post, "Authenticator.Identify", "401 Unauthorized"},
+		{"Identify", post, "Authenticator.Identify", "503 Service Unavailable"},
 		{"Identify", connect, "Authenticator.Identify", ""},
 		{"GetSessionGroup", post, "Authenticator.GetSessionGroup", "500 Internal server error"},
 		{"WWWAuthenticate", func(b *causeBrowser) { b.postRaw("", "X-Stranger", "yes") }, "Authenticator.WWWAuthenticate", "401 Unauthorized"},
@@ -226,7 +226,7 @@ func TestPanicOfTheApp(t *testing.T) {
 		{"Set", click, "SessionStore.Set", "synced=2"},
 		{"Set", post, "SessionStore.Set", "200 reply to \"sync\": full page"},
 		{"Delete", func(b *causeBrowser) {
-			_, _ = coreStore{b.handler.(*liveHandler).config.SessionStore}.end(b.Context(), "other")
+			_ = coreStore{b.handler.(*liveHandler).config.SessionStore}.end(b.Context(), "other")
 		}, "SessionStore.Delete", ""},
 		{"List", func(b *causeBrowser) {
 			h := b.handler.(*liveHandler)

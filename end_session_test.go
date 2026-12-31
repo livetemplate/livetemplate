@@ -19,6 +19,8 @@ import (
 	"time"
 	"weak"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/alicebob/miniredis/v2"
 	"github.com/livetemplate/livetemplate/pubsub"
 	"github.com/redis/go-redis/v9"
@@ -201,7 +203,7 @@ func newEndServer(t *testing.T, store SessionStore, opts ...Option) *endServer {
 }
 
 func useOwnProcess(t *testing.T, h *liveHandler) {
-	p, isOld := endProcesses.LoadOrStore(t.Name(), &process{name: t.Name()})
+	p, isOld := endProcesses.LoadOrStore(t.Name(), &process{})
 	if !isOld {
 		t.Cleanup(func() { endProcesses.Delete(t.Name()) })
 	}
@@ -214,11 +216,11 @@ var endProcesses sync.Map
 
 // alone makes the handler a server of its own. In a test, all are in one process. The other
 // handlers stay there, because they can belong to a parallel test.
-func (s *endServer) alone(name string) *endServer {
+func (s *endServer) alone() *endServer {
 	s.h.process.mu.Lock()
 	s.h.process.handlers = slices.DeleteFunc(s.h.process.handlers, func(h weak.Pointer[liveHandler]) bool { return h.Value() == s.h })
 	s.h.process.mu.Unlock()
-	(&process{name: name}).add(s.h)
+	(&process{}).add(s.h)
 	return s
 }
 
@@ -255,6 +257,14 @@ func (tb *tab) wantClosed(t *testing.T, what string) {
 	}
 }
 
+// wantLast says that the page closes without one more message.
+func (tb *tab) wantLast(t *testing.T) {
+	t.Helper()
+	if got, isOpen := <-tb.updates; isOpen {
+		t.Errorf("after the end: %v", got)
+	}
+}
+
 func (tb *tab) wantOpen(t *testing.T, what string) {
 	t.Helper()
 	select {
@@ -280,6 +290,16 @@ func TestEndSession(t *testing.T) {
 					page, own := s.open(t, "/")
 					own.do(t, "set", "note", "PRIVATE")
 					own.do(t, "set", "theme", "dark")
+					if how == "publish" { // a different browser of the group, because the other tab closes
+						phone, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(s.URL, "http")+"/phone", http.Header{"X-Group": {"g1"}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						defer func() { _ = phone.Close() }()
+						if _, _, err := phone.ReadMessage(); err != nil {
+							t.Fatal(err)
+						}
+					}
 
 					answer := ""
 					var header http.Header
@@ -318,24 +338,15 @@ func TestEndSession(t *testing.T) {
 						wantPage(t, s.load(t, path), "note- theme- text-")
 					}
 					if how == "publish" {
-						// A worker runs the other page, maybe after the answers above.
+						// A worker runs the phone, maybe after the answers above.
 						for end := time.Now().Add(5 * time.Second); s.c.seen.Load() == 0 && time.Now().Before(end); {
 							time.Sleep(time.Millisecond)
 						}
 						if s.c.seen.Load() == 0 {
-							t.Error("the Publish did not reach the other tab")
+							t.Error("the Publish did not reach the phone")
 						}
 					}
-					if over == "WebSocket" || over == "file beside a WebSocket" {
-						own.wantOpen(t, "the page of the action")
-						own.send(t, "set", map[string]any{"text": "later"})
-						wantIn(t, "the next click", asText(own.update(t)), "text-later")
-						if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
-							t.Errorf("after the next click, the store has %s", got)
-						}
-					} else {
-						own.wantClosed(t, "a tab that core cannot tell from others")
-					}
+					own.wantClosed(t, "the page of the action")
 				})
 			})
 		}
@@ -406,42 +417,20 @@ func TestEndSession_NextClick(t *testing.T) {
 		for _, over := range []string{"WebSocket", "HTTP"} {
 			page, own := s.open(t, "/")
 			own.do(t, "set", "note", "PRIVATE")
-			own.do(t, "set", "theme", "dark")
-			signOut := func() { own.do(t, "signOut", "how", "keep") } // the page still shows the old fields
 			if over == "HTTP" {
-				signOut = func() { page.post(t, "/", "signOut", "how", "keep") }
+				page.post(t, "/", "signOut", "how", "keep") // the page still shows the old fields
+			} else {
+				own.do(t, "signOut", "how", "keep")
 			}
-			signOut()
+			own.wantClosed(t, over)
+			page.wantGone(t, http.MethodPost, "set")
+			page.wantRefused(t)
 			if got := s.stored(t, "/"); got != "" {
 				t.Errorf("%s: the store has %s after the end", over, got)
 			}
-			if over == "HTTP" {
-				page.post(t, "/", "set", "note", "next")
-				wantPage(t, s.load(t, "/"), "note-next theme- text-")
-				deleteSession(t, store)
-				continue
-			}
-			own.do(t, "set", "text", "x")
-			if got := s.stored(t, "/"); got != "" {
-				t.Errorf("a click that changes no stored field stores %s", got)
-			}
-			own.do(t, "set", "theme", "light")
-			wantPage(t, s.load(t, "/"), "note- theme-light text-")
-
-			// The next person opens a tab. The page of the action changes one more field.
 			_, next := s.open(t, "/")
 			next.do(t, "set", "note", "next")
-			own.do(t, "set", "theme", "blue")
-			wantPage(t, s.load(t, "/"), "note-next theme-blue text-")
-
-			// The same, but the next person is the first who stores something.
-			own.do(t, "signOut", "how", "keep")
-			next.wantClosed(t, "the second sign-out")
-			_, next = s.open(t, "/")
-			next.do(t, "set", "note", "next") // as the note of the page, or not
-			own.do(t, "set", "theme", "red")
-			wantPage(t, s.load(t, "/"), "note-next theme-red text-")
-			own.do(t, "signOut", "", nil)
+			wantPage(t, s.load(t, "/"), "note-next theme- text-")
 			deleteSession(t, store)
 		}
 	})
@@ -454,7 +443,10 @@ type waitingStore struct {
 }
 
 func (s waitingStore) Delete(ctx context.Context, session string) error {
-	s.inside <- struct{}{}
+	select {
+	case s.inside <- struct{}{}:
+	case <-s.release: // not the first call
+	}
 	<-s.release
 	if err := ctx.Err(); err != nil {
 		return err
@@ -509,7 +501,7 @@ func (s *failingEnd) Delete(ctx context.Context, session string) error {
 	return s.SessionStore.Delete(ctx, session)
 }
 
-// If the store fails, the session is not over: the page says it, and no tab closes.
+// If the store fails, the session is over all the same. The page says that its fields stay.
 func TestEndSession_StoreFails(t *testing.T) {
 	t.Parallel()
 	for _, call := range []string{"Set", "Delete"} {
@@ -523,15 +515,11 @@ func TestEndSession_StoreFails(t *testing.T) {
 			store.delete.Store(call == "Delete")
 			own.send(t, "signOut", nil)
 			answer := asText(own.update(t))
-			wantIn(t, "the answer", answer, "The session did not end. Please try again.")
+			wantIn(t, "the answer", answer, "The session ended, but its saved data is not removed yet.")
 			if strings.Contains(answer, "10.0.0.7") {
 				t.Errorf("the user sees the error of the store: %s", answer)
 			}
-			other.wantOpen(t, "after an error")
-			store.set.Store(false)
-			store.delete.Store(false)
-			own.do(t, "set", "theme", "dark")
-			wantPage(t, s.load(t, "/"), "note-kept theme-dark text-")
+			other.wantClosed(t, "after an error")
 		})
 	}
 }
@@ -574,13 +562,13 @@ func TestEndSession_OtherHandler(t *testing.T) {
 			other.do(t, "set", "note", "PRIVATE")
 			own.do(t, "signOut", "", nil)
 			if !c.reaches {
-				other.wantOpen(t, "a different app")
+				other.wantClosed(t, "a page of the same browser")
 				wantPage(t, b.load(t, "/"), "note-PRIVATE theme- text-")
 				return
 			}
 			other.wantClosed(t, "the tab of the other handler")
 			wantPage(t, b.load(t, "/"), "note- theme- text-")
-			own.wantOpen(t, "the page of the action")
+			own.wantClosed(t, "the page of the action")
 		})
 	}
 }
@@ -590,7 +578,7 @@ type sameUser struct{ cookie, group string }
 
 func (u *sameUser) serve(t *testing.T, h http.Handler) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Cookie", u.cookie)
+		r.Header.Set("Cookie", strings.TrimPrefix(u.cookie+"; "+r.Header.Get("Cookie"), "; "))
 		r.Header.Set("X-Group", u.group)
 		h.ServeHTTP(w, r)
 	}))
@@ -688,7 +676,9 @@ func TestEndSession_CookieLogin(t *testing.T) {
 	wantIn(t, "before", post(url.Values{"lvt-action": {"set"}, "note": {"PRIVATE"}}), "user-alice note-PRIVATE")
 
 	wantIn(t, "after the sign-out", post(url.Values{"lvt-action": {"logout"}}), "user- note-<")
-	there.wantClosed(t, "the tab on device 2")
+	there.wantOpen(t, "the tab on device 2, which is a session of its own")
+	there.do(t, "set", "note", "x")
+	there.wantClosed(t, "the tab on device 2, because its fields are gone")
 	wantIn(t, "device 2 loads again", postThere(nil), "user-alice note-<")
 	wantIn(t, "device 2 connects again", asText(openThere().first), `"0":"alice","1":""`)
 	wantIn(t, "alice comes back", post(url.Values{"lvt-action": {"login"}, "name": {"alice"}}), "user-alice note-<")
@@ -711,16 +701,17 @@ func TestEndSession_OtherApp(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, b := newEndServer(t, nil, WithAuthenticator(alice{"a"}), broadcaster()), newEndServer(t, nil, WithAuthenticator(alice{"b"}), broadcaster())
 			if elsewhere {
-				a.alone("a")
-				b.alone("b")
+				a.alone()
+				b.alone()
 			}
 			_, own := a.open(t, "/")
 			_, other := b.open(t, "/")
 			other.do(t, "set", "note", "of the other app")
-			other.do(t, "signOut", "how", "keep") // its store has a mark of its own
 			own.do(t, "signOut", "", nil)
-			other.wantOpen(t, "the other app")
-			own.wantOpen(t, "the page of the action")
+			if elsewhere {
+				other.wantClosed(t, "a page of the same browser")
+			}
+			own.wantClosed(t, "the page of the action")
 		})
 	}
 }
@@ -742,7 +733,7 @@ func endServers(t *testing.T, withBroadcaster bool) (a, b *endServer) {
 		if withBroadcaster {
 			opts = append(opts, WithPubSubBroadcaster(pubsub.NewRedisBroadcaster(client)))
 		}
-		servers[i] = newEndServer(t, redisStoreWith(t, client), opts...).alone(fmt.Sprint("server ", i))
+		servers[i] = newEndServer(t, redisStoreWith(t, client), opts...).alone()
 	}
 	return servers[0], servers[1]
 }
@@ -756,7 +747,7 @@ func TestEndSession_OtherServer(t *testing.T) {
 	own.do(t, "signOut", "", nil)
 	other.wantClosed(t, "the tab on the other server")
 	wantPage(t, b.load(t, "/other"), "note- theme- text-")
-	own.wantOpen(t, "the page of the action")
+	own.wantClosed(t, "the page of the action")
 	stranger.wantOpen(t, "a different session")
 
 	// A tab that opens after the message stays open.
@@ -776,7 +767,7 @@ func TestEndSession_MessageComesBack(t *testing.T) {
 	_, other := b.open(t, "/other")
 	own.do(t, "signOut", "", nil)
 	other.wantClosed(t, "the tab of the other handler")
-	own.wantOpen(t, "the page of the action")
+	own.wantClosed(t, "the page of the action")
 }
 
 // If a server cannot read the mark, its tab closes too: to load a page again costs less than
@@ -803,7 +794,9 @@ func TestEndSession_WithoutBroadcaster(t *testing.T) {
 	other.wantClosed(t, "after the next click")
 	wantPage(t, b.load(t, "/other"), "note- theme- text-")
 	page, _ := b.open(t, "/other")
-	own.do(t, "signOut", "", nil)
+	_, again := a.open(t, "/")
+	again.do(t, "signOut", "", nil)
+	a.load(t, "/") // the browser gets the new name
 	page.wantGone(t, http.MethodPost, "set")
 	page.wantRefused(t)
 	wantIn(t, "a post after the end", page.post(t, "/other", "set", "text", "x"), "text-x")
@@ -821,40 +814,10 @@ func TestEndSession_SaveOnItsWay(t *testing.T) {
 		own.do(t, "signOut", "", nil)
 		close(s.c.release)
 		other.wantClosed(t, "the other tab")
-		waitFor(t, "the end of the slow action", func() bool { return len(s.h.registry.GetByGroup("g1")) == 1 })
+		waitFor(t, "the end of the slow action", func() bool { return len(s.h.registry.GetByGroup("g1")) == 0 })
 		if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
 			t.Errorf("the store has %s", got)
 		}
-		wantPage(t, s.load(t, "/other"), "note- theme- text-")
-	})
-}
-
-// In Mount, EndSession does the same as in an action, and the page of this Mount works on.
-func TestEndSession_Mount(t *testing.T) {
-	t.Parallel()
-	withEachStore(t, func(t *testing.T, store SessionStore) {
-		s := newEndServer(t, store)
-		_, other := s.open(t, "/other")
-		other.do(t, "set", "note", "PRIVATE")
-		s.c.inMount.Store(true)
-		page, own := s.open(t, "/")
-		wantPage(t, page.text, "note- theme- text-mounted")
-		other.wantClosed(t, "after Mount")
-		if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
-			t.Errorf("the store has %s", got)
-		}
-		s.c.inMount.Store(false)
-		_, other = s.open(t, "/other")
-		s.c.inMount.Store(true)
-		own.do(t, actionNavigate, "q", "1")
-		other.wantClosed(t, "after Mount for a link")
-		own.wantOpen(t, "the page of the link")
-		own.do(t, "set", "theme", "dark")
-		wantIn(t, "the store", s.stored(t, "/"), `"Theme":"dark"`)
-		if err := receive(t, "the Context of Mount", s.c.late)(); !errors.Is(err, errEndLate) {
-			t.Errorf("EndSession after Mount: %v", err)
-		}
-		s.c.inMount.Store(false)
 		wantPage(t, s.load(t, "/other"), "note- theme- text-")
 	})
 }
@@ -876,6 +839,37 @@ func TestEndSession_WhileAPageOpens(t *testing.T) {
 		if got := s.stored(t, "/"); strings.Contains(got, "PRIVATE") || strings.Contains(got, "of Mount") {
 			t.Errorf("the store has %s", got)
 		}
+	})
+}
+
+// In Mount, EndSession works at a page load that redirects. A page that stays would end the next
+// session too.
+func TestEndSession_Mount(t *testing.T) {
+	t.Parallel()
+	withEachStore(t, func(t *testing.T, store SessionStore) {
+		s := newEndServer(t, store)
+		_, own := s.open(t, "/")
+		_, other := s.open(t, "/other")
+		other.do(t, "set", "note", "PRIVATE")
+		s.c.inMount.Store(true)
+		own.send(t, actionNavigate, map[string]any{"q": "1"})
+		other.wantClosed(t, "after Mount for a link")
+		if got := s.stored(t, "/", "/other"); strings.Contains(got, "PRIVATE") {
+			t.Errorf("the store has %s", got)
+		}
+		s.c.inMount.Store(false)
+		page, _ := s.open(t, "/")
+		_, other = s.open(t, "/other")
+		s.c.inMount.Store(true)
+		if res, body := page.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"text/html"}}); res.StatusCode != http.StatusOK || !strings.Contains(nameInHTML(body), endMark) {
+			t.Errorf("a page that ends the session: %d %s", res.StatusCode, nameInHTML(body))
+		}
+		if err := receive(t, "the Context of Mount", s.c.late)(); !errors.Is(err, errEndLate) {
+			t.Errorf("EndSession after Mount: %v", err)
+		}
+		other.wantClosed(t, "after Mount")
+		s.c.inMount.Store(false)
+		wantPage(t, s.load(t, "/other"), "note- theme- text-")
 	})
 }
 
@@ -918,19 +912,11 @@ func TestEndSession_StopsWork(t *testing.T) {
 	wantIn(t, "during the work", asText(own.update(t)), "loading")
 	receive(t, "the work", s.c.inside)
 	own.send(t, "signOut", nil)
-	if got := asText(own.update(t)); !strings.Contains(got, "idle") || strings.Contains(got, "PRIVATE") {
+	if got := asText(own.update(t)); strings.Contains(got, "PRIVATE") {
 		t.Errorf("the page after the end: %s", got)
 	}
 	waitFor(t, "the end of the work", func() bool { return s.c.gone.Load() == 2 })
-	own.expectNothing(t, "a result after the end")
-
-	// New work of the page runs as before.
-	own.do(t, "work", "", nil)
-	receive(t, "the work", s.c.inside)
-	close(s.c.release)
-	if got := asText(own.update(t)); !strings.Contains(got, "result of ") || strings.Contains(got, "PRIVATE") {
-		t.Errorf("the result of new work: %s", got)
-	}
+	own.wantLast(t)
 }
 
 // A result that waits for the end of the sign-out also has the data of the old user.
@@ -944,7 +930,7 @@ func TestEndSession_ResultWaits(t *testing.T) {
 	receive(t, "the work", s.c.inside)
 	own.send(t, "signOut", map[string]any{"how": "after the work"})
 	wantIn(t, "the answer", asText(own.update(t)), "text-bye")
-	own.expectNothing(t, "a result after the end")
+	own.wantLast(t)
 }
 
 // The message of a form waits for the WebSocket of its answer. A tab that connects after the
@@ -956,8 +942,9 @@ func TestEndSession_WaitingMessage(t *testing.T) {
 		page.do(t, http.MethodPost, "/", strings.NewReader("lvt-action=fail"), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"text/html"}})
 		if ends {
 			own.do(t, "signOut", "", nil)
+			page = loadPageOf(t, s.Server, "/", "g1")
 		}
-		if got := asText(page.connect(t, "/").first); strings.Contains(got, "PRIVATE") == ends {
+		if got := page.text + asText(page.connect(t, "/").first); strings.Contains(got, "PRIVATE") == ends {
 			t.Errorf("sign-out %v: the next tab has %s", ends, got)
 		}
 	}
@@ -988,29 +975,13 @@ func TestEndSession_RememberedRecord(t *testing.T) {
 	}
 }
 
-// Nobody can send the message of core with TriggerAction or Publish.
-func TestEndSession_ReservedName(t *testing.T) {
-	s := newEndServer(t, nil)
-	if err := newLocalSession(s.h, "g1").TriggerAction(actionEndSession, nil); err == nil {
-		t.Error("TriggerAction takes the name")
-	}
-	if err := s.h.Publish("room", actionEndSession, nil); err == nil {
-		t.Error("Publish takes the name")
-	}
-	_, own := s.open(t, "/")
-	_, other := s.open(t, "/")
-	own.send(t, actionEndSession, map[string]any{endMarksKey: "1"})
-	wantIn(t, "from a browser", asText(own.update(t)), "This action does not exist.")
-	other.wantOpen(t, "after it")
-}
-
 // Each of two servers has the same two handlers, with one Redis for each. A sign-out in one
 // handler closes the tabs of the other one also on the other server.
 func TestEndSession_StoresThatDifferOnTwoServers(t *testing.T) {
 	messages := miniredis.RunT(t)
 	accounts, notes := miniredis.RunT(t), miniredis.RunT(t)
-	server := func(name string) (account, note *endServer) {
-		p := &process{name: name}
+	server := func() (account, note *endServer) {
+		p := &process{}
 		open := func(mr *miniredis.Miniredis) *endServer {
 			client := redis.NewClient(&redis.Options{Addr: messages.Addr()})
 			t.Cleanup(func() { _ = client.Close() })
@@ -1020,15 +991,15 @@ func TestEndSession_StoresThatDifferOnTwoServers(t *testing.T) {
 		}
 		return open(accounts), open(notes)
 	}
-	account, _ := server("one")
-	_, note := server("two")
+	account, _ := server()
+	_, note := server()
 	_, own := account.open(t, "/")
 	_, other := note.open(t, "/")
 	other.do(t, "set", "note", "PRIVATE")
 	own.do(t, "signOut", "", nil)
 	other.wantClosed(t, "the tab on the other server")
 	wantPage(t, note.load(t, "/"), "note- theme- text-")
-	own.wantOpen(t, "the page of the action")
+	own.wantClosed(t, "the page of the action")
 }
 
 type pointerAuth struct{ headerGroupAuth }
@@ -1061,7 +1032,7 @@ func TestEndSession_StoresThatDiffer(t *testing.T) {
 				other.do(t, "set", "note", "PRIVATE")
 				own.do(t, "signOut", "", nil)
 				other.wantClosed(t, "the tab of the other handler")
-				own.wantOpen(t, "the page of the action")
+				own.wantClosed(t, "the page of the action")
 				wantPage(t, b.load(t, "/"), "note- theme- text-")
 			})
 		}
@@ -1080,8 +1051,8 @@ func TestEndSession_StoresThatDiffer(t *testing.T) {
 		other.do(t, "set", "note", "PRIVATE")
 		fails.Store(true)
 		own.send(t, "signOut", nil)
-		wantIn(t, "the answer", asText(own.next(t, "signOut")), "The session did not end. Please try again.")
-		other.wantOpen(t, "the tab of the other handler")
+		wantIn(t, "the answer", asText(own.next(t, "signOut")), "The session ended, but its saved data is not removed yet.")
+		other.wantClosed(t, "the tab of the other handler")
 	})
 }
 

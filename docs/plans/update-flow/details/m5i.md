@@ -4,7 +4,7 @@ After M5i, `Mount` reads the database, and an action writes to it. Core runs `Mo
 
 These words have one meaning in this plan:
 
-- **M5k** is a later step of M5: a page never changes its session. Its plan comes with its own page.
+- **[M5k](m5k.md)** is a step of M5: a page never changes its session.
 - A **socket** is the WebSocket of a page. A **break** ends a socket, and the same page opens a new one.
 - A page that **starts again** gets what `Mount` gives on an empty state. This is what v0.39.12 does after each break, for a page without a tag.
 - A **store** is the code between an app and its database, for example lvtpb. The **session store** is the interface `SessionStore` of core.
@@ -69,7 +69,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
    - because: M5 is ready earlier, and no other phase needs them
    - The cost: an opened row closes, also in an app that keeps it open today with a tag. Text in this row that is not saved is lost (ran, client `9d13da0`). A field that must stay goes into the address
    - If a record or a right went away during the break, the page still loads again and shows 404 or 403. The mark `~back` does this ([M5d](m5d.md), decision 20). It does not need this part
-   - The check of the cookies stays where M5 uses it: a form with a file, the copy of a page over HTTP, and the sign-out (`loginOf`, `sameLogin`)
+   - The check of the cookies stays where M5 uses it: a form with a file and the copy of a page over HTTP (`loginOf`). The stamp of [M5k](m5k.md) says it for all other requests
 
 6. Goes away, because core puts no field into a store.
 
@@ -150,8 +150,9 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - because: a plain field works in the tests of the developer over a WebSocket, and a user without one loses it. The owner wants the tool to show this (2026-12-27)
 22. `ctx.EndSession()` stays, without records and marks. It closes the pages of this login in each handler of the process. A message does the same on the other servers.
     - After an end, in an action or in `Mount`, what still runs for the session sends nothing to it: `Publish` to its own topic (only without a user ID), `TriggerAction`, and a flash. Its `Async` and `Stream` stop because its tab closes. A publish to a different topic and `Changed` stay, because they have no data of the session alone.
-    - `sharesLogin` decides which handlers have the same login, and the message names the login (open) | because: without the marks, a sign-out in one app closed the page of a different app in the same process (ran)
-    - Without a broadcaster, an open page on a different server stays open, as in v0.39.12
+    - [M5k](m5k.md) builds this. The message has a hash of the session, and not the login. So Phase F deletes `sharesLogin`
+    - Two apps on one host share the session of the browser, so a sign-out in one closes the pages of the other ([M5k](m5k.md), "What a developer sees")
+    - Without a broadcaster, the tabs of the browser tell each other
 23. Core has a test of two people at one browser, in `internal/twopeople`. `want_test.go` has what each cell gives today, and why. The test fails if a cell gets worse, and if it gets better and the table is old.
     - because: a place that keeps data of a person shows only in a run of both persons
 24. Built: a state can have a method `BeforeMount`. Core calls it before each `Mount`, on the same state, and handles its error as an error of `Mount` (owner, 2026-12-29).
@@ -274,8 +275,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - With lvtpb, a person who leaves a team can still see its rows on a page that is already open, until this page loads again. The owner accepted it for M5 on 2026-12-30. [The release of lvt after M5](#pocketbase-with-go-types-after-m5) repairs it.
 - An app with PocketBase cannot have its data on several servers.
-- If an `Authenticator` cannot answer, for example because the database is away, a new page gets the status 401. The step M5k gives it 503, also in M5.
-- The sign-out of lvtpb does not close the other open tabs yet. The step M5k does it, also in M5.
+- If an `Authenticator` cannot answer, for example because the database is away, a new page gets the status 503 ([M5k](m5k.md), decision 14).
+- The sign-out of lvtpb closes the other open tabs with [M5k](m5k.md), Phase D.
 - A process that ends without `Shutdown` can lose changes that wait for the broadcaster. If an app closes its broadcaster without `Shutdown`, core tries again without end.
 - A record that goes away during a break stays on the page. The new connection closes, and the client tries again about each second. The mark `~back` closes this gap ([M5d](m5d.md), decision 20).
 - An action over HTTP on a page without a socket does not load it again for `ErrNotFound`. It answers 500.

@@ -109,7 +109,11 @@ type tpController struct{ app *tpApp }
 
 func (c *tpController) Mount(s tpState, ctx *lt.Context) (tpState, error) {
 	if ctx.GetString("bye") != "" { // the sign-out page
-		return c.End(s, ctx)
+		s, err := c.End(s, ctx)
+		if err == nil {
+			err = ctx.Redirect("/p", http.StatusSeeOther)
+		}
+		return s, err
 	}
 	s.Who = c.app.person(ctx.ConnectRequest())
 	if err := ctx.Subscribe(ctx.SelfTopic()); err != nil {
@@ -650,10 +654,18 @@ var tpColumns = []tpColumn{
 	{name: "8", change: "mount"},
 	{name: "86", change: "mount", slow: true},
 	{name: "87", change: "mount", secondTab: true},
+	{name: "1h", change: "hookover"},
+	{name: "1hL", change: "hookover", visit: true},
+	{name: "2h", change: "hook"},
+	{name: "2hL", change: "hook", visit: true},
+	{name: "6h", change: "hook", slow: true},
+	{name: "7h", change: "hook", secondTab: true},
 }
 
 // endsSession says if the sign-out calls ctx.EndSession.
-func (c tpColumn) endsSession() bool { return c.change == "end" || c.change == "mount" }
+func (c tpColumn) endsSession() bool {
+	return c.change == "end" || c.change == "mount" || strings.HasPrefix(c.change, "hook")
+}
 
 var tpRows = []struct{ name, kind string }{
 	{"a-persist", "persist"},
@@ -801,9 +813,15 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 	mux.Handle("/b/", handler("tpb"))
 	mux.HandleFunc("/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: cookie, Value: r.URL.Query().Get("user"), Path: "/", HttpOnly: true, Secure: secure})
+		if r.URL.Query().Get("hook") != "" {
+			lt.EndSession(w, r)
+		}
 	})
-	mux.HandleFunc("/auth/logout", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1, Secure: secure})
+		if r.URL.Query().Get("hook") != "" {
+			lt.EndSession(w, r)
+		}
 	})
 	var srv *httptest.Server
 	if secure {
@@ -1037,6 +1055,10 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 	switch col.change {
 	case "plain":
 		b.get("/auth/logout")
+	case "hook":
+		b.get("/auth/logout?hook=1")
+	case "hookover":
+		b.get("/auth/login?hook=1&user=" + bob)
 	case "form":
 		p := b.form("/p", "out")
 		if p.status >= 400 {
@@ -1054,12 +1076,12 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 		if p.status >= 400 {
 			t.Fatal("the sign-out page: status ", p.status)
 		}
-		signedOut = p.body
+		follow(p)
 	case "expire":
 		u, _ := url.Parse(srv.URL)
 		b.jar.SetCookies(u, []*http.Cookie{{Name: cookie, Path: "/", MaxAge: -1, Secure: secure}})
 	}
-	if col.change == "form" || col.endsSession() {
+	if col.change == "form" || col.endsSession() && col.change != "hookover" {
 		u, _ := url.Parse(srv.URL)
 		for _, c := range b.jar.Cookies(u) {
 			if c.Name == cookie {
@@ -1146,7 +1168,7 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 	case kind == "mountasync":
 		close(app.gates["real"])
 		if stageOpen && tab.closed == "" { // the proof that the work has the word
-			for !strings.Contains(strings.Join(tab.seen, " "), word) {
+			for tab.closed == "" && !strings.Contains(strings.Join(tab.seen, " "), word) {
 				tab.next()
 			}
 		}

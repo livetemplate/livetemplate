@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -158,13 +157,13 @@ func (s coreStore) delete(ctx context.Context, session string) error {
 
 // change writes what do makes of the data of a record, or of nil if there is none. If the
 // record is usually a new one, isNew saves a call.
-func (s coreStore) change(ctx context.Context, session, page string, isNew bool, do func(data []byte) []byte) (version int64, err error) {
+func (s coreStore) change(ctx context.Context, session, page string, isNew bool, do func(data []byte) []byte) error {
 	var now storedRecord
 	for tries := 0; tries < maxStoreTries; {
 		if !isNew {
 			r, err := s.get(ctx, session, page)
 			if err != nil {
-				return 0, err
+				return err
 			}
 			if r.version == now.version {
 				tries++
@@ -173,15 +172,14 @@ func (s coreStore) change(ctx context.Context, session, page string, isNew bool,
 		}
 		isNew = false
 		if err := ctx.Err(); err != nil { // a store can ignore the context
-			return 0, err
+			return err
 		}
-		version := newVersion(now.version)
-		saved, err := s.set(ctx, session, page, do(now.data), now.version, version)
+		saved, err := s.set(ctx, session, page, do(now.data), now.version, newVersion(now.version))
 		if saved || err != nil {
-			return version, err
+			return err
 		}
 	}
-	return 0, errStoreHides
+	return errStoreHides
 }
 
 // session is the name of a session group in the store. A user can choose a part of the name
@@ -208,33 +206,19 @@ func (s coreStore) short(name string) string {
 // A sign-out leaves a mark in a session of its own, so that an open tab of the old user does
 // not bring its fields back.
 
-// sessionHash is the name of a session in its mark and in the stamp of a page. So a page can ask
-// for the end of its own session, also when the browser has the login of the next person.
-func sessionHash(session string) string {
-	sum := sha256.Sum256([]byte(session))
-	return base64.RawURLEncoding.EncodeToString(sum[:8])
-}
-
 // end removes all records of a session. The mark comes first, so that a save between the two
-// calls finds it. It returns the version of the mark.
-func (s coreStore) end(ctx context.Context, session string) (mark int64, err error) {
-	mark, err = s.change(ctx, endSessions+sessionHash(session), endPage, true, func([]byte) []byte { return []byte("{}") })
+// calls finds it.
+func (s coreStore) end(ctx context.Context, session string) error {
+	err := s.change(ctx, s.short(endSessions+session), endPage, true, func([]byte) []byte { return []byte("{}") })
 	if err != nil {
-		return 0, err
+		return err
 	}
-	// So the time of each page and record of the next person is later than the mark. The clock of a
-	// different server can be fast, and for its mark a longer wait is no help.
-	time.Sleep(min(time.Until(versionTime(mark).Add(time.Millisecond)), 5*time.Millisecond))
-	return mark, s.delete(ctx, session)
+	return s.delete(ctx, session)
 }
 
 // mark gives the version of the mark, or 0.
 func (s coreStore) mark(ctx context.Context, session string) (int64, error) {
-	return s.markOf(ctx, sessionHash(session))
-}
-
-func (s coreStore) markOf(ctx context.Context, hash string) (int64, error) {
-	r, err := s.get(ctx, endSessions+hash, endPage)
+	r, err := s.get(ctx, s.short(endSessions+session), endPage)
 	return r.version, err
 }
 

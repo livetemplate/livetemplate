@@ -154,7 +154,7 @@ func quick(ctx context.Context, n int, q string) (string, error) {
 func newSlowServer(t *testing.T, c *reportController, opts ...Option) (*httptest.Server, LiveHandler) {
 	t.Helper()
 	srv, _, h := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, append([]Option{WithAuthenticator(headerGroupAuth{})}, opts...)...)
-	(&endServer{h: h.(*liveHandler)}).alone(t.Name()) // EndSession also uses the stores of other tests
+	(&endServer{h: h.(*liveHandler)}).alone() // EndSession also uses the stores of other tests
 	return srv, h
 }
 
@@ -1011,15 +1011,17 @@ func TestAsyncAndTheEndOfOnConnect(t *testing.T) {
 		tb.until(t, "report 1 of a") // the work of Mount runs
 		tb.expectNothing(t, "after the report")
 	})
-	t.Run("a sign-out ends the work of Mount", func(t *testing.T) {
-		c := endingController{&reportController{work: quick}, (&reportController{}).SignOut}
+	t.Run("a sign-out is an error, and the page goes on", func(t *testing.T) {
+		c := endingController{&reportController{work: quick}, func(s reportState, ctx *Context) (reportState, error) {
+			if err := ctx.EndSession(); !errors.Is(err, errEndPlace) {
+				t.Errorf("EndSession gives %v", err)
+			}
+			return s, nil
+		}}
 		srv, _, h := setupTopicServerH(t, c, AsState(&reportState{}), slowTemplate, WithAuthenticator(headerGroupAuth{}))
-		(&endServer{h: h.(*liveHandler)}).alone(t.Name())
+		(&endServer{h: h.(*liveHandler)}).alone()
 		tb := openTab(t, srv, "/?q=a", "g1")
-		if first := asText(tb.first); strings.Contains(first, "pending") {
-			t.Errorf("the first tree is %s", first)
-		}
-		tb.expectNothing(t, "after the first tree")
+		tb.until(t, "report 1 of a")
 	})
 }
 
@@ -1147,6 +1149,7 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			}
 			header := asPage.Clone()
 			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
+			p.browserIn(t).send(header)
 			return header
 		}
 		var name string
@@ -1160,6 +1163,7 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			wantIn(t, "the first page", body, "[Loading]", "Saved it", "noscript")
 			header = asPage.Clone()
 			header.Set("Cookie", flashCookieName+"="+cookieOf(res, flashCookieName))
+			p.browserIn(t).send(header)
 			return header
 		}
 		again := first(post())
@@ -1387,14 +1391,13 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 
 // TestAsyncInMountSignOut: the end of the session ends the work of Mount.
 func TestAsyncInMountSignOut(t *testing.T) {
-	srv, _ := newSlowServer(t, &reportController{work: gatedWork(nil)})
+	srv, h := newSlowServer(t, &reportController{work: gatedWork(nil)})
 	tb := openTab(t, srv, "/", "g1")
 	wantIn(t, "the first tree", asText(tb.first), "pending")
 	tb.send(t, "signOut", nil)
-	tb.until(t, `"action":"signOut"`)
-	tb.send(t, actionFull, nil)
-	if text := tb.until(t, `"action":"`+actionFull); strings.Contains(text, "pending") {
-		t.Errorf("no work runs, and the page is %s", text)
+	tb.wantClosed(t, "the page of the sign-out")
+	for h.(*liveHandler).registry.Count() > 0 { // it waits for the work
+		time.Sleep(time.Millisecond)
 	}
 }
 

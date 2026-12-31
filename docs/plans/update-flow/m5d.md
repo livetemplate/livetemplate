@@ -78,7 +78,7 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - The browser runs `Mount` when the user presses a link, also at the start of a scroll on a phone. A link that changes data by GET must have `rel="nofollow"`. The client leaves out addresses with `logout` or `signout` itself (question 7).
 - The server closes a page after about 3 minutes without a sign of its browser, for example after a laptop closes. Today it keeps the page for up to 16 minutes, or longer. When the user comes back, the page starts again. A tab in the background is not closed for this reason. I decided this on 2026-12-30.
 - With a strict Content Security Policy without a nonce, the browser does not fetch links early.
-- An app with its own sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. Otherwise a second tab can show a page of the old user, if the browser fetched it before. `ctx.EndSession()` over HTTP and new lvt apps send it themselves.
+- An app with its own sign-out handler must call `livetemplate.EndSession(w, r)`, which comes with [M5k](m5k.md). It sends the header `Clear-Site-Data: "prefetchCache"`. Otherwise a second tab can show a page of the old user, if the browser fetched it before. `ctx.EndSession()` over HTTP and new lvt apps send it themselves.
 - The last column of questions 2 to 5 shows more changes.
 
 ## The questions

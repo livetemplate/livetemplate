@@ -231,7 +231,6 @@ type liveHandler struct {
 	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	leftForms       sync.Map // id of a page → *leftForm
 	outbox          outbox   // the changes for the other servers
-	lives           sync.Map // group → weak.Pointer[sessionLife]
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
 	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
@@ -277,17 +276,15 @@ type liveHandler struct {
 type flashKey string
 
 type connState struct {
-	state        interface{}            // Typed state (cloned per session)
-	messages     map[string]string      // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
-	uploadErrors map[string]string      // the part of messages that the last upload action set
-	flashExpiry  map[flashKey]time.Time // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
-	messagesMu   sync.RWMutex           // Mutex for thread-safe message access
-	groupID      string                 // Session/group ID for this connection
-	over         bool                   // The store refused a save, because the session ended.
-	ended        bool                   // The last Mount of this page, or its load, ended the session.
-	token        pageToken              // What the browser said about the page, and its stamp.
-	renewed      bool                   // The browser does not have the new stamp yet.
-	life         atomic.Pointer[sessionLife]
+	state        interface{}              // Typed state (cloned per session)
+	messages     map[string]string        // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
+	uploadErrors map[string]string        // the part of messages that the last upload action set
+	flashExpiry  map[flashKey]time.Time   // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
+	messagesMu   sync.RWMutex             // Mutex for thread-safe message access
+	groupID      string                   // Session/group ID for this connection
+	over         bool                     // The store refused a save, because a different browser ended the session of the group.
+	by           visitor                  // of the request that made this page
+	ended        bool                     // The load of this page ended the session, see mountEnds.
 	carried      url.Values               // the flash that the request brought in its cookie
 	uploadDir    string                   // Folder for the uploads of this connection, if UploadConfig.Dir is empty
 	connectKind  ConnectKind              // How the WebSocket connected (new connect or reconnect); zero on HTTP requests. A navigate re-mount reports it.
@@ -304,13 +301,11 @@ type connState struct {
 	topics       pageTopics               // what the page subscribed to
 	opened       *openRequest             // Only for a WebSocket.
 	streams      map[string]runningStream // Stream calls by key; touched only on the event loop.
-	asyncs       context.Context          // Ends when EndSession stops the Async calls that run. nil before the first one.
-	stopAsyncs   context.CancelFunc
-	values       context.Context // of the upgrade request, for asyncs; nil without a WebSocket
+	values       context.Context          // of the upgrade request, for Async; nil without a WebSocket
 }
 
 func (c *connState) nameInPage() string {
-	name := pageToken{name: c.pageName, hasEnded: c.ended, began: c.token.began}.String()
+	name := pageToken{name: c.pageName, stamp: c.by.stamp(), hasEnded: c.ended}.String()
 	if c.isFull {
 		name += fullMark
 	}
@@ -485,7 +480,7 @@ func (c *connState) getFlashValues() url.Values {
 	c.messagesMu.RLock()
 	defer c.messagesMu.RUnlock()
 	vals := url.Values{}
-	if isOver(&c.life) { // the cookie would be for the next person
+	if c.by.session.isOver() {
 		return vals
 	}
 	for k, v := range c.messages {
@@ -775,9 +770,9 @@ type pendingMessages struct {
 	messages map[string]string
 }
 
-// browserKey is as near as core gets to one browser. An Authenticator can put several users
-// into one session group, and no user may see the errors of a different one.
-type browserKey struct{ groupID, userID string }
+// browserKey is one person at one browser. An Authenticator can put several browsers and users into
+// one session group, and nobody may see the errors of a different one.
+type browserKey struct{ session, groupID, userID string }
 
 // withHTTP gives ctx the HTTP request and response of an action, and the
 // template's TrustForwardedHeaders setting that SignIn reads.
@@ -848,19 +843,19 @@ func setCookieIfNew(w http.ResponseWriter, r *http.Request, userID, groupID stri
 
 // pageRequest is an HTTP request for a page, or with an action of one.
 type pageRequest struct {
-	h               *liveHandler
-	w               http.ResponseWriter
-	r               *http.Request
-	token           pageToken // what r said about the page
-	userID, groupID string
-	connectReq      *openRequest           // for Context.ConnectRequest
-	query           map[string]interface{} // the parameters of the address
-	connSt          *connState             // after open
-	opened          time.Time
-	saves           uint64      // of this session on this server, before open read the store
-	start           any         // the state before Mount
-	end             *sessionEnd // of the Mount of open
-	isLoading       bool        // the browser gets the page without the work of Mount, see connectsLater
+	h     *liveHandler
+	w     http.ResponseWriter
+	r     *http.Request
+	token pageToken // what r said about the page
+	visitor
+	connectReq *openRequest           // for Context.ConnectRequest
+	query      map[string]interface{} // the parameters of the address
+	connSt     *connState             // after open
+	opened     time.Time
+	saves      uint64      // of this session on this server, before open read the store
+	start      any         // the state before Mount
+	end        *sessionEnd // of the Mount of open
+	isLoading  bool        // the browser gets the page without the work of Mount, see connectsLater
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -932,29 +927,12 @@ func (q *pageRequest) open() bool {
 		groupID:  groupID,
 		pageName: cmp.Or(known.id, pageName),
 		known:    known,
-		ended:    q.token.hasEnded || isAssetRequest, // the browser itself asks for favicon.ico after each load
-		token:    q.token,
-	}
-	asked := false
-	if !connSt.isProven(h) {
-		isOld, err := h.isOld(ctx, q.token.began)
-		if isOld && q.token.name != "" {
-			refuseOld(w)
-			return false
-		}
-		if isOld {
-			connSt.token.began = pageStamp{} // a load; the client sees the new stamp and drops the old text
-		}
-		asked = err == nil
-	}
-	connSt.begin(h, q.opened)
-	if asked && r.Method == http.MethodPost && q.token.name != "" {
-		connSt.proven(w)
+		by:       q.visitor,
+		ended:    q.token.hasEnded || w.Header().Get(endedHeader) != "", // see EndSession
 	}
 	if isAssetRequest && r.Method == http.MethodGet {
 		connSt.pageName = ""
 	}
-	connSt.life.Store(h.life(groupID))
 	q.connSt, q.start = connSt, typedState
 	connSt.mountData = q.query // for a second Mount after the action, see refresh
 
@@ -973,7 +951,7 @@ func (q *pageRequest) open() bool {
 		// A fresh page load renders without the messages an earlier response
 		// parked, so they must not reach its WebSocket connect either. Without a WebSocket, the
 		// client asks for the page that it already shows, so it needs them.
-		if browser := (browserKey{groupID, q.userID}); wantsJSON(r) && q.token.name != "" {
+		if browser := q.browser(); wantsJSON(r) && q.token.name != "" {
 			h.takePendingMessages(browser, connSt)
 		} else {
 			h.pendingMessages.Delete(browser)
@@ -988,14 +966,18 @@ func (q *pageRequest) open() bool {
 					connSt.setFlash(key, values[0], 0)
 				}
 			}
-			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
+			h.parkPendingFlash(q.browser(), flashValues)
 			connSt.carried = flashValues
 		}
 		clearFlashCookie(w) // Clear cookie immediately (one-time read)
 	}
 
 	if isNewSession || !isAssetRequest {
-		q.end = lifecycleCtx.shared.canEnd(h, connSt.mountEnds())
+		where := endsNoHandler
+		if isPageLoad && !connSt.ended {
+			where = endsInLoad
+		}
+		q.end = lifecycleCtx.shared.canEnd(h, where)
 		newState, err := connSt.reads.mount(h, typedState, lifecycleCtx, false)
 		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
@@ -1003,8 +985,9 @@ func (q *pageRequest) open() bool {
 				connSt.isFull = true
 			}
 		}
-		if h.startOver(connSt, typedState, q.end, true) != 0 {
-			h.parkPendingFlash(browserKey{groupID, q.userID}, connSt.carried) // it went away with the session
+		q.end.late.Store(true)
+		if err == nil && q.end.worked() && !lifecycleCtx.didRedirect() {
+			connSt.startOver(w.Header().Get(endedHeader))
 		}
 		if err != nil {
 			q.refuse(lifecycleCtx, err)
@@ -1017,14 +1000,13 @@ func (q *pageRequest) open() bool {
 		}
 		// Persist after Mount on GET/new-session only. On POST the action handler
 		// will persist after the action succeeds, avoiding a redundant Set.
-		if isPageLoad || isNewSession && !isAssetRequest {
+		if (isPageLoad || isNewSession && !isAssetRequest) && !q.end.worked() {
 			h.saveFields(ctx, connSt, nil)
 		}
 		// Drain ctx.Publish issued from Mount on the HTTP path. Per the spec,
 		// Publish in Mount is NOT a no-op (unlike Subscribe) — it is
 		// transport-agnostic and fans out to existing subscribers on every
 		// GET/POST (excludeConn nil: the HTTP responder is not a WS subscriber).
-		connSt.dropLate(lifecycleCtx)
 		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
 
 		// Mount redirected: the response is written, so nothing renders.
@@ -1040,7 +1022,7 @@ func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context
 	ctx.shared.inRequest, ctx.shared.beforeAction = true, q.r.Method == http.MethodPost
 	ctx.userID, ctx.groupID, ctx.connectKind = q.userID, q.groupID, kind
 	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r, false), connSt
-	ctx.session = newLocalSession(q.h, q.groupID).of(connSt)
+	ctx.session = newLocalSession(q.h, q.groupID, q.session)
 	return ctx
 }
 
@@ -1059,11 +1041,9 @@ func (q *pageRequest) mountRefuses() bool {
 		http.Error(q.w, err.Error(), http.StatusInternalServerError)
 		return true
 	}
-	connSt := &connState{messages: map[string]string{}, groupID: q.groupID}
-	connSt.life.Store(h.life(q.groupID))
+	connSt := &connState{messages: map[string]string{}, groupID: q.groupID, by: q.visitor}
 	mountCtx := q.mountContext(connSt, ConnectKindAction)
 	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get(), false) // a check can read a form value, but not the file
-	mountCtx.shared.canEnd(h, endsAgain)
 	_, err = connSt.reads.mount(h, state, mountCtx, false)
 	if err != nil {
 		q.refuse(mountCtx, err)
@@ -1115,9 +1095,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// Handle HEAD request for capability check
 	if r.Method == http.MethodHead {
-		if isOld, _ := h.isOld(r.Context(), token.began); isOld {
-			w.Header().Set(endedHeader, "1")
-		}
+		h.endByPage(w, r, token)
 		return
 	}
 
@@ -1129,8 +1107,14 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
-	userID, groupID, ok := h.identify(w, r)
+	r, v, ok := h.identify(w, r, token)
 	if !ok {
+		return
+	}
+	userID, groupID := v.userID, v.groupID
+	if v.isEnded { // the page is of a session that is over
+		w.Header().Set(endedHeader, v.session.key)
+		http.Error(w, otherSession, http.StatusGone)
 		return
 	}
 
@@ -1142,8 +1126,6 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
-	setCookieIfNew(w, r, userID, groupID, h.config.CookieMaxAge)
-
 	// A page load gives the browser a new page, so the next answer to a post has
 	// the full page too. A post can come and go while this request runs, or come
 	// before this function returns, so do it at both ends.
@@ -1153,13 +1135,13 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 
 	q := &pageRequest{
-		h: h, w: w, r: r, token: token, userID: userID, groupID: groupID,
+		h: h, w: w, r: r, token: token, visitor: v,
 		connectReq: &openRequest{copy: withoutBody(r)}, query: send.QueryParamsToData(r),
 	}
 	if token.id == "" || !wantsJSON(r) {
 		number = 0 // no answer can go over a WebSocket
 	}
-	defer h.closeTabs(&q.end, groupID, nil)
+	defer h.endAfter(&q.end, v, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
 	// The action runs on the page with the WebSocket, so this request only asks for the right.
 	var own *session.Connection
@@ -1180,7 +1162,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			tr := newTrace(h.config.Template, "http", "First tree").onSession(groupID, r.URL.Path)
 			defer tr.finishLater()
 			page := token.opened()
-			page.hasEnded, page.began = page.hasEnded || q.connSt.ended, q.connSt.token.began
+			page.stamp, page.hasEnded = q.connSt.by.stamp(), q.connSt.ended
 			if page.name == "" && isOfClient(r) { // after a redirect, for the next WebSocket of the client
 				page.name = q.connSt.pageName
 			}
@@ -1312,8 +1294,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r, false))
 		streamCtx = h.withHTTP(streamCtx, w, r)
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
-		own := newLocalSession(h, groupID)
-		own.life.Store(h.life(groupID))
+		own := newLocalSession(h, groupID, v.session)
 		streamCtx = streamCtx.WithSession(own)
 
 		var values map[string][]string
@@ -1495,7 +1476,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			own = conn
 			waited = newPosted()
 			if waited.run(conn) {
-				defer waited.closeTabs(h, groupID)
+				defer waited.closeTabs(h, v)
 				waited.answer(h)
 				return
 			}
@@ -1564,16 +1545,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	}
 }
 
-// identify finds the user and the session group of a request, or answers the request
+// authenticate finds the user and the session group of a request, or answers the request
 // and returns false.
-func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request) (userID, groupID string, ok bool) {
+func (h *liveHandler) authenticate(w http.ResponseWriter, r *http.Request) (userID, groupID string, ok bool) {
 	auth := h.config.Authenticator
 	if err := calledInRequest("Authenticator.Identify", func() (err error) {
 		userID, err = auth.Identify(r)
 		return err
 	}); err != nil {
 		logFailed(slog.LevelError, "Authentication failed", err)
-		h.writeUnauthorized(w)
+		if cannotAnswer(err) {
+			unavailable(w)
+		} else {
+			h.writeUnauthorized(w)
+		}
 		return "", "", false
 	}
 	if err := calledInRequest("Authenticator.GetSessionGroup", func() (err error) {
@@ -1581,11 +1566,22 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request) (userID, 
 		return err
 	}); err != nil {
 		logFailed(slog.LevelError, "Failed to get session group", err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		if errors.Is(err, ErrAuthUnavailable) {
+			unavailable(w)
+		} else {
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+		}
 		return "", "", false
 	}
 	return userID, groupID, true
 }
+
+func unavailable(w http.ResponseWriter) {
+	http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+}
+
+// cannotAnswer says if err is a fault of the Authenticator, and not of the login of the user.
+func cannotAnswer(err error) bool { return errors.Is(err, ErrAuthUnavailable) || isPanic(err) }
 
 // originAllowed is false after a panic of the check.
 func (h *liveHandler) originAllowed(r *http.Request) bool {
@@ -2321,10 +2317,6 @@ func deliver(conn *session.Connection, out outlet, isReply bool, msg []byte, err
 // Note: own-instance messages are already filtered by RedisBroadcaster.handleMessage
 // before routing here. No InstanceID check needed.
 func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) error {
-	if msg.Action == actionEndSession {
-		go h.process.endedElsewhere(msg.GroupID, msg.Data) // it reads the store, and other messages wait here
-		return nil
-	}
 	connections := h.registry.GetByGroup(msg.GroupID)
 	if len(connections) == 0 {
 		slog.Debug("No local connections for group action",
@@ -2369,6 +2361,11 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 // before routing here, so the publisher's own subscribers are not
 // double-dispatched.
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
+	if msg.Topic == changedTopic && msg.Action == actionEndSession {
+		key, _ := msg.Data["session"].(string)
+		h.process.endSession(key, false)
+		return nil
+	}
 	if msg.Topic == changedTopic {
 		changedElsewhere(msg.Data)
 		return nil

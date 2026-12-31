@@ -295,10 +295,6 @@ func (h *liveHandler) tabOpened(conn *session.Connection) {
 // maxTabsOfPage limits the record of a session with many users.
 const maxTabsOfPage = 20
 
-func sameStore(a, b *liveHandler) bool {
-	return isSame(a.config.SessionStore, b.config.SessionStore)
-}
-
 // tabChanged is called after a tab opened or left. It tells the other servers. opened is the
 // PageID of a tab that opened here, so a different server has it no more.
 func (h *liveHandler) tabChanged(groupID, page, opened string) {

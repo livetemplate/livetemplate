@@ -138,7 +138,7 @@ The owner's rule of 2026-12-25: a decision must be good for every customer of Li
    - A `recover` is around each call to the app, to the `SessionStore` and to the broadcaster, also outside a message. One more is around each message, for a fault of core. After it, the next answer is the full page
      - alternative: only one around each message | because: core then does not know if the method, the save or the template failed
    - An error whose text panics, as the one of a nil `*MyError` does, is a panic of the method that returned it
-   - The user also sees this text if a presigner or `OnUpload` panics. A check of the origin or of a topic refuses after a panic, and `Identify` gives status 401
+   - The user also sees this text if a presigner or `OnUpload` panics. A check of the origin or of a topic refuses after a panic, and `Identify` gives status 503, because the user did nothing wrong ([M5k](m5k.md), decision 14)
    - After a panic of the store in `Get`, core does not know what the store has. So nothing runs and nothing is saved, because a fresh page would write empty fields over the stored ones. An HTTP request gets status 500 with the text above. A new WebSocket closes, as after a panic in `Mount`. A tab that follows a sync keeps its data
      - alternative: start with fresh fields, as after a store that has nothing | because: the user then loses the stored data
    - After a panic of the store in `Set`, the action succeeds, as after an error of `Set`

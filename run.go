@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/livetemplate/livetemplate/internal/send"
@@ -228,7 +229,6 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		p.keep(p.state) // also if Mount fails
 	}
 
-	before := p.state
 	ctx, next, err := p.call(t)
 	if err == nil && t.rules().mounts {
 		next, err = p.inMount(t, ctx, shown, next)
@@ -236,7 +236,10 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	if t.rules().mounts {
 		p.h.endMount(&p.topics, err == nil)
 	}
-	over := p.startOver(before, t.end, true)
+	if t.end != nil {
+		t.end.late.Store(true)
+	}
+	over := t.end.worked()
 	if errors.Is(err, errStreamSuperseded) {
 		res.silent = true
 		return
@@ -251,18 +254,14 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		p.keep(next)
 	}
 	// The answer has the own change of an action. Not after a redirect, which loads a page.
-	if ctx != nil && ctx.shared.page.wrote.Load() && over == 0 && ctx.shared.redirected == 0 && ctx.shared.renew == nil {
+	if ctx != nil && ctx.shared.page.wrote.Load() && !over && ctx.shared.redirected == 0 && ctx.shared.renew == nil {
 		// Over HTTP, no loop can load the page again, so the answer does it.
 		if gone := p.refresh(t); isGone(gone) && p.socket() == nil && ctx.IsHTTP() {
 			p.loadAddressAgain(ctx)
 		}
 	}
-	if err == nil {
-		if over != 0 { // a tab sync would close the other tabs before the answer
-			p.h.saveFields(t.ctx, p.connState, nil)
-		} else {
-			ts.persist(t.ctx)
-		}
+	if err == nil && !over {
+		ts.persist(t.ctx)
 	}
 	if t.done != nil {
 		from, _ := t.done.From.(*contextShared)
@@ -290,9 +289,6 @@ func (p *livePage) refresh(t *turn) error {
 		next, err = p.inMount(again, ctx, before, next)
 	}
 	p.h.endMount(&p.topics, err == nil)
-	if p.startOver(before, again.end, true) != 0 {
-		t.end = again.end // the other tabs close after the answer
-	}
 	if err == nil {
 		p.keep(next)
 		if p.conn != nil {
@@ -398,11 +394,10 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	if t.msg.Reads {
 		t.reads = c.data.noteReads()
 	}
-	own := p.session(t).of(p.connState)
+	own := p.session(t)
 	c.session = own
 	where := endsInAction
-	if does.mounts {
-		p.ended = p.ended && t.cause != causeLink // a link is a new visit
+	if does.mounts && t.cause != causeLink {
 		where = p.mountEnds()
 	}
 	t.end = c.shared.canEnd(p.h, where)
@@ -412,13 +407,13 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 func (p *livePage) session(t *turn) *localSession {
 	switch {
 	case p.socket() == nil:
-		return newLocalSession(p.h, p.groupID)
+		return newLocalSession(p.h, p.groupID, p.by.session)
 	case t.rules().reply:
 		return newCallerSession(p.h, p.socket(), t.msg.N)
 	default:
 		// The method of a push can also call TriggerAction. Each call goes through the loop
 		// of a connection, so only a method that calls itself again has no end. The log has it.
-		return newLocalSessionFromDispatched(p.h, p.groupID)
+		return newLocalSessionFromDispatched(p.h, p.groupID, p.by.session)
 	}
 }
 
@@ -511,8 +506,12 @@ func (h *liveHandler) isUploadComplete(action string) bool {
 
 // takeWork publishes, and keeps the work of the method for start.
 func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
+	isOver := p.by.session.isOver()
+	if isOver && ctx.userID == "" { // the next guest can have this topic. The topic of a user has his other devices
+		own := ctx.SelfTopic()
+		ctx.topicPubs = slices.DeleteFunc(ctx.topicPubs, func(p topicPublish) bool { return p.Topic == own })
+	}
 	does := t.rules()
-	p.dropLate(ctx)
 	if pubs := ctx.pendingTopicPublishes(); len(pubs) == 0 {
 		// Nothing to do.
 	} else if does.publish {
@@ -521,6 +520,9 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		// Every subscriber runs the action, so each could publish it again.
 		slog.Error("Publish calls inside a dispatched action are ignored (prevents broadcast storms)",
 			t.attrs(slog.Int("dropped_count", len(pubs)))...)
+	}
+	if isOver {
+		return
 	}
 	ops := ctx.pendingAsyncOps()
 	if p.socket() == nil {
@@ -551,11 +553,6 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 	}
 	p.page.pending = p.page.isLoading() || len(res.async) > 0
 	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
-	if p.renewed {
-		page := p.token
-		page.hasEnded, p.renewed = p.ended, false
-		cause.Page = page.String()
-	}
 	if t.msg.Reads && res.reply != nil {
 		if cause.Read = t.reads.take(); cause.Read == nil {
 			cause.Read = []string{} // no method ran, so the app read no field
@@ -595,7 +592,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
-	defer p.h.closeTabs(&t.end, p.groupID, p.conn)
+	defer p.h.endAfter(&t.end, p.by, p.conn)
 	if !t.rules().reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
 	}
@@ -685,4 +682,9 @@ func (p *livePage) endLoading() {
 	}
 	p.page.behind = true
 	_ = tr.send(msg, func(msg []byte) (string, error) { return p.conn.Deliver(WSTextMessage, msg, false) }) // the log has the error of the template
+}
+
+// asyncContext is the parent of the Async calls of this page.
+func (c *connState) asyncContext() context.Context {
+	return cmp.Or(c.values, context.Background())
 }

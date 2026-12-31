@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -46,7 +45,6 @@ func (h *liveHandler) handleUploadAction(ctx context.Context, rawData []byte, ms
 // handleUploadStart processes upload_start action from WebSocket client.
 // Client sends file metadata, server creates upload entries and responds with entry IDs.
 func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, uploadRegistry uploadRegistry, connection *session.Connection) error {
-	started := time.Now()
 	// An upload starts staging files, so it passes the action guard first.
 	if h.actionGuard != nil {
 		guardCtx := NewContext(context.Background(), "upload_start", nil).withConnectRequest(state.opened)
@@ -72,7 +70,7 @@ func (h *liveHandler) handleUploadStart(rawData []byte, state *connState, upload
 	}
 	// This connection knows the address. But the client uses HTTP for the end of the
 	// upload if the connection is gone then.
-	h.sealDirect(state.opened.r, connection.GroupID, connection.UserID, started, response)
+	h.sealDirect(state.opened.r, state.by, response)
 
 	if err := replyUploadStart(connection, response); err != nil {
 		return err

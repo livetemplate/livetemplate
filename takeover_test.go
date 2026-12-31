@@ -195,7 +195,8 @@ func TestFormOnANewSocket(t *testing.T) {
 			w.ws.brought(t, "the file", w.p.saveFile("save", 1))
 			gone(t, w)
 			w.auth.user.Store("mallory")
-			return asText(w.p.connect(t, "/").first)
+			w.p.wantRefused(t)
+			return asText(loadPageOf(t, w.p.srv, "/", "g1").connect(t, "/").first)
 		}, nothing},
 		"the app closed the page": {func(t *testing.T, w *world) string {
 			w.ws.brought(t, "the file", w.p.saveFile("save", 1))

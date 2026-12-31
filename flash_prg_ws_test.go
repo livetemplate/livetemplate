@@ -68,7 +68,7 @@ func TestFlash_SurvivesWebSocketConnectAfterPRG(t *testing.T) {
 
 	header := http.Header{}
 	for _, c := range cookies {
-		if c.Name == "livetemplate-id" {
+		if c.MaxAge >= 0 {
 			header.Add("Cookie", c.Name+"="+c.Value)
 		}
 	}
@@ -128,7 +128,7 @@ func TestFieldErrors_SurviveWebSocketConnect(t *testing.T) {
 
 	header := http.Header{}
 	for _, c := range resp.Cookies() {
-		if c.Name == "livetemplate-id" {
+		if c.MaxAge >= 0 {
 			header.Add("Cookie", c.Name+"="+c.Value)
 		}
 	}
@@ -183,7 +183,7 @@ func TestPendingMessages_ErrorsAndFlashOnceAndNotAfterReload(t *testing.T) {
 		_ = resp.Body.Close()
 		header := http.Header{}
 		for _, c := range resp.Cookies() {
-			if c.Name == "livetemplate-id" {
+			if c.MaxAge >= 0 {
 				header.Add("Cookie", c.Name+"="+c.Value)
 			}
 		}

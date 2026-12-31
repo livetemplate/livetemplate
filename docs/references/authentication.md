@@ -144,7 +144,7 @@ How it works:
 - A signed-in user's session group is `user:` plus their user ID, so all their tabs and devices share state. The prefix keeps signed-in groups apart from anonymous `anon-` groups.
 - `lookup` runs on every HTTP request and WebSocket connect. If it queries a database, cache the result for a short time.
 - A request with no cookie, or a token that `lookup` rejects, is signed out and gets the `AnonymousAuthenticator` group. A stale cookie never locks anyone out of the sign-in page.
-- A `lookup` error that wraps `livetemplate.ErrAuthUnavailable` fails the request with 401 and an error log. Return it when the auth store itself is down, so an outage doesn't show signed-in users the signed-out page. Any other error signs the request out, so wrap transient database errors: `return "", fmt.Errorf("%w: %v", livetemplate.ErrAuthUnavailable, err)`.
+- A `lookup` error that wraps `livetemplate.ErrAuthUnavailable` fails the request with 503 and an error log. Return it when the auth store itself is down, so an outage doesn't show signed-in users the signed-out page. Any other error signs the request out, so wrap transient database errors: `return "", fmt.Errorf("%w: %v", livetemplate.ErrAuthUnavailable, err)`.
 - A user ID returned together with an error is never trusted.
 
 #### Sign in and sign out
@@ -176,7 +176,9 @@ func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (Aut
 
 If the `SessionStore` does not answer, `EndSession` returns an error and the page shows it. The user is signed out all the same, because `SignOut` came first.
 
-`SignOut` removes only the cookie. `ctx.EndSession()` removes the `lvt:"persist"` fields of all paths, and the other open tabs of the user load again, also on other devices. A different device stays signed in, because it has its own cookie, but its pages start fresh. If you do not want this, leave out `ctx.EndSession()`. The next person at this browser then still has a different session, but the other open tabs show the pages of the user until they connect again. See [The end of a session](session.md#the-end-of-a-session).
+Both methods also start a new session for this browser, so its other open tabs load again. `SignIn` does this for a guest and for a different user, and not for a new token of the same user. The stored fields of the user stay for the next sign-in.
+
+`ctx.EndSession()` also removes the `lvt:"persist"` fields of all paths, on all devices of the user. If you want to keep them, leave this call out. A different device stays signed in in both cases, because it has its own cookie. See [The end of a session](session.md#the-end-of-a-session).
 
 A WebSocket message has no HTTP response to carry a cookie, so the forms for these actions post over HTTP. `lvt-form:no-intercept` makes a form do that:
 
@@ -211,6 +213,30 @@ The cookie that `SignIn` writes:
 - `SignIn` returns `ErrEmptyAuthToken` for an empty token. It checks the token first, so an empty token on a WebSocket action returns `ErrEmptyAuthToken`, not `ErrNoHTTPContext`.
 - Both methods return an error when the cookie name is empty or not valid. `SignIn` also returns one when the token has a byte that a cookie cannot hold, such as `;`.
 - An app that needs other attributes still sets the cookie with `ctx.SetCookie`. Examples are a lifetime chosen per sign-in, and `SameSite=None` for a sign-in that another site starts.
+
+### An own login handler
+
+If a handler of your own signs users in or out, call `livetemplate.EndSession(w, r)` there. LiveTemplate cannot see your login, so without this call the open tabs keep the page of the last user.
+
+```go
+func login(w http.ResponseWriter, r *http.Request) {
+	// Check the password and create a token first.
+	http.SetCookie(w, &http.Cookie{Name: "login", Value: token, Path: "/", HttpOnly: true})
+	livetemplate.EndSession(w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "login", Path: "/", MaxAge: -1})
+	livetemplate.EndSession(w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+```
+
+- First change the login, also in your database, and then call `EndSession`. The answer must lead to a page with the LiveTemplate client.
+- The request must come from the browser of the user, on the host of your pages. If a different site sends a POST to your callback, the browser sends no cookie of the library. Redirect to an address of your own first, and call `EndSession` there.
+- A user must keep one user ID. If `Identify` gives a new one for each request, the page loads again, and its clicks without a WebSocket do not work.
+- If the database for your logins does not answer, return an error that wraps `livetemplate.ErrAuthUnavailable` from `Identify`. The browser then gets the status 503. All other errors give 401.
 
 ### WithAuthenticator
 

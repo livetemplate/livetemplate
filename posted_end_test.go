@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io/fs"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +50,7 @@ func (s *endServer) breakSocket(t *testing.T, own *tab) {
 func (s *endServer) endInOtherProcess(t *testing.T) {
 	t.Helper()
 	store := coreStore{s.store}
-	if _, err := store.end(t.Context(), store.session("g1")); err != nil {
+	if err := store.end(t.Context(), store.session("g1")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -67,37 +65,6 @@ func (s *endServer) wantNothingPrivate(t *testing.T, paths ...string) {
 			t.Errorf("the next person sees %s", got)
 		}
 	}
-}
-
-// A form with a file ends the session and redirects to its own page. The page then shows what
-// the next person sees at a new load, and works on.
-func TestEndSession_OwnPageAfterAFile(t *testing.T) {
-	withEachStore(t, func(t *testing.T, store SessionStore) {
-		s := newEndFileServer(t, store)
-		page, own := s.open(t, "/")
-		_, other := s.open(t, "/other")
-		own.do(t, "set", "note", "PRIVATE")
-		other.do(t, "set", "note", "PRIVATE-other")
-		own.send(t, "work", nil)
-		own.update(t)
-		receive(t, "the work", s.c.inside)
-
-		got := page.sendForm(t, 5, "signOut", "how", "no cookie, own page")
-		answer := asText(own.brought(t, "the sign-out", got))
-		wantIn(t, "the page", answer, `"note-"`, `"theme-"`, `"text-"`, "idle", `"s":`)
-		if strings.Contains(answer, "PRIVATE") {
-			t.Errorf("the answer has old data: %s", answer)
-		}
-		other.wantClosed(t, "the other tab")
-		own.wantOpen(t, "the page of the action")
-		waitFor(t, "the end of the old work", func() bool { return s.c.gone.Load() == 2 })
-		s.wantNothingPrivate(t, "/", "/other")
-
-		own.do(t, "set", "note", "next")
-		wantIn(t, "the store after a click", s.stored(t, "/"), "next")
-		own.wantOpen(t, "the page after a click")
-		wantPage(t, s.load(t, "/"), "note-next theme- text-")
-	})
 }
 
 // The session ends while a form with a file waits for its turn. The form does not run.
@@ -153,7 +120,6 @@ func TestFile_StoreRefusesItsSave(t *testing.T) {
 
 		// An embed connects again. It must not get the data of the form.
 		waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 0 })
-		page.wantRefused(t)
 		if first := asText(page.connect(t, "/").first); strings.Contains(first, "PRIVATE") {
 			t.Errorf("the new WebSocket has %s", first)
 		}
@@ -171,7 +137,6 @@ func TestFile_StoreRefusesItsSaveWithoutASocket(t *testing.T) {
 	done := page.startForm(t, "slow", "text", "PRIVATE", "theme", "PRIVATE")
 	receive(t, "the method", s.c.inside)
 	s.endInOtherProcess(t)
-	page.wantRefused(t)
 	next := page.connect(t, "/")
 	close(s.c.release)
 	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusOK)
@@ -229,7 +194,7 @@ func TestEndSession_FileOnANewSocket(t *testing.T) {
 	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusOK)
 	newer.wantClosed(t, "the new WebSocket")
 	s.wantNothingPrivate(t, "/")
-	page.wantRefused(t)
+	page.token = unstamped(page.token)
 	if first := asText(page.connect(t, "/").first); strings.Contains(first, "PRIVATE") {
 		t.Errorf("a later WebSocket has %s", first)
 	}
@@ -238,7 +203,7 @@ func TestEndSession_FileOnANewSocket(t *testing.T) {
 // Core keeps for some seconds what a form changed. After the session ended, no WebSocket gets
 // it, also not one with the same page id, as in an embed.
 func TestEndSession_NoTakeover(t *testing.T) {
-	for _, over := range []string{"WebSocket", "a different tab", "Mount"} {
+	for _, over := range []string{"WebSocket", "a different tab"} {
 		t.Run(over, func(t *testing.T) {
 			s := newEndFileServer(t, nil)
 			page, own := s.open(t, "/")
@@ -250,50 +215,18 @@ func TestEndSession_NoTakeover(t *testing.T) {
 				own.send(t, "signOut", map[string]any{"how": "keep"})
 				own.update(t)
 				otherWS.wantClosed(t, "the other tab")
+				page.token = unstamped(page.token)
 			case "a different tab":
 				s.breakSocket(t, own)
 				waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 1 })
 				otherWS.do(t, "signOut", "", nil)
 				page.wantRefused(t)
-			case "Mount":
-				s.breakSocket(t, own)
-				waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 1 })
-				s.c.inMount.Store(true)
 			}
 			first := asText(page.connect(t, "/").first)
 			if strings.Contains(first, "PRIVATE") || strings.Contains(first, "a.txt") {
 				t.Errorf("the new WebSocket has %s", first)
 			}
 		})
-	}
-}
-
-// EndSession stops the Async of a form, and nothing counts it down. The files of the form must
-// go all the same.
-func TestEndSession_FilesOfStoppedWork(t *testing.T) {
-	s := newEndFileServer(t, nil)
-	page, own := s.open(t, "/")
-	files := func() (n int) {
-		_ = filepath.WalkDir(".", func(_ string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() {
-				n++
-			}
-			return nil
-		})
-		return n
-	}
-	own.brought(t, "the form", page.sendForm(t, 5, "work"))
-	receive(t, "the work", s.c.inside)
-	own.send(t, "signOut", nil)
-	own.update(t)
-	waitFor(t, "the end of the work", func() bool { return s.c.gone.Load() == 2 })
-	if n := files(); n != 1 {
-		t.Fatalf("%d files before the next form, want 1", n)
-	}
-	own.brought(t, "the next form", page.sendForm(t, 6, "set", "text", "next"))
-	time.Sleep(20 * time.Millisecond)
-	if n := files(); n != 1 {
-		t.Errorf("%d files, want only the one of the last form", n)
 	}
 }
 
@@ -315,22 +248,6 @@ func TestPostedToOwnPage_AnotherTabSavesMeanwhile(t *testing.T) {
 	other.do(t, "set", "theme", "second")
 	own.do(t, "set", "note", "b")
 	wantIn(t, "the store", s.stored(t, "/"), `"Theme":"first"`, `"Note":"b"`)
-}
-
-// A different server ended the session, and then a form redirects to its own page. The page
-// starts again without the old fields, and its next save counts.
-func TestPostedToOwnPage_AfterAnEndElsewhere(t *testing.T) {
-	s := newEndFileServer(t, nil)
-	page, own := s.open(t, "/")
-	own.do(t, "set", "note", "PRIVATE")
-	s.endInOtherProcess(t)
-	got := asText(own.brought(t, "the form", page.sendForm(t, 5, "setHere", "text", "a")))
-	if strings.Contains(got, "PRIVATE") {
-		t.Errorf("the page has %s", got)
-	}
-	own.do(t, "set", "note", "b")
-	own.wantOpen(t, "the page")
-	wantIn(t, "the store", s.stored(t, "/"), `"Note":"b"`)
 }
 
 // If Mount fails after a redirect to its own page, the browser gets the redirect, and the page

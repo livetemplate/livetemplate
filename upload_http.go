@@ -8,7 +8,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/upload"
@@ -30,8 +29,7 @@ const (
 // startUpload answers an upload_start over HTTP, as handleUploadStart does over a WebSocket.
 func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 	h, w, r, connectReq := q.h, q.w, q.r, q.connectReq
-	userID, groupID, queryData, started := q.userID, q.groupID, q.query, time.Now()
-	refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
+	refusal, redirected := h.guardUpload(w, r, connectReq, q.userID, q.groupID, "upload_start", q.query)
 	if redirected {
 		return
 	}
@@ -54,7 +52,7 @@ func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 			return
 		}
 	} else {
-		h.sealDirect(r, groupID, userID, started, response)
+		h.sealDirect(r, q.visitor, response)
 	}
 	startJSON(w)
 	if err := jsonutil.API.NewEncoder(w).Encode(response); err != nil {
@@ -301,8 +299,7 @@ func (q *pageRequest) reconstructHTTPUploadComplete(body []byte, uploadRegistry 
 		return msg.UploadName, fieldErrs, nil
 	}
 	var unknown []upload.CompletedEntryMeta
-	files, storeErr := q.h.openDirect(q.r, q.groupID, q.userID, msg)
-	for i, file := range files {
+	for i, file := range q.h.openDirect(q.r, q.visitor, msg) {
 		if file == nil {
 			unknown = append(unknown, msg.Entries[i])
 			continue
@@ -325,13 +322,10 @@ func (q *pageRequest) reconstructHTTPUploadComplete(body []byte, uploadRegistry 
 		}
 	}
 	if len(unknown) > 0 {
-		if !isPanic(storeErr) {
-			slog.Warn("Refused the end of a direct upload: this session and user did not start it on this page for this field, or it is too old. Several servers need one broadcaster, see WithPubSubBroadcaster",
-				slog.String("component", "upload_handler"),
-				slog.String("upload_name", msg.UploadName),
-				slog.Int("files", len(unknown)),
-				slog.Any("store_error", storeErr))
-		}
+		slog.Warn("Refused the end of a direct upload: this session and user did not start it on this page for this field, or it is too old. Several servers need one broadcaster, see WithPubSubBroadcaster",
+			slog.String("component", "upload_handler"),
+			slog.String("upload_name", msg.UploadName),
+			slog.Int("files", len(unknown)))
 		id, err := upload.GenerateEntryID()
 		if err != nil {
 			return msg.UploadName, fieldErrs, err

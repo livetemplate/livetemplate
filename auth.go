@@ -167,6 +167,9 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 // checks the token first, so an empty token on a WebSocket action returns
 // ErrEmptyAuthToken.
 //
+// It ends the session of a guest or of a different user, as SignOut does, so the other open tabs load
+// again. A user who only gets a new token keeps the session.
+//
 // SignIn also returns an error when the cookie name, or a byte in the token,
 // is not valid in a cookie.
 //
@@ -185,18 +188,33 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 		// The clamp keeps the int conversion in range where int is 32 bits.
 		cookie.MaxAge = int(math.Min(math.Ceil(a.maxAge.Seconds()), math.MaxInt32))
 	}
-	return a.setCookie(ctx, cookie)
+	if err := a.setCookie(ctx, cookie); err != nil {
+		return err
+	}
+	if before := ctx.UserID(); before != "" {
+		if now, err := a.lookup(ctx, token); err == nil && now == before {
+			return nil
+		}
+	}
+	ctx.userChanged()
+	return nil
 }
 
 // SignOut signs the user out by expiring the token cookie with the attributes
 // that SignIn sets, which a "__Host-" or "__Secure-" cookie name requires. It
 // returns ErrNoHTTPContext on a WebSocket action, and an error when the
 // cookie name is not valid in a cookie.
+//
+// It ends the session of this browser, so its open tabs load again. The stored fields of the user stay.
 func (a *CookieAuthenticator) SignOut(ctx *Context) error {
 	cookie := a.cookie(ctx, "")
 	// net/http writes a negative MaxAge as "Max-Age=0", which expires the cookie now.
 	cookie.MaxAge = -1
-	return a.setCookie(ctx, cookie)
+	if err := a.setCookie(ctx, cookie); err != nil {
+		return err
+	}
+	ctx.userChanged()
+	return nil
 }
 
 // setCookie returns an error for a cookie that net/http cannot write as
@@ -242,8 +260,8 @@ func (a *CookieAuthenticator) cookie(ctx *Context, value string) *http.Cookie {
 
 // ErrAuthUnavailable is what a CookieAuthenticator lookup returns, wrapped or
 // not, when it cannot check the token at all, for example because the auth
-// store is down. The request then fails with 401 and an error log, instead of
-// being served as signed out.
+// store is down. The request then fails with 503 and an error log, instead of
+// being served as signed out. Identify of an own Authenticator can return it too.
 var ErrAuthUnavailable = errors.New("livetemplate: auth lookup unavailable")
 
 // ErrEmptyAuthToken is returned by SignIn for an empty token. Identify reads
