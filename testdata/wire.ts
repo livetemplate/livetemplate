@@ -35,6 +35,12 @@ export interface ResponseMetadata {
   attributes?: string[];
 }
 
+export interface PushedEvent {
+  to: string;
+  event: string;
+  data?: unknown;
+}
+
 export interface UpdateResponse {
   tree: TreeNode;
   meta?: ResponseMetadata;
@@ -43,6 +49,7 @@ export interface UpdateResponse {
   wire?: number;
   answers?: number;
   reset?: string[];
+  push?: PushedEvent[];
   read?: string[];
   uploads?: boolean;
   order?: number;
@@ -77,6 +84,7 @@ export interface RedirectBody {
   answers?: number;
   flash?: string;
   replace?: boolean;
+  external?: boolean;
 }
 
 export interface Pong {

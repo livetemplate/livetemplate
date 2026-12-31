@@ -71,7 +71,7 @@ func (c *TodoController) Delete(state TodoState, ctx *livetemplate.Context) (Tod
 - Form lifecycle events fire (`lvt:error`)
 - Core drops the state that the method returned, and saves nothing
 - Nothing that the method asked for happens: no `Publish`, no `Async` and no `Stream`. A stream that already runs goes on
-- `ctx.SetFlash`, `ctx.ResetField`, `ctx.Subscribe` and `Session.TriggerAction` still work
+- `ctx.SetFlash`, `ctx.ResetField`, `ctx.Push`, `ctx.Subscribe` and `Session.TriggerAction` still work
 
 A map or a slice that the method changed in place stays changed, because the old state has the same map. The page shows this change, and the next action that works saves it. So if the method can still fail, copy the map first (`maps.Clone`, `slices.Clone`), or change it last.
 

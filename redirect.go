@@ -50,10 +50,6 @@ import (
 // Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
 // protocol-relative URL (open-redirect guards — see isValidRedirectURL).
 func (c *Context) Redirect(url string, code int) error {
-	hasHandler := c.shared != nil && c.shared.hasHandler
-	if !hasHandler && !c.IsHTTP() {
-		return ErrNoHTTPContext
-	}
 	if code < 300 || code >= 400 {
 		return ErrInvalidRedirectCode
 	}
@@ -61,7 +57,35 @@ func (c *Context) Redirect(url string, code int) error {
 	if !isValidRedirectURL(url) {
 		return ErrInvalidRedirectURL
 	}
-	to := &redirect{url: url, code: code}
+	return c.open(&redirect{url: url, code: code})
+}
+
+// RedirectExternal opens a page of a different site, for example to pay or to sign in there. It
+// works in the same places as Redirect, and the last call of the two wins. The status is 303.
+//
+// url must have http or https and a host, else RedirectExternal returns ErrInvalidRedirectURL.
+// Never take url from a form or from the address of the page without a check. Else a person can
+// send a link to your app that opens any site.
+//
+// A flash does not go along, because the other site cannot show it.
+func (c *Context) RedirectExternal(url string) error {
+	if !isExternalURL(url) {
+		return ErrInvalidRedirectURL
+	}
+	return c.open(&redirect{url: url, code: http.StatusSeeOther, external: true})
+}
+
+func isExternalURL(text string) bool {
+	u, err := url.Parse(text)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
+// open notes the address for the handler.
+func (c *Context) open(to *redirect) error {
+	hasHandler := c.shared != nil && c.shared.hasHandler
+	if !hasHandler && !c.IsHTTP() {
+		return ErrNoHTTPContext
+	}
 	if !hasHandler { // as in a test of the app
 		to.answer(c.w, c.r, c.flashSetter, true)
 		return nil
@@ -79,10 +103,14 @@ type redirect struct {
 	code     int  // only for a browser that core answers with a real redirect
 	loads    bool // the browser loads the page, also if the address is the one that it has
 	replaces bool // Mount or OnConnect asked for it, so Back must not open this page again
+	external bool // see RedirectExternal
 }
 
 // isOwn reports whether the address has the path of the request r.
 func (to *redirect) isOwn(r *http.Request) (address *url.URL, ok bool) {
+	if to.external {
+		return nil, false
+	}
 	at := addressOf(r)
 	address, err := at.Parse(to.text(r))
 	// The text of a path that starts with "//" has a different host.
@@ -109,7 +137,7 @@ func (to *redirect) text(r *http.Request) string {
 // answer is the one place that writes a redirect as the answer to a request. flash can be nil.
 // worked says that the method did its work.
 func (to *redirect) answer(w http.ResponseWriter, r *http.Request, flash FlashSetter, worked bool) {
-	if flash != nil {
+	if flash != nil && !to.external {
 		setFlashCookie(w, flash.getFlashValues())
 	}
 	// At its own path, the client gets the page that the user has, so the text in other forms stays.
@@ -136,7 +164,7 @@ func (to *redirect) sendAddress(w http.ResponseWriter, address string, worked bo
 		w.Header().Set(doneHeader, "1")
 	}
 	startJSON(w)
-	body, _ := jsonutil.API.Marshal(redirectBody{Location: address, Done: worked, Replace: to.replaces})
+	body, _ := jsonutil.API.Marshal(redirectBody{Location: address, Done: worked, Replace: to.replaces, External: to.external})
 	if _, err := w.Write(body); err != nil {
 		slog.Warn("Failed to write redirect body", slog.String("component", "context"), slog.Any("error", err))
 	}
@@ -154,6 +182,9 @@ type redirectBody struct {
 	Flash string `json:"flash,omitempty"`
 	// Replace says that Mount or OnConnect redirects. Back must not open this page again.
 	Replace bool `json:"replace,omitempty"`
+	// External says that the address is of a different site. The client opens an address of a
+	// different site only with it.
+	External bool `json:"external,omitempty"`
 }
 
 // ownAddress is the address of the page as a browser finds it from there. The browser loads it.
@@ -168,24 +199,26 @@ func (p *livePage) ownAddress() *redirect {
 // answerRedirect answers the request of an action whose method redirects. A page with a WebSocket
 // stays if it opens its own path.
 func (p *livePage) answerRedirect(t *turn, res *outcome) {
+	res.dropEvents(t)
 	if _, own := res.to.isOwn(p.request); !own || p.socket() == nil {
 		p.dropWork(t, res)
 	}
 	res.to.answer(p.w, p.request, p.connState, res.worked())
 	if t.tr != nil {
-		msg, _ := jsonutil.API.Marshal(redirectBody{Location: res.to.text(p.request), Done: res.worked(), Replace: res.to.replaces})
+		msg, _ := jsonutil.API.Marshal(redirectBody{Location: res.to.text(p.request), Done: res.worked(), Replace: res.to.replaces, External: res.to.external})
 		t.tr.opens(msg, "http", nil)
 		t.tr.finishLater()
 	}
 }
 
 // sendRedirect sends the message of a redirect over the WebSocket. It has no place, because it is
-// no message for the page, see send.UpdateResponse.Place. isNew says that the browser shows no
-// page yet, so all its flash goes along. Else a redirect takes only what the method set: the page
-// also keeps an old flash that nobody cleared.
-func (p *livePage) sendRedirect(t *turn, res *outcome, isNew bool) error {
-	body := redirectBody{Location: res.to.text(p.asked()), Done: res.worked(), Answers: t.msg.N, Replace: res.to.replaces}
-	body.Flash = flashText(p.takeFlash(isNew))
+// no message for the page, see send.UpdateResponse.Place. Only the flash of
+// this turn goes along, because the page also keeps an old flash that nobody cleared.
+func (p *livePage) sendRedirect(t *turn, res *outcome) error {
+	body := redirectBody{Location: res.to.text(p.asked()), Done: res.worked(), Answers: t.msg.N, Replace: res.to.replaces, External: res.to.external}
+	if !res.to.external {
+		body.Flash = flashText(p.takeFlash())
+	}
 	msg, err := jsonutil.API.Marshal(body)
 	if err != nil {
 		return err
@@ -215,7 +248,7 @@ func (s *socket) redirect(to *redirect, worked bool) {
 	if !worked {
 		res.err = errPanicked // any error
 	}
-	if err := s.live.sendRedirect(&turn{cause: causeLink}, &res, true); err != nil {
+	if err := s.live.sendRedirect(&turn{cause: causeLink}, &res); err != nil {
 		slog.Debug("the redirect of a new connection did not go out", slog.String("component", "live_handler"), slog.Any("error", err))
 	}
 	closeByServer(s.connection, WSCloseNormalClosure, "redirect")

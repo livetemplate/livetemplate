@@ -364,7 +364,9 @@ type contextStore struct {
 type tenantKey struct{}
 
 func (s contextStore) Get(ctx context.Context, session, page string) ([]byte, int64, error) {
-	s.seen <- ctx.Value(tenantKey{})
+	if page != openedPageName { // no request reads the list of the open pages
+		s.seen <- ctx.Value(tenantKey{})
+	}
 	return s.SessionStore.Get(ctx, session, page)
 }
 

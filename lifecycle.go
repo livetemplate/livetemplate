@@ -129,6 +129,7 @@ func callLifecycleMethod(controller interface{}, state interface{}, ctx *Context
 			slog.String("component", "live_handler"),
 			slog.Any("names", dropped))
 	}
+	ctx.dropEvents(methodName)
 
 	newState := results[0].Interface()
 	var err error

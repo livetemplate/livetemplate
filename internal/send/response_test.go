@@ -66,7 +66,7 @@ func TestUpdateResponse_JSONStructure(t *testing.T) {
 	tree := &build.TreeNode{Statics: []string{"<div>", "</div>"}, Dynamics: []any{"value"}}
 	meta := &ResponseMetadata{Success: true, Errors: map[string]string{}, Action: "test"}
 	title := "A title"
-	bytes, _, err := Encode(tree, Cause{Reply: meta, Answers: 3, Reset: []string{"note"}, Read: []string{"name"}, Uploads: true, Order: 9, Page: "p", Place: 3, Address: "/a"}, Outside{Title: &title, Tags: Tags{"html": {"lang": &title, "dir": nil}}}, 7)
+	bytes, _, err := Encode(tree, Cause{Reply: meta, Answers: 3, Reset: []string{"note"}, Push: []PushedEvent{{To: "a", Event: "b", Data: 1}}, Read: []string{"name"}, Uploads: true, Order: 9, Page: "p", Place: 3, Address: "/a"}, Outside{Title: &title, Tags: Tags{"html": {"lang": &title, "dir": nil}}}, 7)
 	if err != nil {
 		t.Fatalf("Expected no error, got: %v", err)
 	}

@@ -66,6 +66,17 @@ func (messagesController) Stay(s messagesState, ctx *Context) (messagesState, er
 	return s, ctx.Redirect("?id=2#end", http.StatusSeeOther)
 }
 
+func (messagesController) Tell(s messagesState, ctx *Context) (messagesState, error) {
+	ctx.ResetField("note")
+	ctx.Push("sales", "points", map[string]int{"n": 2})
+	ctx.Push("sales", "drawn", nil)
+	return s, nil
+}
+
+func (messagesController) Pay(s messagesState, ctx *Context) (messagesState, error) {
+	return s, ctx.RedirectExternal("https://pay.example/7")
+}
+
 func (messagesController) Break(s messagesState, _ *Context) (messagesState, error) {
 	return messagesState{Bad: true}, nil
 }
@@ -156,10 +167,12 @@ func TestWireMessages(t *testing.T) {
 
 	add("a redirect of a click", ask(`{"action":"leaveWithFlash","n":4}`, `{"location"`))
 	add("a redirect to the own page", ask(`{"action":"stay","n":5}`, `{"tree"`))
+	add("an update with events", ask(`{"action":"tell","n":6}`, `{"tree"`))
+	add("a redirect to a different site", ask(`{"action":"pay","n":7}`, `{"location"`))
 	add("a redirect of a new connection", connect("away=1")("", `{"location"`))
 
-	add("a later result that the template cannot show", ask(`{"action":"breakLater","n":6}`, `{"type":"error"`))
-	add("an action whose result the template cannot show", connect("")(`{"action":"break","n":7}`, `{"tree":{},"meta":{"success":false`))
+	add("a later result that the template cannot show", ask(`{"action":"breakLater","n":8}`, `{"type":"error"`))
+	add("an action whose result the template cannot show", connect("")(`{"action":"break","n":9}`, `{"tree":{},"meta":{"success":false`))
 
 	compareWithFile(t, file, asSavedJSON(t, got))
 }

@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -62,6 +63,7 @@ type photoController struct {
 	click    string        // what the slow click does with the second row
 	commits  time.Duration // the store has the photo so long after the method, when the request ends
 	failures int           // of the next runs of Mount
+	away     string        // Mount redirects in place of a failure, or "with the error"
 
 	mu       sync.Mutex
 	db       map[string]photoRow
@@ -92,12 +94,19 @@ func (c *photoController) commit() {
 	}
 }
 
-func (c *photoController) Mount(s photoState, _ *Context) (photoState, error) {
+func (c *photoController) Mount(s photoState, ctx *Context) (photoState, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s.Hub = c.hub
 	if c.failures > 0 {
 		c.failures--
+		if c.away != "" {
+			err := ctx.Redirect("/away", http.StatusSeeOther)
+			if c.away == "with the error" {
+				err = errors.Join(err, errors.New("the database is busy"))
+			}
+			return s, err
+		}
 		return s, fmt.Errorf("the database is busy")
 	}
 	if c.mount == "never" || c.mount == "once" && s.Rows != nil {
@@ -356,6 +365,53 @@ func TestPhotoWhenMountFails(t *testing.T) {
 	w.c.clickEnd <- struct{}{}
 	w.all += w.ws.until(t, "PHOTO } {bob  DONE")
 	w.wantShown(t, "rows=PHOTO", "rows=DONE")
+}
+
+// A form ends beside a click, and Mount then redirects. The reply to the click takes the user away.
+func TestPhotoWhenMountRedirects(t *testing.T) {
+	w := newPhotoWorld(t, &photoController{change: "the same list", mount: "always", click: "a new list", away: "yes"})
+	w.ws.send(t, "slow", nil)
+	receive(t, "the click", w.c.clicks)
+	go func() { w.done <- w.p.saveFile("save", 7) }()
+	receive(t, "the form", w.c.forms)
+	w.c.formEnd <- struct{}{}
+	receive(t, "the answer", w.done)
+	w.c.mu.Lock()
+	w.c.failures = 1
+	w.c.mu.Unlock()
+	w.c.clickEnd <- struct{}{}
+	w.ws.until(t, `"location":"/away"`)
+}
+
+// The page connects while the form runs, and Mount loads a row that changed. So Mount runs again
+// after the form. If it fails, the page stays, also if it redirects.
+func TestPhotoRedirectOfAFailedMount(t *testing.T) {
+	w := newPhotoWorld(t, &photoController{change: "a new list", mount: "always", away: "with the error"})
+	go func() { w.done <- w.p.saveFile("save", 7) }()
+	receive(t, "the form", w.c.forms)
+	_ = w.ws.ws.Close()
+	w.c.store("bob", func(row *photoRow) { row.Done = "DONE" })
+	w.ws = w.p.connect(t, "/")
+	w.c.mu.Lock()
+	w.c.failures = 1
+	w.c.mu.Unlock()
+	w.c.formEnd <- struct{}{}
+	receive(t, "the answer", w.done)
+	for start := time.Now(); ; time.Sleep(time.Millisecond) {
+		w.c.mu.Lock()
+		left := w.c.failures
+		w.c.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("Mount did not run again")
+		}
+	}
+	w.ws.send(t, "touch", nil)
+	if all := w.ws.until(t, `"action":"touch"`); strings.Contains(all, "/away") {
+		t.Errorf("the page goes away: %s", all)
+	}
 }
 
 // The WebSocket breaks while the form runs, and Mount of the new one reads the old row.

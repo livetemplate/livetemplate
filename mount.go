@@ -532,11 +532,12 @@ func (c *connState) keepFresh() {
 	}
 }
 
-// takeFlash takes the flash for the next page. It is what this turn set, or all.
-func (c *connState) takeFlash(all bool) url.Values {
+// takeFlash takes the flash for the next page. It is what this turn set. A new connection has had no
+// turn, so all its flash goes along.
+func (c *connState) takeFlash() url.Values {
 	vals := c.getFlashValues()
 	for key := range vals {
-		if all || slices.Contains(c.fresh, flashKey(key)) {
+		if slices.Contains(c.fresh, flashKey(key)) {
 			c.clearFlashKey(key)
 		} else {
 			delete(vals, key)

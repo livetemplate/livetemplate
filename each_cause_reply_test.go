@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,14 @@ import (
 
 // away asks for all that a reply can have beside the update.
 func (a *causeApp) away(s causeState, ctx *Context, how string) (causeState, error) {
+	if a.pushes {
+		ctx.Push("row", "pulse", map[string]int{"n": 1})
+		ctx.Push("row", "stop", nil)
+		if how != "away" {
+			return s, errors.New("no")
+		}
+		return s, nil
+	}
 	err := ctx.Redirect("/last", http.StatusFound)
 	err = errors.Join(err, ctx.Redirect("/next", http.StatusSeeOther)) // the last call wins
 	ctx.SetFlash("note", "bye", FlashExpiry(5*time.Second))
@@ -72,31 +81,31 @@ func eachReply() []replyCause {
 		{name: "Mount before an action", over: onItsSocket, worked: mounts(away, besideSocket(action("act"))),
 			want: []string{"opens /next replace", byHTTP + note}},
 
-		{cause: causeAction, name: "action", over: "socket", worked: onSocket(action("away")), failed: onSocket(action("awayAndFail")),
+		{cause: causeAction, name: "action", over: "socket", hears: `reply to "away" (n=7):`, hearsFailed: `reply to "awayAndFail" (n=7): {_general: no} general=no`, worked: onSocket(action("away")), failed: onSocket(action("awayAndFail")),
 			want: []string{"opens /next (n=7) done" + note}, wantFailed: []string{"opens /next (n=7)" + note}},
-		{cause: causeAction, name: "action", over: onItsSocket, worked: besideSocket(action("away")), failed: besideSocket(action("awayAndFail")),
+		{cause: causeAction, name: "action", over: onItsSocket, hears: `reply to "away" (n=7):`, hearsFailed: `reply to "awayAndFail" (n=7): {_general: no} general=no`, worked: besideSocket(action("away")), failed: besideSocket(action("awayAndFail")),
 			want: []string{"opens /next done", "200 " + cookie + "X-Lvt-Done=1 X-Lvt-Location=/next" + note}, wantFailed: []string{"opens /next", byHTTP + note}},
 		{cause: causeAction, name: "action", over: "form", worked: asForm("away"), failed: asForm("awayAndFail"),
 			want: []string{"", "303 Location=/next" + note}, wantFailed: []string{"", "303 Location=/next" + note}},
-		{cause: causeAction, name: "guard", over: "socket", failed: refused(errGuardAway, onSocket(action("act"))),
+		{cause: causeAction, name: "guard", over: "socket", hearsFailed: `reply to "act" (n=7): {_general: no} general=no`, failed: refused(errGuardAway, onSocket(action("act"))),
 			wantFailed: []string{"opens /next (n=7)" + note}},
-		{cause: causeAction, name: "guard", over: onItsSocket, failed: refused(errGuardAway, besideSocket(action("act"))),
+		{cause: causeAction, name: "guard", over: onItsSocket, hearsFailed: `reply to "act" (n=7): {_general: no} general=no`, failed: refused(errGuardAway, besideSocket(action("act"))),
 			wantFailed: []string{"opens /next", byHTTP + note}},
 		{cause: causeLink, name: "link", over: "socket", worked: mounts(away, onSocket(action(actionNavigate))), failed: mounts(fails, onSocket(action(actionNavigate))),
 			want: []string{"opens /next (n=7) done replace" + note}, wantFailed: []string{"opens /next (n=7) replace" + note}},
-		{cause: causeUpload, name: "end of an upload", over: "socket", opts: ofFile, before: startSocketUpload("away"), worked: endSocketUpload,
+		{cause: causeUpload, name: "end of an upload", over: "socket", hears: `reply to "upload_away_complete" (n=7): photo=`, opts: ofFile, before: startSocketUpload("away"), worked: endSocketUpload,
 			want: []string{"opens /next (n=7) done" + note}},
-		{cause: causeUpload, name: "end of an upload that fails", over: "socket", opts: ofFile, before: startSocketUpload("fail"), failed: endSocketUpload,
+		{cause: causeUpload, name: "end of an upload that fails", over: "socket", hearsFailed: `reply to "upload_fail_complete" (n=7): {_general: no} photo= general=no`, opts: ofFile, before: startSocketUpload("fail"), failed: endSocketUpload,
 			wantFailed: []string{"opens /next (n=7)" + note}},
-		{cause: causePush, name: "push", over: "socket", worked: published("away"), failed: published("awayAndFail"),
+		{cause: causePush, name: "push", over: "socket", hears: `push:`, worked: published("away"), failed: published("awayAndFail"),
 			want: []string{"opens /next done" + note}},
 		{cause: causeRemount, name: "Remount", over: "socket", worked: mounts(away, remount), failed: mounts(fails, remount),
 			want: []string{"opens /next done replace" + note}},
 		{cause: causeSync, name: "tab sync", over: "socket", worked: mounts(away, tabSync), failed: mounts(fails, tabSync),
 			want: []string{"opens /next done replace" + note}},
-		{cause: causeAsync, name: "result of an Async", over: "socket", worked: load("async", away), failed: load("async", fails),
+		{cause: causeAsync, name: "result of an Async", over: "socket", hears: `push (n=5): loading=false`, hearsFailed: `push (n=5): loading=false general=no`, worked: load("async", away), failed: load("async", fails),
 			want: []string{`reply to "load" (n=5): loading=true`, "opens /next (n=5) done" + note}, wantFailed: []string{`reply to "load" (n=5): loading=true`, "opens /next (n=5)" + note}},
-		{cause: causeStream, name: "event of a stream", over: "socket", worked: load("stream", away), failed: load("stream", fails),
+		{cause: causeStream, name: "event of a stream", over: "socket", hears: `push (n=5):`, worked: load("stream", away), failed: load("stream", fails),
 			want: []string{`reply to "load" (n=5):`, "opens /next (n=5) done" + note}, wantFailed: []string{`reply to "load" (n=5):`}},
 		{cause: causeFull, name: "full page", over: "socket", worked: onSocket(action(actionFull)), want: []string{`reply to "__full__": full page`}},
 	}
@@ -113,6 +122,32 @@ type replyCause struct {
 	before           func(*causeBrowser)
 	worked, failed   func(*causeBrowser)
 	want, wantFailed []string // the messages, and the status with the headers over HTTP
+	hears            string   // the message that has the events
+	hearsFailed      string
+}
+
+// observe runs the cause with a method that works, or with one that fails.
+func (c replyCause) observe(t *testing.T, fails, pushes bool) (got effects, ran bool) {
+	do := c.worked
+	if fails {
+		do = c.failed
+	}
+	if do == nil {
+		return got, false
+	}
+	synctest.Test(t, func(t *testing.T) {
+		got = cause{over: c.over, opts: c.opts, before: c.before, do: func(b *causeBrowser) {
+			b.app.pushes = pushes
+			do(b)
+		}}.observe(t)
+	})
+	return got, true
+}
+
+func (c replyCause) test(t *testing.T, run func(t *testing.T, fails bool)) {
+	for _, fails := range []bool{false, true} {
+		t.Run(strings.ReplaceAll(fmt.Sprint(c.name, " ", c.over, " fails=", fails), " ", "_"), func(t *testing.T) { run(t, fails) })
+	}
 }
 
 // TestEachCauseRedirect runs each cause with a method that redirects, and one time with a method
@@ -122,31 +157,61 @@ func TestEachCauseRedirect(t *testing.T) {
 	seen := map[turnCause]bool{}
 	for _, c := range eachReply() {
 		seen[c.cause] = true
-		for name, line := range map[string]struct {
-			do   func(*causeBrowser)
-			want []string
-		}{"works": {c.worked, c.want}, "fails": {c.failed, c.wantFailed}} {
-			if line.do == nil {
-				continue
+		c.test(t, func(t *testing.T, fails bool) {
+			got, ran := c.observe(t, fails, false)
+			have, want := got.this, c.want
+			if fails {
+				want = c.wantFailed
 			}
-			t.Run(strings.ReplaceAll(c.name+" "+c.over+" "+name, " ", "_"), func(t *testing.T) {
-				synctest.Test(t, func(t *testing.T) {
-					do := line.do
-					got := cause{over: c.over, opts: c.opts, before: c.before, do: do}.observe(t)
-					have := got.this
-					if got.answer != "" {
-						have = append(have, got.answer)
-					}
-					if strings.Join(have, "\n") != strings.Join(line.want, "\n") {
-						t.Errorf("got\n\t%s\nwant\n\t%s", strings.Join(have, "\n\t"), strings.Join(line.want, "\n\t"))
-					}
-				})
-			})
-		}
+			if got.answer != "" {
+				have = append(have, got.answer)
+			}
+			if ran && strings.Join(have, "\n") != strings.Join(want, "\n") {
+				t.Errorf("got\n\t%s\nwant\n\t%s", strings.Join(have, "\n\t"), strings.Join(want, "\n\t"))
+			}
+		})
 	}
 	for c := range causes {
 		if !seen[turnCause(c)] {
 			t.Errorf("the cause %q has no line", causes[c].name)
 		}
+	}
+}
+
+// TestEachCauseEvents runs each cause with a method that calls Push two times. The events go out
+// one time, in the message of this method and to no other tab. If no message can bring them, the
+// log says it.
+func TestEachCauseEvents(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
+	const events = " row.pulse=map[n:1] row.stop=<nil>"
+	for _, c := range eachReply() {
+		c.test(t, func(t *testing.T, fails bool) {
+			got, ran := c.observe(t, fails, true)
+			if !ran || c.cause == causeFull {
+				return
+			}
+			want := c.hears
+			if fails {
+				want = c.hearsFailed
+			}
+			var have []string
+			for _, line := range got.this {
+				if before, ok := strings.CutSuffix(line, events); ok {
+					have = append(have, before)
+				} else if strings.Contains(line, "pulse") {
+					t.Errorf("the events come in the wrong form: %s", line)
+				}
+			}
+			if strings.Join(have, "\n") != want {
+				t.Errorf("the events came with %q, want %q", have, want)
+			}
+			if strings.Contains(strings.Join(got.other, ""), "pulse") {
+				t.Errorf("a different tab got the events: %q", got.other)
+			}
+			warned := strings.Contains(strings.Join(got.log, "\n"), "ctx.Push calls in")
+			if inMount := c.cause == 0 && c.name != "guard" && c.name != "action" || causes[c.cause].mounts; warned != inMount {
+				t.Errorf("the log has %q", got.log)
+			}
+		})
 	}
 }

@@ -169,6 +169,7 @@ type outcome struct {
 	reply   *ResponseMetadata
 	order   uint64   // over HTTP, see send.UpdateResponse.Order
 	resets  []string // see Context.ResetField
+	events  []send.PushedEvent
 	async   []asyncContinuation
 	streams []streamStart
 }
@@ -211,8 +212,12 @@ func (p *livePage) run(t *turn) (res outcome) {
 	if !t.noMethod {
 		t.tr.before(p.state)
 		p.runMethod(t, &res)
-		if res.to == nil && t.ofFile != nil {
-			res.to = t.ofFile.to
+		if t.ofFile != nil {
+			t.ofFile.dropEvents("OnUpload")
+			res.to = cmp.Or(res.to, t.ofFile.to)
+		}
+		if res.silent {
+			res.to = nil // a push failed: the user did nothing, and the page stays as it is
 		}
 		t.tr.after(p.state)
 	}
@@ -277,19 +282,13 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	if t.done != nil {
 		from, _ := t.done.From.(*contextShared)
-		res.resets, res.to = from.takeLate(err == nil)
+		res.resets, res.events, res.to = from.takeLate(err == nil)
 		if res.to != nil && t.ofMount {
 			res.to.replaces = true
 		}
-		if res.silent {
-			res.to = nil // as after a push that failed
-		}
 		return
 	}
-	res.resets, res.to = ctx.fieldResets().take(), ctx.shared.to
-	if res.silent {
-		res.to = nil // the user did nothing, and the page stays as it is
-	}
+	res.resets, res.events, res.to = ctx.fieldResets().take(), ctx.shared.events.take(), ctx.shared.to
 	if res.to != nil && t.rules().mounts {
 		res.to.replaces = true
 	}
@@ -568,7 +567,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 		p.page.forget()
 	}
 	p.page.pending = p.page.isLoading() || len(res.async) > 0
-	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order, Address: res.address}
+	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Push: res.events, Order: res.order, Address: res.address}
 	if p.renewed {
 		page := p.token
 		page.hasEnded, p.renewed = p.ended, false
@@ -688,8 +687,9 @@ func (p *livePage) send(t *turn, res *outcome) error {
 	}()
 	t.tr.on(p.conn.Serial)
 	if res.to != nil {
+		res.dropEvents(t)
 		p.dropWork(t, res)
-		return p.sendRedirect(t, res, false)
+		return p.sendRedirect(t, res)
 	}
 	msg, cause, err := p.message(t, res)
 	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)

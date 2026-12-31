@@ -83,6 +83,7 @@ type causeApp struct {
 	saved   []string
 	logged  []string
 	stored  *tableStore
+	pushes  bool   // away calls Push and not Redirect
 	refuse  error  // the answer of the guard
 	mount   string // what the next Mount of this page does
 	broken  string // see breakNext
@@ -679,6 +680,7 @@ func readPage(message string) string {
 
 type causeMessage struct {
 	redirectBody
+	Push []send.PushedEvent
 	Tree map[string]any
 	Meta *struct {
 		Success  bool
@@ -741,6 +743,10 @@ func describe(message string) string {
 	case m.Tree == nil:
 		return strings.Join(strings.Fields(m.Type+" "+m.Code+" "+m.Message+number(m.Answers)), " ")
 	}
+	events := ""
+	for _, e := range m.Push {
+		events += fmt.Sprintf(" %s.%s=%v", e.To, e.Event, e.Data)
+	}
 	line := "push" + number(m.Answers) + ":"
 	if m.Meta != nil {
 		line = fmt.Sprintf("reply to %q%s:", m.Meta.Action, number(m.Answers))
@@ -755,9 +761,9 @@ func describe(message string) string {
 		}
 	}
 	if m.Tree["s"] != nil {
-		return line + " full page"
+		return line + " full page" + events
 	}
-	return strings.TrimSpace(line + " " + strings.Join(m.values(), " "))
+	return strings.TrimSpace(line+" "+strings.Join(m.values(), " ")) + events
 }
 
 func number(n uint64) string {

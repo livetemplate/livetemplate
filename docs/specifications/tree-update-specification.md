@@ -246,8 +246,21 @@ Rules:
 9. A receiver MUST use `"reset"` after it applied `"tree"`, also when the tree is empty. It ignores an empty name. A name can be in the list two times.
 10. In an update with `"answers"`, a change that the user made after this action stays. In an update without it, the receiver removes the change. A response to an HTTP request counts as an update with `"answers"`.
 11. A server MUST NOT send an empty `"reset"`. A reply with errors can have names. The response to an HTTP action can have a full tree and names, and it is not a first tree.
-12. `"uploads": true` comes after `"reset"`. It says that only the state of the uploads changed, for example the reason why the server refused a file. The page is for the same records as before. A receiver MUST keep the files that the user chose, also in an input that the update changes or makes new. A server MUST NOT send it with new data of the app.
+12. `"uploads": true` comes after `"reset"` and `"push"`. It says that only the state of the uploads changed, for example the reason why the server refused a file. The page is for the same records as before. A receiver MUST keep the files that the user chose, also in an input that the update changes or makes new. A server MUST NOT send it with new data of the app.
 13. A response to an HTTP action has `"order"`, before `"number"`. The server makes the responses to one browser one after the other, and each has a higher number than the one before. The responses to a form and to its file can arrive in the wrong sequence. If the page already shows the one with the higher number, the receiver MUST NOT apply the other tree to this page. It applies both responses again to the page before them, in the order of the numbers. If it cannot, it asks for the full page. The number does not say how old the data are: a slow action can have the higher number and older data than a quick one. So after the response to a later action, the receiver asks for the full page. A clock gives the numbers, so a receiver MUST NOT compare them if the requests did not overlap.
+
+#### Events for scripts
+
+An update can have events for elements of the page, in the order in which the method asked for them:
+
+```json
+{ "tree": { "0": "12" }, "meta": { "success": true, "errors": {}, "action": "refresh" }, "answers": 7, "push": [{ "to": "sales", "event": "points", "data": { "n": 2 } }] }
+```
+
+1. `"to"` is the `id` of an element, and `"event"` is the name of the event. `"data"` is any JSON value. It is absent if the method gave no data.
+2. A receiver MUST fire the events after it applied `"tree"` and `"reset"`, and MUST fire each one only one time. If it cannot apply the tree, it fires them after the full page.
+3. A server MUST NOT send an event again, also not with the full page. If the browser sends the same HTTP request a second time, the server repeats the answer with its events.
+4. An update can have events and no other change.
 
 #### Messages without a tree
 
@@ -275,6 +288,7 @@ If the method redirects, the server sends the address of the new page. `"locatio
 | `"answers"` | on a WebSocket, for an action, a link, the end of an upload or a later result | The number of the action. A push, a remount and a tab sync have none |
 | `"flash"` | on a WebSocket, if the next page must show a flash | The value of the cookie `lvt-flash`. The receiver writes it when it opens the address, with `path=/`, `max-age=10` and `samesite=lax` |
 | `"replace"` | if `Mount` or `OnConnect` redirects | Back MUST NOT open this page again |
+| `"external"` | if the address is of a different site | Without it, a receiver MUST NOT open an address of a different site |
 
 A redirect has no `"place"`, and the receiver does not count it. If it is the first message of a connection, no tree follows. The server then closes with code 1000, and the receiver MUST NOT connect again.
 

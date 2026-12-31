@@ -60,15 +60,23 @@
     "message": "{\"tree\":{\"0\":\"\",\"1\":\"\",\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"stay\"},\"wire\":5,\"answers\":5,\"address\":\"?id=2#end\"}"
   },
   {
+    "name": "an update with events",
+    "message": "{\"tree\":{},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"tell\"},\"answers\":6,\"reset\":[\"note\"],\"push\":[{\"to\":\"sales\",\"event\":\"points\",\"data\":{\"n\":2}},{\"to\":\"sales\",\"event\":\"drawn\"}]}"
+  },
+  {
+    "name": "a redirect to a different site",
+    "message": "{\"location\":\"https://pay.example/7\",\"done\":true,\"answers\":7,\"external\":true}"
+  },
+  {
     "name": "a redirect of a new connection",
     "message": "{\"location\":\"/next\",\"done\":true,\"replace\":true}"
   },
   {
     "name": "a later result that the template cannot show",
-    "message": "{\"type\":\"error\",\"code\":\"render\",\"message\":\"An error occurred rendering the page. Please try again.\",\"answers\":6}"
+    "message": "{\"type\":\"error\",\"code\":\"render\",\"message\":\"An error occurred rendering the page. Please try again.\",\"answers\":8}"
   },
   {
     "name": "an action whose result the template cannot show",
-    "message": "{\"tree\":{},\"meta\":{\"success\":false,\"errors\":{\"_general\":\"An error occurred rendering the page. Please try again.\"},\"action\":\"break\"},\"answers\":7}"
+    "message": "{\"tree\":{},\"meta\":{\"success\":false,\"errors\":{\"_general\":\"An error occurred rendering the page. Please try again.\"},\"action\":\"break\"},\"answers\":9}"
   }
 ]

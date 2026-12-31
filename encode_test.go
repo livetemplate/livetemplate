@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"slices"
@@ -93,6 +94,9 @@ func TestEncodeRandom(t *testing.T) {
 		} {
 			answers, number := uint64(r.Intn(3)), uint64(r.Intn(3))
 			cause := send.Cause{Reply: reply, Answers: answers, Reset: [][]string{nil, {}, {text(), "<"}}[r.Intn(3)]}
+			if r.Intn(3) == 0 {
+				cause.Push = []send.PushedEvent{{To: text(), Event: "a"}, {To: "b", Event: text(), Data: json.RawMessage(`{"n":[1,"\u003c"]}`)}}
+			}
 			got, err := page.encode(c, cause, numbered(number))
 			want, wantErr := oldEncode(c, cause, number)
 			if err != nil || wantErr != nil || !sameMessage(got, want) {

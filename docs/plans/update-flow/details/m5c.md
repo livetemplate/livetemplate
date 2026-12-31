@@ -20,7 +20,7 @@ These words have one meaning in this plan:
 
 ## State
 
-The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Of Phase C, core has the redirect for each cause (decisions 1 to 6, 8 and 15). Next: `ctx.Push` and `ctx.RedirectExternal`, then the client.
+The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. The part of Phase C in core is built (decisions 1 to 6, 8, 9, 11, 12 and 15). Next: the client.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
@@ -264,19 +264,19 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [x] `TestRedirectToOwnPath`, `TestRedirectToOwnPathByBrowser`, `TestPushToOwnPath` and `TestUploadToOwnPath` (new), and `TestPostedToOwnPage` for HTTP: with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the update has the new address, and a later update is correct. An app with `OnConnect` loads the page.
 - [ ] In Chrome: the address line changes, and Back works.
 - [ ] `npx tsc --noEmit` passes with the types of `state/wire.ts` in the client, and with new recorded messages for a redirect and an event.
-- [ ] `TestEncodeRandom` passes with the new field, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
-- [ ] `TestEachCause` has the columns Redirect and Events of the [contract](#contract). Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.
+- [ ] `TestEncodeRandom` passes with the new fields, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
+- [x] `TestEachCauseRedirect` and `TestEachCauseEvents` (new) are the columns Redirect and Events of the [contract](#contract), for the same causes as `TestEachCause`. Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.
 - [ ] Only these older tests change: `TestRedirectKeepsThePage`, `TestRedirect_RelativeBranch`, "a page that redirects" of `TestBackGetsNoJSONFromTheCache`, and `TestUpdateResponse_JSONStructure` for the field `push`. In `Mount` before a POST, `IsHTTP` stays false, so `TestPageLoadMount_PostUnchanged` passes. In a trial with only the redirect, no other test failed (ran, without the fuzz tests and the tests that need the client).
 - [x] `TestM5RedirectFlash` (new): a form without JavaScript opens the next page with the flash, one time. `TestRedirectFlashFirstTree` (new): the page and its first JSON tree have the flash, and a reload does not.
 - [x] `TestRedirectFlashOnlyNew` (new): on a WebSocket, an old flash does not go to the next page. `TestRedirectFlashTwoPages` (new): after two redirects, one from an action and one from `Mount`, the flash of the action shows. A flash with `FlashExpiry` is gone at the first update after its time.
-- [ ] `TestPushOnce` (new, from the older trial): two more updates have no event. An event of a tab goes to no other tab. An `Async` and a stream can send events.
+- [x] `TestPushOnce` (new): each update has only its own events, and the full page has none. An event of a tab goes to no other tab. An `Async` and a stream can send events. `TestPushDropped` (new): the log has a line for each event that no page hears.
 - [x] `TestEachCauseRedirect` (new): each cause of the [contract](#contract) with a method that redirects, and with one that then fails. `TestRedirectOfNewConnection` (new): the message, the code 1000 and no tree.
 - [x] `TestRedirectStaysOnTheSite` (new): 54 addresses from a form, over each transport. Node gave the page that a browser opens for each.
 - [ ] In Chrome, with and without a WebSocket: a redirect loads the next page one time, and it shows its flash. On a WebSocket the flash stays until `ClearFlash`, as today. Without one, it goes with the next answer. `/notes#note-7` from `/notes` scrolls to the new note, also if the page came from a form POST. With a WebSocket, no page loads. Without one, the server gets one GET and no POST. After `Mount` redirects, Back goes to the page before, also after a link.
-- [ ] `TestRedirectExternal` (new): it refuses `javascript:`, `//host` and an address without a host. It carries no flash. `Redirect` still refuses a different site.
-- [ ] `TestRedirectWithFiles` (new): an action with files, beside an open WebSocket. HTTP brings the redirect, and the WebSocket sends no update for it.
+- [x] `TestRedirectExternal` (new): it refuses `javascript:`, `//host` and an address without a host. It carries no flash. `Redirect` still refuses a different site.
+- [x] `TestRedirectWithFiles` (new): an action with files, beside an open WebSocket. HTTP brings the redirect, and the WebSocket sends no update for it.
 - [ ] In Chrome: one page whose `Mount` redirects to itself stops after five redirects, with `redirect_loop`. Two pages that send the user to each other stop too. An app inside a different page does not open a new page.
-- [ ] `TestPushBadData` (new): data that cannot become JSON gives one line in the log and no event.
+- [x] `TestPushBadData` (new): data that cannot become JSON gives one line in the log and no event.
 - [ ] `attribute-census` in the client passes with the name `lvt-flash` in its list.
 - [ ] In Chrome: during a page load of 3 seconds, a second click sends nothing, in a form and on a button outside a form. After a download, the form opens after 5 seconds and keeps its text, and a different button works at once. After Back, the form is open.
 - [ ] In Chrome, with and without a WebSocket: a form with two wrong fields puts the cursor in the first one, also with a file in the form. It does not move after `lvt-on:input`, or if the user or the app moves the focus before the answer. A letter typed just after the answer stays in the field of the user.
@@ -284,7 +284,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `npx jest reactive-attributes directives`: an attribute without the name of an action still does not react to a button outside a form.
 - [ ] In Chrome: a push redirects while a user types. The page stays, takes the next update, and opens the address after the text is sent, and also after the text is removed. A tick does not hold it. An own action that redirects opens its address at once.
 - [ ] In Chrome: `Mount` redirects after a break while text is not sent. The text stays, the third note shows with the link, and the link opens the address. Without text, the address opens at once.
-- [ ] `TestAsyncRedirectOverHTTP` (new): an `Async` without a WebSocket opens a page, and a different one sends an event.
+- [x] `TestAsyncRedirectOverHTTP` (new): an `Async` without a WebSocket opens a page, and a different one sends an event.
 - [ ] In Chrome: if the client cannot apply an update, its event goes out one time, after the full page.
 - [ ] The speed, with `heavy --measure` and the limits of M5b, for an update without an event, and for a list of 10,000 rows with `added`.
 

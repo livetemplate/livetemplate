@@ -20,6 +20,7 @@ type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
 	Reset   []string          // the fields of [UpdateResponse.Reset]
+	Push    []PushedEvent     // see [UpdateResponse.Push]
 	Read    []string          // the fields of [UpdateResponse.Read], nil if the client did not ask
 	Uploads bool              // see [UpdateResponse.Uploads]
 	Order   uint64            // see [UpdateResponse.Order]
@@ -50,6 +51,9 @@ type UpdateResponse struct {
 	// Reset has the names or ids of fields that must show the value of the server
 	// again, also if it did not change.
 	Reset []string `json:"reset,omitempty"`
+	// Push has the events of the action for the scripts of the page, in the order of the calls.
+	// Each one goes out one time. Core never sends it again, also not with the full page.
+	Push []PushedEvent `json:"push,omitempty"`
 	// Read has the names of the fields whose value the app read in the action. Only
 	// the reply to a message with Reads has it, also if the app read none. Without it,
 	// the client cannot know if an app corrected the text to the value from before, or
@@ -76,6 +80,13 @@ type UpdateResponse struct {
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`
+}
+
+// PushedEvent is an event of the DOM that the client fires on an element of the page.
+type PushedEvent struct {
+	To    string `json:"to"` // the id of the element
+	Event string `json:"event"`
+	Data  any    `json:"data,omitempty"` // the detail of the event
 }
 
 // Result takes the place of an update on the WebSocket if the answer to a request brings this

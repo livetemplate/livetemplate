@@ -204,6 +204,16 @@ func TestRedirectOfNewConnection(t *testing.T) {
 	}
 }
 
+// A page load has a flash, and its WebSocket redirects. The flash goes along with its time.
+func TestRedirectOfNewConnectionKeepsFlash(t *testing.T) {
+	_, p := newLeaveWorld(t)
+	p.do(t, http.MethodGet, "/", nil, http.Header{"Accept": {"text/html"}, "Cookie": {"lvt-flash=ok=Read&ok=50"}})
+	ws := p.connect(t, "/?connect=/login")
+	if got := fmt.Sprint(ws.first["flash"]); got != "ok=Read&ok=50" {
+		t.Errorf("the flash is %q in %s", got, asText(ws.first))
+	}
+}
+
 // No page shows the result of an Async whose method redirects. So the work does not start.
 func TestRedirectDropsWork(t *testing.T) {
 	c, p := newLeaveWorld(t)
@@ -359,6 +369,68 @@ func TestRedirectToOwnPath(t *testing.T) {
 	}
 }
 
+func (c *leaveController) Pay(s leaveState, ctx *Context) (leaveState, error) {
+	ctx.SetFlash("ok", "Saved")
+	return s, ctx.RedirectExternal(ctx.GetString("to"))
+}
+
+// Only RedirectExternal opens a different site. No flash goes there.
+func TestRedirectExternal(t *testing.T) {
+	_, p := newLeaveWorld(t)
+	ws := p.connect(t, "/")
+	const shop = "https://pay.example/a?b=1#c"
+	post := func(to, accept string, header http.Header) (*http.Response, string) {
+		header.Set("Accept", accept)
+		header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return p.do(t, http.MethodPost, "/", strings.NewReader(url.Values{"lvt-action": {"pay"}, "to": {to}}.Encode()), header)
+	}
+	ws.send(t, "pay", map[string]any{"to": shop})
+	if got, want := asText(ws.next(t, "the redirect")), `{"done":true,"external":true,"location":"`+shop+`"}`; got != want {
+		t.Errorf("over the WebSocket: got %s, want %s", got, want)
+	}
+	res, body := post(shop, "application/json", http.Header{pageHeader: {p.token}})
+	if want := `{"location":"` + shop + `","done":true,"external":true}`; body != want || res.StatusCode != http.StatusOK || flashOfAnswer(res) != "" {
+		t.Errorf("the client: got %d %s %v, want %s", res.StatusCode, body, res.Header, want)
+	}
+	res, _ = post(shop, "text/html", http.Header{})
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != shop || flashOfAnswer(res) != "" {
+		t.Errorf("a form without a script: got %d %v", res.StatusCode, res.Header)
+	}
+
+	for _, to := range []string{"", "/next", "//pay.example", "https:", "https://", "https:///a", "https://:443", "https:pay.example", "https:/pay.example",
+		"javascript:alert(1)", " javascript:alert(1)", "data:text/html,x", "ftp://pay.example", "mailto:a@pay.example", "https://pay.example\nx", "https://pay.example\\@evil.example"} {
+		ws.send(t, "pay", map[string]any{"to": to})
+		wantIn(t, fmt.Sprintf("%q", to), asText(ws.next(t, "the answer")), ErrInvalidRedirectURL.Error())
+	}
+	ws.send(t, "leave", map[string]any{"to": shop})
+	wantIn(t, "Redirect to a different site", asText(ws.next(t, "the answer")), ErrInvalidRedirectURL.Error())
+}
+
+type shownState struct{ Rows []int }
+
+type shownController struct{}
+
+func (shownController) Mount(s shownState, ctx *Context) (shownState, error) {
+	s.Rows = nil
+	for i := range max(2, ctx.GetInt("shown")) {
+		s.Rows = append(s.Rows, i)
+	}
+	return s, nil
+}
+
+// "Show more" can be a link to the same page with a new query. The address then changes, no page
+// loads, and only the new rows go over the WebSocket. A redirect sends the full page.
+func TestLinkSendsOnlyNewRows(t *testing.T) {
+	srv, _, _ := setupTopicServerH(t, shownController{}, AsState(&shownState{}), `<ul>{{range .Rows}}<li data-key="r{{.}}">row {{.}}</li>{{end}}</ul>`, WithAuthenticator(headerGroupAuth{}))
+	ws := loadPageOf(t, srv, "/", "g1").connect(t, "/")
+	ws.send(t, actionNavigate, map[string]any{"shown": "4"})
+	tree := asText(map[string]any{"tree": ws.update(t)["tree"]})
+	wantIn(t, "the update", tree, `"a"`, `"r2"`, `"r3"`)
+	if strings.Contains(tree, `"r1"`) || strings.Contains(tree, `"s":`) {
+		t.Errorf("the update repeats rows of the page: %s", tree)
+	}
+}
+
 type ownState struct {
 	Visits int
 	Text   string `lvt:"persist"`
@@ -367,6 +439,7 @@ type ownState struct {
 type ownController struct {
 	user   atomic.Value
 	mounts atomic.Int32
+	wrong  atomic.Value
 }
 
 func (c *ownController) Identify(*http.Request) (string, error) {
@@ -381,8 +454,8 @@ func (c *ownController) Mount(s ownState, ctx *Context) (ownState, error) {
 	c.mounts.Add(1)
 	switch {
 	case ctx.GetString("how") == "cookie" && ctx.IsInitialMount():
-		if ctx.Request().Method != http.MethodGet || ctx.Request().Header.Get("Upgrade") != "" {
-			return s, fmt.Errorf("Mount got %v", ctx.Request())
+		if r := ctx.Request(); r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" || r.Header.Get("Connection") != "" {
+			c.wrong.Store(fmt.Sprint(r.Method, r.Header))
 		}
 		return s, ctx.SetCookie(&http.Cookie{Name: "seen", Value: "1"})
 	case ctx.GetString("how") == "error":
@@ -410,6 +483,11 @@ func (c *ownController) Go(s ownState, ctx *Context) (ownState, error) {
 		return s, errors.Join(ctx.Redirect("/?how="+ctx.GetString("how"), http.StatusSeeOther), errors.New("no"))
 	}
 	return s, ctx.Redirect("/?how="+ctx.GetString("how"), http.StatusSeeOther)
+}
+
+func (c *ownController) Say(s ownState, ctx *Context) (ownState, error) {
+	ctx.SetFlash("old", "Earlier")
+	return s, nil
 }
 
 func (c *ownController) Click(s ownState, _ *Context) (ownState, error) {
@@ -443,6 +521,9 @@ func TestRedirectToOwnPathByBrowser(t *testing.T) {
 			ws.update(t)
 			ws.send(t, "go", map[string]any{"how": test.how, "then": test.then})
 			wantIn(t, "the answer", asText(ws.update(t)), test.want...)
+			if wrong := c.wrong.Load(); wrong != nil {
+				t.Errorf("Mount gets no page load: %v", wrong)
+			}
 			if test.works {
 				ws.send(t, "click", nil)
 				wantIn(t, "a click after it", asText(ws.update(t)), `"0":"3"`)
@@ -461,13 +542,15 @@ func TestRedirectToOwnPathByBrowser(t *testing.T) {
 func TestPushToOwnPath(t *testing.T) {
 	c := &ownController{}
 	c.user.Store("ann")
-	srv, _, h := setupTopicServerH(t, topicOwner{c}, AsState(&ownState{}), `<p>visits-{{.Visits}} {{.Text}}</p>`, WithAuthenticator(c), WithOpenTopics())
+	srv, _, h := setupTopicServerH(t, topicOwner{c}, AsState(&ownState{}), `<p>visits-{{.Visits}} {{.Text}} {{.lvt.Flash "old"}}</p>`, WithAuthenticator(c), WithOpenTopics())
 	ws := loadPageOf(t, srv, "/", "").connect(t, "/")
+	ws.send(t, "say", nil)
+	wantIn(t, "the flash", asText(ws.update(t)), "Earlier")
 	if err := h.Publish("room", "go", nil); err != nil {
 		t.Fatal(err)
 	}
 	update := ws.update(t)
-	wantIn(t, "the push", asText(update), `"address":"/?how="`, "typed")
+	wantIn(t, "the push", asText(update), `"address":"/?how="`, "typed", `"2":""`) // as after a page load, the old flash is gone
 	if update["meta"] != nil || update["answers"] != nil {
 		t.Errorf("the push looks like a reply: %v", update)
 	}

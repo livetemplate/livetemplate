@@ -310,7 +310,7 @@ A checkbox can also have the id of a row as its value. If the Go type of the id 
 
 ### HTTP Operations
 
-`Redirect` works in every method, with and without a WebSocket. The other methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
+`Redirect` and `RedirectExternal` work in every method, with and without a WebSocket. The other methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -318,6 +318,7 @@ A checkbox can also have the id of a row as its value. If the Go type of the id 
 | `DeleteCookie` | `(name string) error` | Delete an HTTP cookie |
 | `GetCookie` | `(name string) (*http.Cookie, error)` | Get an HTTP cookie |
 | `Redirect` | `(url string, code int) error` | Open a different page of the app. `code` is a 3xx status. See [Open a Different Page](#open-a-different-page) |
+| `RedirectExternal` | `(url string) error` | Open a page of a different site |
 | `Request` | `() *http.Request` | The request of an HTTP POST action, with its body consumed, or of a page load in `Mount`; nil on a WebSocket action and in any other `Mount` |
 
 ### Open a Different Page
@@ -348,6 +349,41 @@ The browser opens the page after the method ends, and the page shows the flash. 
 If the address has the path of the same page, a page with a WebSocket stays open. Core runs `Mount` as for a new page load, and the browser shows the new data and the new address, for example `/notes?sort=name#note-7`. The scripts of the page do not run again. The browser loads the page if a cookie or the user changes, if `Mount` returns an error, after `EndSession`, and if the controller has `OnConnect`.
 
 The address must be on the same site. `Redirect` returns `ErrInvalidRedirectURL` for any other address, so an app can take it from a form. See [Redirect Operations](authentication.md#redirect-operations).
+
+To open a different site, for example to pay, call `RedirectExternal`:
+
+```go
+return state, ctx.RedirectExternal(checkout.URL)
+```
+
+It takes only `http` and `https`, and the flash does not go along. Never give it an address from a form or from a link without a check. Otherwise a link to your app can open any site.
+
+### Send an Event to a Script
+
+`Push` sends an event with data to one element of the page, one time. Use it for data that a script needs and the page does not show, such as new points for a chart:
+
+```go
+func (c *SalesController) Refresh(state SalesState, ctx *livetemplate.Context) (SalesState, error) {
+    ctx.Push("sales", "points", c.DB.NewPoints())
+    return state, nil
+}
+```
+
+```html
+<canvas id="sales"></canvas>
+<script>
+  document.getElementById("sales").addEventListener("points", (e) => addPoints(e.detail));
+</script>
+```
+
+An event needs no script. `<p id="sales" lvt-el:addClass:on:points="hot">` adds a class when it arrives.
+
+- **Where it works:** in an action, the end of an upload, an action of `Publish` or `TriggerAction`, and the result of an `Async` or a `Stream`. In `Mount`, `OnConnect` and `OnUpload`, the log has a warning and no event goes out.
+- **Who gets it:** only the tab whose method ran. For other tabs, call `Publish`, and each tab runs its own method.
+- **When:** in the update of the method, after the page changed. So the element can be new in this update. An action that returns an error sends its events too. Beside a redirect to a different page, the log has a warning and no event goes out.
+- **One time:** core keeps no event. If the connection breaks, the event is lost. Data that the page needs after a reload belongs in the state.
+- **The name:** use small letters, without a colon or a space, and no name of a browser event such as `click`.
+- **The data:** core makes JSON of it in the call. If this fails, the log has an error and no event goes out.
 
 ### Upload Access
 

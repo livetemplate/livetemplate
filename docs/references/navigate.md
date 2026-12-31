@@ -84,6 +84,17 @@ If `Mount` calls `ctx.Subscribe("room/" + room)`, the page follows the link to i
 
 Inside Mount, `ctx.GetString("filter")` and friends return whatever was in `msg.Data` for a `__navigate__`, or the URL query for the initial GET. Same call site, same data shape — your Mount code does not need to branch on "am I initial vs. navigate."
 
+### Show more rows with a link
+
+A link with a new query can load more rows of a list. The address then says how many rows the page shows, so a reload and a copied link show the same rows:
+
+```html
+<ul>{{range .Notes}}<li data-key="{{.ID}}">{{.Text}}</li>{{end}}</ul>
+{{if .HasMore}}<a href="?shown={{.More}}">Show more</a>{{end}}
+```
+
+`Mount` reads the number with `ctx.GetInt("shown")` and loads so many rows. The page stays open, and the server sends only the new rows. An action that calls `ctx.Redirect("?shown=40", 303)` changes the address too, but it sends the full page.
+
 ### Don't touch the URL yourself
 
 The client writes the address of the browser. To send the user to a different page, call `ctx.Redirect` in Mount. The browser then opens that page, and Back does not return to the link. To refuse a link, return an error from Mount. The client shows the error and does not change the address.
