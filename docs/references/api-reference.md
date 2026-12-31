@@ -431,7 +431,8 @@ from ~15 lines / 2 methods to ~7 lines / 1 method.
   changes from other actions during the async window are visible. Mutate
   only the fields you own.
 - If the connection closes before `work` completes, the goroutine is
-  cancelled and `apply` never runs.
+  cancelled and `apply` never runs. A restart of the server closes it too. So
+  work that must end belongs in the action or in a background job.
 - Render scope is **per-connection** — only the connection that called
   `Async` gets the completion render. For group-wide fan-out, capture
   `session := ctx.Session()` before defining `apply`, then call
@@ -671,10 +672,18 @@ Returned by `Template.Handle()`. Serves both HTTP and WebSocket requests.
 | Method | Description |
 |--------|-------------|
 | `ServeHTTP` | Handles HTTP requests and WebSocket upgrades |
-| `Shutdown` | Closes the open pages and waits for actions that run. With a PubSub broadcaster, it closes 100 or more in groups. Call it before `Shutdown` of the `http.Server` ([details](CONFIGURATION.md#graceful-shutdown)) |
+| `Shutdown` | Closes the open pages of this handler and waits for actions that run. At a restart, call the function [`livetemplate.Shutdown`](#shutdown-of-all-handlers) |
 | `MetricsHandler` | Returns Prometheus metrics endpoint handler |
 | `Publish` | Fans a topic action out to subscribers from outside an action handler ([PubSub](pubsub.md)) |
 | `Func` | Returns `ServeHTTP` as an `http.HandlerFunc` |
+
+### Shutdown of all handlers
+
+```go
+func Shutdown(ctx context.Context) error
+```
+
+Closes the open pages of all handlers of the program, and waits until no action runs on them. With a PubSub broadcaster, it closes 100 pages or more in groups. Call it directly before `Shutdown` of the `http.Server`. For parallel tests or two apps in one process, use the method of each handler ([details](CONFIGURATION.md#close-the-pages-at-a-restart)).
 
 ### Standard library integration
 

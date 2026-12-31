@@ -797,6 +797,7 @@ func sameStore(a, b *liveHandler) bool {
 type process struct {
 	mu       sync.Mutex
 	handlers []weak.Pointer[liveHandler]
+	closing  atomic.Int32 // how many calls of Shutdown run
 
 	warnNoSession sync.Once
 	warnNoAnswer  sync.Once

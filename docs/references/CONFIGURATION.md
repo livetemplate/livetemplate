@@ -209,7 +209,7 @@ Maximum nesting depth for recursive `{{template}}` invocations while building th
 
 #### `LVT_SHUTDOWN_TIMEOUT`
 
-The longest `handler.Shutdown(ctx)` waits for connections to close before it force-closes them.
+The longest a handler waits in `Shutdown` for its connections to close, before it force-closes them.
 
 - **Type**: Duration
 - **Default**: `0`, no cap
@@ -220,31 +220,45 @@ The longest `handler.Shutdown(ctx)` waits for connections to close before it for
 
 `Shutdown` stops at whichever comes first: this timeout or the deadline on the context you pass. With `0`, only the context bounds the wait.
 
-`Shutdown` refuses new WebSockets from the start, and closes all open pages at once.
-
-With [`WithPubSubBroadcaster`](pubsub.md), the app has other servers, and each closed page connects to one of them and runs `Mount`. So `Shutdown` closes 100 pages or more in groups, over 5 seconds, or over half of the time limit if that is shorter. A page works until its turn.
-
-An app without a broadcaster has no groups, also if its new process starts before the old one ends (blue-green).
-
-A browser has 5 seconds to answer the close message, or half of the time limit if that is shorter. Then `Shutdown` closes its connection. So `Shutdown` needs 5 seconds at most, or 10 seconds with groups. It needs longer only for an action that still runs.
-
-Call `Shutdown` of the handler before `Shutdown` of the `http.Server`, because the server does not wait for WebSockets. With several handlers, call it for all of them at the same time:
-
-```go
-ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-defer cancel()
-var all sync.WaitGroup
-for _, h := range []livetemplate.LiveHandler{shop, account} {
-    all.Go(func() { _ = h.Shutdown(ctx) })
-}
-all.Wait()
-_ = server.Shutdown(ctx)
-```
-
 **Recommended values**:
 - Development: `10s`
 - Production: `30s` - `60s`
 - Long-running operations: `2m` - `5m`
+
+#### Close the pages at a restart
+
+Call `livetemplate.Shutdown` before `Shutdown` of the `http.Server`, because the server does not wait for WebSockets:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+defer cancel()
+pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second)
+defer pagesCancel()
+err := errors.Join(livetemplate.Shutdown(pagesCtx), server.Shutdown(ctx))
+```
+
+`livetemplate.Shutdown` closes the pages of all handlers of the program at the same time. It finds each handler that `Handle` made, also behind middleware, in a type of your app or in a library. Call `server.Shutdown` directly after it, and do other work after both. In the time between them, a handler that your app makes can open pages, and the restart cuts them.
+
+The server has 5 seconds more than the pages. A form over HTTP can start until all pages are closed, so with one time for both, a restart could cut it.
+
+In two cases, call the method `Shutdown` of your handlers:
+
+- **Parallel tests, or two apps in one process.** The function closes the pages of all of them. Later WebSockets of these handlers get a 503, and the log says it one time for each handler.
+- **A type of your app with its own method `Shutdown`.** The function does not call your method, so call it yourself.
+
+The function waits until no action runs on these pages. `server.Shutdown` waits for the actions over HTTP. If the time is over before that, `errors.Is(err, context.DeadlineExceeded)` is true.
+
+Do not wait for it in an action on a WebSocket, because it waits for this action. If a button of your app ends the program, send the signal to end from the action.
+
+A restart also cancels the work of [`Async`](api-reference.md#async). Put work that must end, such as a payment, into the action itself or into a background job.
+
+`Shutdown` refuses new WebSockets from the start, and closes all open pages at once.
+
+With [`WithPubSubBroadcaster`](pubsub.md), the app has other servers, and each closed page connects to one of them and runs `Mount`. So `Shutdown` closes 100 pages or more in groups, over 5 seconds, or over half of the time limit if that is shorter. The function counts the pages of all handlers with a broadcaster together. A page works until its turn.
+
+An app without a broadcaster has no groups, also if its new process starts before the old one ends (blue-green).
+
+A browser has 5 seconds to answer the close message, or half of the time limit if that is shorter. Then `Shutdown` closes its connection. So `Shutdown` needs 5 seconds at most, or 10 seconds with groups. It needs longer only for an action that still runs.
 
 ### Logging
 
