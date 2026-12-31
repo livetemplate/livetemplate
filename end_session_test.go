@@ -351,14 +351,32 @@ func TestEndSession(t *testing.T) {
 						return
 					}
 					own.wantOpen(t, "the page of the action, which waits for the answer")
-					own.send(t, "set", map[string]any{"note": "LATE"})
+					ran := s.c.seen.Load()
+					own.send(t, "seen", nil)
 					receive(t, "the end of the page after one more click", own.closed)
-					if got := s.stored(t, "/"); strings.Contains(got, "LATE") {
-						t.Errorf("the click changed the store: %s", got)
+					if s.c.seen.Load() != ran {
+						t.Error("the click ran its method after the sign-out")
 					}
 				})
 			})
 		}
+	}
+}
+
+// Nobody clicks in the page of a file form after its sign-out, and it closes all the same.
+func TestEndSession_FilePageCloses(t *testing.T) {
+	t.Chdir(t.TempDir()) // for .uploads
+	s := newEndServer(t, nil, WithUpload("doc", UploadConfig{MaxFileSize: 1000}))
+	page, own := s.open(t, "/")
+	body, contentType := fileForm("signOut", "a.txt", 5)
+	page.sendFileTo(t.Context(), "/", bytes.NewReader(body), contentType, 7)
+	select {
+	case code := <-own.closed:
+		if code != WSCloseSessionEnded {
+			t.Errorf("closed with %d", code)
+		}
+	case <-time.After(maxEndTime + 3*time.Second):
+		t.Error("the page is still open")
 	}
 }
 
