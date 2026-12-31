@@ -292,9 +292,8 @@ func (s contextStore) Get(ctx context.Context, session, page string) ([]byte, in
 func TestPostedToOwnPage_ContextOfTheStore(t *testing.T) {
 	t.Chdir(t.TempDir())
 	store := contextStore{newTableStore(), make(chan any, 100)}
-	srv, _, h := setupTopicServerH(t, &panelController{}, AsState(&panelState{}), panelPage,
-		WithAuthenticator(headerGroupAuth{}), WithSessionStore(store), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
-	useOwnProcess(t, h.(*liveHandler))
+	srv, _, _ := setupTopicServerH(t, &panelController{}, AsState(&panelState{}), panelPage,
+		inOwnProcess(t), WithAuthenticator(headerGroupAuth{}), WithSessionStore(store), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
 	core := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, r.Method)))
@@ -351,9 +350,8 @@ func (c gateController) Save(s gateState, ctx *Context) (gateState, error) {
 func TestPostedToOwnPage_ContextOfTheWork(t *testing.T) {
 	t.Chdir(t.TempDir())
 	c := gateController{make(chan any, 1)}
-	srv, _, h := setupTopicServerH(t, c, AsState(&gateState{}), `<p>{{.Gate}}</p>`,
-		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
-	useOwnProcess(t, h.(*liveHandler))
+	srv, _, _ := setupTopicServerH(t, c, AsState(&gateState{}), `<p>{{.Gate}}</p>`,
+		inOwnProcess(t), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
 	core := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, r.Method)))
@@ -394,8 +392,7 @@ func TestPostedForm_ContextOfTheMountAfterABreak(t *testing.T) {
 	t.Chdir(t.TempDir())
 	c := tenantController{make(chan any, 20), make(chan struct{}), make(chan struct{})}
 	srv, _, h := setupTopicServerH(t, c, AsState(&tenantState{}), `<p>{{range .Rows}}{{.}}{{end}}</p>`,
-		WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
-	useOwnProcess(t, h.(*liveHandler))
+		inOwnProcess(t), WithAuthenticator(headerGroupAuth{}), WithUpload("doc", UploadConfig{MaxFileSize: 100_000}))
 	core := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		core.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, "acme")))

@@ -195,19 +195,17 @@ func newEndServer(t *testing.T, store SessionStore, opts ...Option) *endServer {
 	if store != nil {
 		opts = append(opts, WithSessionStore(store))
 	}
-	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{WithAuthenticator(headerGroupAuth{}),
+	srv, _, h := setupTopicServerH(t, c, AsState(&endState{}), endPageText, append([]Option{inOwnProcess(t), WithAuthenticator(headerGroupAuth{}),
 		WithUpload("direct", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}, MaxFileSize: 100})}, opts...)...)
-	s := &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
-	useOwnProcess(t, s.h)
-	return s
+	return &endServer{srv, c, h.(*liveHandler), h.(*liveHandler).config.SessionStore}
 }
 
-func useOwnProcess(t *testing.T, h *liveHandler) {
+func inOwnProcess(t *testing.T) Option {
 	p, isOld := endProcesses.LoadOrStore(t.Name(), &process{})
 	if !isOld {
 		t.Cleanup(func() { endProcesses.Delete(t.Name()) })
 	}
-	p.(*process).add(h)
+	return func(c *Config) { c.process = p.(*process) }
 }
 
 // endProcesses has a process for each test, because EndSession also uses the stores of the
@@ -673,8 +671,7 @@ func TestEndSession_CookieLogin(t *testing.T) {
 		}
 		return nil
 	}
-	srv, _, h := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, WithAuthenticator(auth), WithSessionStore(store))
-	useOwnProcess(t, h.(*liveHandler))
+	srv, _, _ := setupTopicServerH(t, loginController{auth}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`, inOwnProcess(t), WithAuthenticator(auth), WithSessionStore(store))
 	device := func() (post func(form url.Values) string, open func() *tab) {
 		jar, err := cookiejar.New(nil)
 		if err != nil {

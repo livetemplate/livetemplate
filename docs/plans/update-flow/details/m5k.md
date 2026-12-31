@@ -2,7 +2,7 @@
 
 Each end of a session gives the browser a new random name, and a page works only for the person that it came from. What core forgets to clean then has an old name, and the next person cannot reach it. The owner's short page is [m5k.md](../m5k.md).
 
-**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A to F are done too, except the last suites of F. Next: the lead joins the branch.
+**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A to F are done too. Next: the lead joins the branch.
 
 Each statement has a mark. (ran): a test shows it. (read): only the code or a text shows it. (open): nobody tested it.
 
@@ -17,7 +17,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
 | C | The last old rules go, and the join with the answers over HTTP | core, client | A, B | ☑ |
 | D | Our apps and the docs | lvt, docs | C | ☑ |
 | E | An attack by an agent that did not write it | all | D | ☑ |
-| F | A page goes only when the person changed | all | E | ☐ |
+| F | A page goes only when the person changed | all | E | ☑ |
 
 ## Decisions
 
@@ -46,7 +46,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
     - The same list stops late work of the old page: a save, a flash, a publish to its own topic, `Async`, `Stream` and `TriggerAction`
 5. The end closes all tabs of the session, in each handler of the process, after the answer. A message with the hash of the session goes to the other servers. Each closed tab asks who is at the browser, with a `HEAD` request and the header `X-Lvt-Ask`.
     - Until the answer, the tab sends nothing and is hidden. A visible tab hides after 0.3 seconds, because most answers come before that
-    - The browser gets its new cookies only with the answer of the sign-in or the sign-out. Until then, it still sends the old name, and its login says nothing. So core answers "ask again" (`X-Lvt-Ended: ~`), for at most 15 seconds after the end. A page that loads in this time gets no new name | because: that name would take the place of the one in the answer, and the other tabs then lost their text (ran, `TestPerson`)
+    - The browser gets its new cookies only with the answer of the sign-in or the sign-out. Until then, it still sends the old name, and its login says nothing. So core answers "ask again" (`X-Lvt-Ended: ~`), for at most 15 seconds after the end. If a user loads a page in this time, it gets no new name. If nobody is signed in, this is so only when the new name comes over HTTP | because: a new name would take the place of the one in the answer, and the other tabs then lost their text (ran, `TestPerson`)
     - alternative: the tab waits one second and then loads, as in Phases A to D | because: after a slow sign-out, tab 2 stayed signed in as Alice (ran, attack)
     - If the answer never arrives, the login that the browser sends decides after 15 seconds
     - A click in this time waits in the tab. It goes out only if the person is the same
@@ -237,9 +237,10 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - [x] `TestPerson` passes with 80 seeds: random steps of Alice, Bob and guests in one Chrome, with two servers. After each step, no tab has something of a different person, and the text of the same person is still there. It finds nine planted faults, on both sides.
 - [x] `TestSessionRedirect` passes: a sign-in, a sign-out, `EndSession` and a sign-out link, each with and without a WebSocket. They go to a page with the client, to one without it, and to the same address.
 - [x] Each repair was taken away alone, and its test failed.
-- [x] A page load, a click and a connect cost the same as before this phase. The first page of a new browser costs 3 microseconds more of 67, one time for each browser.
-- [x] An entry of the list of decision 4 needs 125 bytes. So the full lists need 31 MB.
-- [ ] `go test -race`, `e2e/inspect`, the client tests, and the login tests of lvt, lvtpb and docs pass.
+- [x] A page load, a click and a connect cost the same as before this phase. The first page of a new browser costs 3 microseconds more, 70 in place of 67. This occurs one time for each browser.
+- [x] An entry of the lists of decision 4 needs 125 bytes, so the full lists need about 31 MB. Many sign-outs in 15 seconds can go over it, because no entry goes away in its first 15 seconds.
+- [x] `go test -race`, `e2e/inspect`, the client tests, and the login tests of lvt, lvtpb and docs pass.
+- [x] The programs of the attack show no text of Alice to Bob, outside the known gaps. In the steps where `TestSteps` types after the sign-out, a page of a guest is open (ran). The program then signs Bob in without the hook, so the page stays, as decision 3 says.
 - Learn: `TestPerson` found five faults that no other test found. Four of them lost text or a redirect, for example when a page loaded before the answer of a sign-in.
 - Learn: if a browser goes to a different page, the client must know it before its first request. It otherwise loads the old page and stops that.
 
@@ -282,6 +283,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - **A guest whose browser refuses all cookies, in an app that gives all guests one group.** His other tab stays open after a sign-out (ran).
 - **A guest loses typed text in his other tabs in two cases.** He signs in, with `SignIn` or the hook. Or he opens two first tabs more than 30 seconds apart, and the first answer needs that long. Core cannot tell the first case from a different person who signs in.
 - **An app whose pages have no `Authenticator`.** Core sees each visitor as a guest, so a new sign-in with the hook takes the text in the other tabs. The generated login of lvt does not call the hook if the same user is still logged in. But if his login ran out, the text goes away (read). The docs say that each handler behind a login needs an `Authenticator`.
+- **A tab that was open before the update.** It still runs the old client. After a sign-out, core closes its connection, but the old page stays on the screen until its next click or load (ran, Chrome). Its next click works for the person of now.
 - **Several people with one user ID.** They are one person for core, also at one browser. The docs say it.
 - **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap, also after the Back button. The page shows its old text until then, or until the next click (ran). The docs say it.
 - **The same sign-out, if its answer needs more than 15 seconds.** Tab 2 then stays signed in until the next page of core loads. An app that deletes the login in its store first does not have this gap (read).

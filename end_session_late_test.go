@@ -82,9 +82,8 @@ func TestEndSession_LateNews(t *testing.T) {
 		t.Run(over, func(t *testing.T) {
 			c := &lateController{entered: make(chan struct{}), release: make(chan struct{}),
 				triggered: make(chan error, 1), worked: make(chan struct{}, 4), left: make(chan struct{}, 4)}
-			srv, _, h := setupTopicServerH(t, c, AsState(&lateState{}),
-				`<p>{{.Heard}}|{{.lvt.Flash "success"}}</p>`, WithAuthenticator(headerGroupAuth{}))
-			useOwnProcess(t, h.(*liveHandler))
+			srv, _, _ := setupTopicServerH(t, c, AsState(&lateState{}),
+				`<p>{{.Heard}}|{{.lvt.Flash "success"}}</p>`, inOwnProcess(t), WithAuthenticator(headerGroupAuth{}))
 
 			post := func(p *browserPage, action, cookie string) string {
 				header := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}

@@ -143,6 +143,8 @@ type Config struct {
 	// makes it, because the store has a goroutine that an app without a handler
 	// does not need.
 	defaultStore func() SessionStore
+
+	process *process // a test has its own, in place of thisProcess
 }
 
 // =============================================================================
@@ -1411,6 +1413,9 @@ func (t *Template) Handle(controller interface{}, state State, opts ...HandleOpt
 	handler.warnOfEqualFields(thisProcess)
 	handler.listActions(state.Inner())
 	thisProcess.add(handler)
+	if t.config.process != nil {
+		t.config.process.add(handler)
+	}
 
 	// Wire up metrics to registry for WebSocket observability
 	if metrics != nil {
