@@ -41,7 +41,7 @@ func (p *livePage) workInRequest(t *turn, res *outcome) {
 		from.applies.Store(true)
 		result := p.run(&turn{cause: causeAsync, ctx: t.ctx, msg: message{Action: t.msg.Action}, done: done})
 		from.applies.Store(false)
-		res.resets, res.events = append(res.resets, result.resets...), append(res.events, result.events...)
+		res.resets, res.events = append(res.resets, result.resets...), joinEvents(res.events, result.events)
 		if res.to = result.to; res.to != nil {
 			res.err, res.errs = result.err, result.errs
 			return

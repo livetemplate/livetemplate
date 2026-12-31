@@ -38,7 +38,7 @@ func Encode(tree *build.TreeNode, cause Cause, outside Outside, number uint64) (
 		s.WriteRaw(`,"reset":`)
 		s.WriteVal(cause.Reset)
 	}
-	if len(cause.Push) > 0 {
+	if cause.Push != nil {
 		s.WriteRaw(`,"push":`)
 		s.WriteVal(cause.Push)
 	}

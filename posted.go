@@ -214,7 +214,7 @@ const maxChangedPlaces = 20
 // all wait: the update is a full page, has more than a tree, or changes many places.
 func changedPlaces(c changes, cause send.Cause) (places []string, ok bool) {
 	places = []string{}
-	if c.Title != nil || len(c.Tags) > 0 || len(cause.Reset)+len(cause.Push) > 0 || cause.Uploads {
+	if c.Title != nil || len(c.Tags) > 0 || len(cause.Reset) > 0 || cause.Push != nil || cause.Uploads {
 		return nil, false
 	}
 	at, prefix := c.tree, ""

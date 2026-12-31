@@ -167,9 +167,9 @@ type outcome struct {
 	to      *redirect         // the browser opens this address
 	address string            // see send.UpdateResponse.Address
 	reply   *ResponseMetadata
-	order   uint64   // over HTTP, see send.UpdateResponse.Order
-	resets  []string // see Context.ResetField
-	events  []send.PushedEvent
+	order   uint64              // over HTTP, see send.UpdateResponse.Order
+	resets  []string            // see Context.ResetField
+	events  *[]send.PushedEvent // see Context.Push
 	async   []asyncContinuation
 	streams []streamStart
 }
@@ -288,7 +288,7 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		}
 		return
 	}
-	res.resets, res.events, res.to = ctx.fieldResets().take(), ctx.shared.events.take(), ctx.shared.to
+	res.resets, res.events, res.to = ctx.fieldResets().take(), ctx.shared.events.Swap(nil), ctx.shared.to
 	if res.to != nil && t.rules().mounts {
 		res.to.replaces = true
 	}

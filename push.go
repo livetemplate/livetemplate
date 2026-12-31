@@ -1,9 +1,10 @@
 package livetemplate
 
 import (
+	"cmp"
 	"encoding/json"
 	"log/slog"
-	"sync"
+	"slices"
 
 	"github.com/livetemplate/livetemplate/internal/send"
 )
@@ -48,29 +49,26 @@ func (c *Context) Push(id, event string, data any) {
 		}
 		pushed.Data = json.RawMessage(text)
 	}
-	c.shared.events.add(pushed)
+	c.shared.addEvent(pushed)
 }
 
-// pushedEvents are the events of a method for its update. The work of an Async can call Push in a
+// addEvent keeps an event for the update of the method. The work of an Async can call Push in a
 // goroutine of its own. The event then goes out with the result.
-type pushedEvents struct {
-	mu   sync.Mutex
-	list []send.PushedEvent
+func (s *contextShared) addEvent(event send.PushedEvent) {
+	for {
+		before := s.events.Load()
+		if s.events.CompareAndSwap(before, joinEvents(before, &[]send.PushedEvent{event})) {
+			return
+		}
+	}
 }
 
-func (e *pushedEvents) add(event send.PushedEvent) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.list = append(e.list, event)
-}
-
-// take returns the events and empties the list, so only one update has them.
-func (e *pushedEvents) take() []send.PushedEvent {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	list := e.list
-	e.list = nil
-	return list
+func joinEvents(first, then *[]send.PushedEvent) *[]send.PushedEvent {
+	if first == nil || then == nil {
+		return cmp.Or(first, then)
+	}
+	all := slices.Concat(*first, *then)
+	return &all
 }
 
 func (c *Context) dropEvents(method string) {
@@ -81,18 +79,18 @@ func (c *Context) dropEvents(method string) {
 
 // dropEvents is for a method whose events no update can bring.
 func (s *contextShared) dropEvents(method string) {
-	if n := len(s.events.take()); n > 0 {
+	if events := s.events.Swap(nil); events != nil {
 		slog.Warn("ctx.Push calls in "+method+" are ignored (call Push in an action)",
 			slog.String("component", "live_handler"),
-			slog.Int("dropped", n))
+			slog.Int("dropped", len(*events)))
 	}
 }
 
 // dropEvents is for a redirect. No page is there that hears the events.
 func (o *outcome) dropEvents(t *turn) {
-	if n := len(o.events); n > 0 {
+	if o.events != nil {
 		slog.Warn("ctx.Push calls beside a redirect are ignored, because the page goes away",
-			t.attrs(slog.Int("dropped", n))...)
+			t.attrs(slog.Int("dropped", len(*o.events)))...)
 	}
 	o.events = nil
 }

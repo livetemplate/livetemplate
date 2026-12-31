@@ -130,7 +130,7 @@ type contextShared struct {
 	hasHandler   bool // the handler writes the answer, so Redirect only notes the address
 	to           *redirect
 	resets       fieldResets
-	events       pushedEvents
+	events       atomic.Pointer[[]send.PushedEvent] // see Push
 
 	// ended says that the method returned and core took its work. What a result of Async
 	// or Stream then asks for with this Context gets no answer, so core only counts it.
@@ -168,7 +168,7 @@ func (s *contextShared) isLate(call lateCall) bool {
 // takeLate takes what the result of an Async or a Stream asked for with the Context of the
 // method. Core does only ResetField, Push and Redirect. The log has the other calls if the result worked: after
 // an error, nothing that it asked for happens.
-func (s *contextShared) takeLate(worked bool) (resets []string, events []send.PushedEvent, to *redirect) {
+func (s *contextShared) takeLate(worked bool) (resets []string, events *[]send.PushedEvent, to *redirect) {
 	if s == nil {
 		return nil, nil, nil
 	}
@@ -180,7 +180,7 @@ func (s *contextShared) takeLate(worked bool) (resets []string, events []send.Pu
 		}
 	}
 	to, s.to = s.to, nil
-	return s.resets.take(), s.events.take(), to
+	return s.resets.take(), s.events.Swap(nil), to
 }
 
 // Value gives Reads and Changed the page of the method. For each other key, it is the Value

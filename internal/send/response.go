@@ -20,7 +20,7 @@ type Cause struct {
 	Reply   *ResponseMetadata // nil for an update that is no reply
 	Answers uint64            // the number of the action, or 0
 	Reset   []string          // the fields of [UpdateResponse.Reset]
-	Push    []PushedEvent     // see [UpdateResponse.Push]
+	Push    *[]PushedEvent    // see [UpdateResponse.Push]. A pointer, because each update copies Cause
 	Read    []string          // the fields of [UpdateResponse.Read], nil if the client did not ask
 	Uploads bool              // see [UpdateResponse.Uploads]
 	Order   uint64            // see [UpdateResponse.Order]

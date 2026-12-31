@@ -38,6 +38,7 @@ func (c *hubController) Wrong(s hubState, ctx *Context) (hubState, error) {
 }
 
 func (c *hubController) Work(s hubState, ctx *Context) (hubState, error) {
+	ctx.Push("sales", "start", 0)
 	Async(ctx, func(context.Context) (int, error) {
 		ctx.Push("sales", "work", 1) // in the goroutine of the work
 		return 2, nil
@@ -109,11 +110,11 @@ func TestPushOnce(t *testing.T) {
 		t.Errorf("the full page repeats an event: %s", got)
 	}
 	ws.send(t, "work", nil)
-	if got := pushOf(ws.update(t)); got != "null" && got != `[{"data":1,"event":"work","to":"sales"}]` {
-		t.Errorf("the reply: %s", got)
-	}
-	if got := pushOf(ws.update(t)); !strings.HasSuffix(got, `{"data":2,"event":"result","to":"sales"}]`) {
-		t.Errorf("the result: %s", got)
+	// The event of the goroutine comes with the reply or with the result.
+	reply, result := pushOf(ws.update(t)), pushOf(ws.update(t))
+	const all = `[{"data":0,"event":"start","to":"sales"},{"data":1,"event":"work","to":"sales"},{"data":2,"event":"result","to":"sales"}]`
+	if got := strings.Replace(reply+result, "][", ",", 1); got != all {
+		t.Errorf("the reply and the result: %s", got)
 	}
 	ws.send(t, "own", nil)
 	if update := ws.update(t); pushOf(update) != `[{"data":1,"event":"points","to":"sales"}]` || update["address"] != "?a=1" {
@@ -131,12 +132,12 @@ func TestPushOnce(t *testing.T) {
 		got := p.sendForm(t, 1, "point")
 		wantIn(t, how, got.body, `"push":[{"to":"sales","event":"points","data":{"n":1}},{"to":"sales","event":"drawn"}]`)
 	}
-	result := ws.next(t, "the result of the form")
-	for result["type"] == "upload_progress" { // the page has an upload field
-		result = ws.next(t, "the result of the form")
+	place := ws.next(t, "the result of the form")
+	for place["type"] == "upload_progress" { // the page has an upload field
+		place = ws.next(t, "the result of the form")
 	}
-	if result["answers"] != 1.0 || result["changes"] != nil {
-		t.Errorf("a later message does not wait for the event: %s", asText(result))
+	if place["answers"] != 1.0 || place["changes"] != nil {
+		t.Errorf("a later message does not wait for the event: %s", asText(place))
 	}
 }
 
