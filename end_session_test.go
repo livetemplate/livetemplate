@@ -346,7 +346,16 @@ func TestEndSession(t *testing.T) {
 							t.Error("the Publish did not reach the phone")
 						}
 					}
-					own.wantClosed(t, "the page of the action")
+					if over != "file beside a WebSocket" {
+						own.wantClosed(t, "the page of the action")
+						return
+					}
+					own.wantOpen(t, "the page of the action, which waits for the answer")
+					own.send(t, "set", map[string]any{"note": "LATE"})
+					receive(t, "the end of the page after one more click", own.closed)
+					if got := s.stored(t, "/"); strings.Contains(got, "LATE") {
+						t.Errorf("the click changed the store: %s", got)
+					}
 				})
 			})
 		}

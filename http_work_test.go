@@ -300,7 +300,7 @@ func TestSignOutDuringAsyncOverHTTP(t *testing.T) {
 	a, h := newResultApp(t)
 	p := openPlainTab(t, h, "g1")
 	ctx, answer := a.startSlow(t, p, p.request("start", map[string]any{"name": "Ann", "kind": "slow"}))
-	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false)
+	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false, nil)
 	receive(t, "the end of the work", ctx.Done())
 	receive(t, "the end of the request", answer)
 	if a.results() != 0 {

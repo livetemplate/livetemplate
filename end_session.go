@@ -63,7 +63,7 @@ func (p *process) endByApp(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(maxEndTime):
 		}
 		for key := range keys {
-			p.endSession(key, true)
+			p.endSession(key, true, nil)
 		}
 	}()
 }
@@ -97,7 +97,7 @@ func (h *liveHandler) endByPage(w http.ResponseWriter, r *http.Request, token pa
 	}
 	w.Header().Set(endedHeader, renewSession(w, r))
 	if slices.ContainsFunc(h.process.all(), func(h *liveHandler) bool { return len(h.registry.GetBySession(sessionKey(name))) > 0 }) {
-		h.process.endSession(sessionKey(name), true)
+		h.process.endSession(sessionKey(name), true, nil)
 	}
 }
 
@@ -282,8 +282,8 @@ func (h *liveHandler) endAfter(end **sessionEnd, of visitor, own *session.Connec
 	if own != nil && !(*end).hasCookie {
 		closeEnded(own, sessionEnded)
 	}
-	h.process.endSession(of.session.key, true)
-	h.process.endSession(of.sharedKey(), true)
+	h.process.endSession(of.session.key, true, own)
+	h.process.endSession(of.sharedKey(), true, own)
 }
 
 // removeFields removes the stored fields of the browser that sent r. The Authenticator can give an
@@ -484,7 +484,7 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request, token pag
 		return r, v, false
 	}
 	if v.name != "" && r.Method == http.MethodGet && h.hasNewUser(brought, v.userID, r) {
-		h.process.endSession(brought, true)
+		h.process.endSession(brought, true, nil)
 		renew()
 	}
 	switch {
@@ -648,8 +648,9 @@ func (p *process) isOver(key string) bool {
 }
 
 // endSession closes the tabs of a session in all handlers, and those of the same user without the
-// cookie. tells is false for a message of a different server.
-func (p *process) endSession(key string, tells bool) {
+// cookie. tells is false for a message of a different server. The page own runs nothing more,
+// but it gets time for the answer to its request, which can lead to a different page.
+func (p *process) endSession(key string, tells bool, own *session.Connection) {
 	if key == "" || !strings.HasPrefix(key, withoutCookie) && !p.isNowOver(key) {
 		return
 	}
@@ -664,6 +665,11 @@ func (p *process) endSession(key string, tells bool) {
 		for _, h := range handlers {
 			for _, conn := range h.registry.GetBySession(key) {
 				p.isNowOver(conn.Session)
+				if conn == own {
+					own.ClosedByApp.Store(true)
+					time.AfterFunc(maxEndTime, func() { closeEnded(own, otherSession) })
+					continue
+				}
 				closeEnded(conn, otherSession)
 			}
 		}

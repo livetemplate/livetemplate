@@ -97,6 +97,7 @@ Words: the **session** is one person at one browser, from one sign-out to the ne
 18. The copy of a page and the kept answers of a tab have the session in their key. The next person with the ID of an old tab gets neither of them (ran).
     - If the browser sends the request of a sign-out again, it still has the old cookie. It then gets the kept answer, with the new cookie | because: the answer 410 would lose the page after the sign-out. Only a request with the same cookies, number and address gets it (ran)
     - The end of the session also ends work that an answer waits for (ran)
+    - A form with a file goes over HTTP beside the WebSocket of its page. After its sign-out, this WebSocket runs nothing more, and it closes 5 seconds later | because: the client otherwise loads the old page, and not the page of the redirect (ran, Chrome)
 
 ## The rules, and the attack that fails without each one
 
@@ -111,7 +112,7 @@ I took away each rule alone, and each time the named test failed (ran). Only the
 | Names that are over | `TestEndSession_NextClick` | stays |
 | Late work of the old page stops | `TestEndSession_LateNews` | stays |
 | A page that opens while the session ends | `TestSessionName_EndsWhileATabOpens` | stays |
-| The tabs close after the answer | `TestEndSession` | stays |
+| The tabs close after the answer, and the page of the action last | `TestEndSession`, `TestEndSession_FileFormInChrome` | stays |
 | The other servers get a message | `TestEndSession_OtherServer` | stays |
 | The `HEAD` | `TestSessionName_HeadOfAStranger` | stays |
 | The tabs tell each other | `TestSignal` (Chrome) | stays |
@@ -186,6 +187,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - [x] A page load costs at most 1 microsecond more than before M5k. It costs 0.5 more. A click and a connect over the WebSocket cost the same. A click over HTTP costs 0.4 more of 48, which is less than the difference between two builds of the same code.
 - [x] `TestConnect_SubscribesBesideTheStore` passes, and fails if the connection does one after the other.
 - Learn: Phase A made a connect with Redis slower, because it subscribed only after the read of the store. No test saw it. The comparison with the old file did.
+- Learn: `e2e/inspect` found that a sign-out in a form with a file lost its redirect. It is no part of the tests that a commit runs.
 
 ## Phase D: our apps and the docs
 

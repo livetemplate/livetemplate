@@ -277,7 +277,7 @@ func (p *postedAction) answer(h *liveHandler) {
 // closeTabs comes after the answer. It closes the tabs that must load again: all after the end of
 // the session, and this one if the store refused its save.
 func (p *postedAction) closeTabs(h *liveHandler, of visitor) {
-	h.endAfter(&p.turn.end, of, nil)
+	h.endAfter(&p.turn.end, of, p.conn)
 	if p.over {
 		closeEnded(p.conn, otherSession)
 	}
@@ -473,7 +473,7 @@ func (p *postedAction) besideContext(conn *session.Connection) *postedContext {
 func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	h, conn, t := page.h, p.conn, p.turn
 	defer t.endValues() // also if the loop never takes it
-	defer h.endAfter(&t.end, page.by, nil)
+	defer h.endAfter(&t.end, page.by, conn)
 	conn.AddPosted(t.msg.N)
 	page.state = h.withPlainFields(page.state, start, conn.CurrentState())
 	before, goesOn := page.state, false

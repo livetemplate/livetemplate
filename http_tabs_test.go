@@ -382,7 +382,7 @@ func TestTabAfterSignOutOverHTTP(t *testing.T) {
 	h := newPlainApp(t, &plainApp{note: "old"}, AsState(&noteState{}), plainPage)
 	p := openPlainTab(t, h, "g1")
 	p.act("own", map[string]any{"own": "PRIVATE"})
-	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false)
+	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false, nil)
 	if err := (coreStore{h.config.SessionStore}).end(t.Context(), "g1"); err != nil {
 		t.Fatal(err)
 	}

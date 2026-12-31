@@ -1158,12 +1158,19 @@ func tpCell(t *testing.T, kind string, col tpColumn, login, cookie string) (stri
 			break
 		}
 		close(app.gates["real"])
-		select {
-		case <-app.applied:
+		ran := false
+		tpAwait(t, "the Async runs, or ends with its tab", func() bool {
+			select {
+			case <-app.applied:
+				ran = true
+			case <-app.cancelled:
+			default:
+				return app.disconnects.Load() > gone // the load of the second person closed the tab at this moment
+			}
+			return true
+		})
+		if ran {
 			sentinel()
-		case <-app.cancelled:
-		case <-time.After(tpWait):
-			t.Fatal("the Async neither ran nor stopped")
 		}
 	case kind == "mountasync":
 		close(app.gates["real"])

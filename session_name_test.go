@@ -391,7 +391,7 @@ func TestSessionName_EndsWhileATabOpens(t *testing.T) {
 		closed <- err
 	}()
 	receive(t, "Identify", auth.inside)
-	h.process.endSession(sessionKey(b.session()), false)
+	h.process.endSession(sessionKey(b.session()), false, nil)
 	close(auth.release)
 	if err := <-closed; !websocket.IsCloseError(err, WSCloseSessionEnded) {
 		t.Errorf("the tab: %v", err)

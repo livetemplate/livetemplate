@@ -244,11 +244,11 @@ func TestEndSession_Browser(t *testing.T) {
 }
 
 // TestEndSession_FileFormInChrome signs out in a form with a file, which goes over HTTP beside
-// the WebSocket of its page. It redirects to its own page: with a new cookie the client
-// asks for the page, and without one the answer already has what a new load shows.
+// the WebSocket of its page. It redirects to its own page, and the client shows the answer
+// without one more load.
 func TestEndSession_FileFormInChrome(t *testing.T) {
 	bundle := clientBundle(t)
-	for login, loads := range map[string]int{"stays": 0, "goes": 1} {
+	for _, login := range []string{"stays", "goes"} {
 		t.Run("the login "+login, func(t *testing.T) {
 			b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
 			b.signIn()
@@ -279,7 +279,7 @@ func TestEndSession_FileFormInChrome(t *testing.T) {
 			if got := eval[string](t, own, `window.marker??""`); got != "first load" {
 				t.Error("the page of the form loaded again")
 			}
-			if requests := b.taken() + ","; strings.Count(requests, "GET /,") != loads || strings.Count(requests, "GET /other,") != 1 {
+			if requests := b.taken() + ","; strings.Count(requests, "GET /,") != 1 || strings.Count(requests, "GET /other,") != 1 {
 				t.Errorf("the requests are %s", requests)
 			}
 		})
