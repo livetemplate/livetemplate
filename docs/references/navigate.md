@@ -55,7 +55,7 @@ If a save still waits for its answer, the client holds the link for at most 1 se
 
 **A browser or a script of your app can load a page before the user opens it,** and perhaps nobody opens it. For example, a speculation rule of your app does this. Such a request has the header `Sec-Purpose: prefetch`. Core answers it with the status 503 before `Mount` runs, and the browser then loads the page when the user opens it. In a log, this 503 is no error. So such a rule does not make a LiveTemplate page faster.
 
-The answer has `Cache-Control: no-store` and `Vary: Sec-Purpose`. So the browser asks again at the click, also if a middleware writes a different `Cache-Control` after core.
+The answer has `Cache-Control: no-store` and `Vary: Sec-Purpose`. So the browser asks again at the click, also if a middleware writes a different `Cache-Control` after core. A middleware that writes `Vary` must add its value and keep the one of core. Else the browser can show the 503 at the click.
 
 If a proxy removes the headers `Sec-Purpose` or `Sec-Fetch-Dest`, LiveTemplate cannot see that a request is early. The same is true for a prerendered page over plain HTTP, but not on `localhost`. The page can then show the user from before for a moment, until it connects. To prevent this, let the proxy pass both headers, and use HTTPS.
 

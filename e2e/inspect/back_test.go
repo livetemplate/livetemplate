@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
 )
@@ -292,6 +293,34 @@ func TestBackToFormAnswer(t *testing.T) {
 				a.wantOneForm()
 			})
 		}
+	})
+}
+
+// TestEntryKeepsItsState: the client changes the entry of a page when it starts. The state that a
+// script put there with the Navigation API stays, also after a second reload. If a script replaced
+// History.prototype.replaceState and fails in it, Back still loads the page of a different query.
+func TestEntryKeepsItsState(t *testing.T) {
+	eachBack(t, backCtrl{}, func(t *testing.T, a *linkApp, toQuery func(string)) {
+		a.open("/page?q=1")
+		a.js(`navigation.updateCurrentEntry({state:{draft:"text"}})`)
+		for range 2 {
+			a.js(`window.old=true;location.reload()`)
+			waitFor(t, a.ctx, "the page after the reload", `!window.old&&`+linkReady)
+			if got := eval[string](t, a.ctx, `JSON.stringify(navigation.currentEntry.getState())`); got != `{"draft":"text"}` {
+				t.Errorf("the state after a reload is %s", got)
+			}
+		}
+
+		var id page.ScriptIdentifier
+		a.run(chromedp.ActionFunc(func(ctx context.Context) (err error) {
+			id, err = page.AddScriptToEvaluateOnNewDocument(`History.prototype.replaceState=()=>{throw new Error("script")}`).Do(ctx)
+			return err
+		}))
+		a.open("/page?q=1")
+		toQuery("2")
+		a.js(`history.back()`)
+		a.wantPage("/page?q=1", "[1] ann")
+		a.run(page.RemoveScriptToEvaluateOnNewDocument(id))
 	})
 }
 
