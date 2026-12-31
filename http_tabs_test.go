@@ -514,8 +514,9 @@ func TestTabOfAnotherUser(t *testing.T) {
 	thief.token, thief.shows = p.token, p.shows
 	for _, number := range []uint64{0, 1} { // a new action, and the one of p again
 		thief.actions = number
-		if w := thief.do(thief.request("own", nil), "application/json"); w.Code != http.StatusGone || strings.Contains(w.Body.String(), "PRIVATE") {
-			t.Errorf("another user gets status %d: %s", w.Code, w.Body)
+		w := thief.do(thief.request("own", nil), "application/json")
+		if body := w.Body.String(); w.Code != http.StatusGone && !isFullPage(thief.read(w)) || strings.Contains(body, "PRIVATE") {
+			t.Errorf("another user gets status %d: %s", w.Code, body)
 		}
 	}
 	if message := p.act("look", nil); isFullPage(message) {
@@ -529,7 +530,7 @@ func TestTabAfterSignOutOverHTTP(t *testing.T) {
 	h := newPlainApp(t, &plainApp{note: "old"}, AsState(&noteState{}), plainPage)
 	p := openPlainTab(t, h, "g1")
 	p.act("own", map[string]any{"own": "PRIVATE"})
-	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false, nil)
+	h.process.endSession(sessionKey(p.cookies[plainSessionCookie]), false, false, nil)
 	if err := (coreStore{h.config.SessionStore}).end(t.Context(), "g1"); err != nil {
 		t.Fatal(err)
 	}

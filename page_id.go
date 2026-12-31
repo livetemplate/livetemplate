@@ -55,8 +55,9 @@ const (
 	// endMark follows the name in a page whose load ended the session, see connState.mountEnds.
 	endMark = "~end"
 
-	// endedHeader is in an answer if the session of the page is over, and names the session that the
-	// browser has now, see sessionKey. The client tells its other tabs, and loads the page again.
+	// endedHeader is in an answer if the page is not of the person at the browser now, see
+	// visitor.refuse, or if the answer ends the session. It names the session that the browser has
+	// now, see sessionKey. The client tells its other tabs, and loads the page again.
 	endedHeader = "X-Lvt-Ended"
 )
 
@@ -76,6 +77,9 @@ type pageToken struct {
 	isWaiting bool // see waitMark
 	hasEnded  bool // see endMark
 }
+
+// session is the key of the session in the stamp, or "".
+func (t pageToken) session() string { return t.stamp[:max(0, len(t.stamp)-stampHash)] }
 
 func (t pageToken) String() string {
 	if t.name == "" {

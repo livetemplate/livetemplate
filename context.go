@@ -564,13 +564,13 @@ func (c *Context) redirectClient(url string, code int) bool {
 	switch {
 	case err != nil:
 		return false
-	case to.Path == at.Path && c.shared.canRenew:
-		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
-	case to.Path == at.Path:
-		return false // the answer is the page that the user has, so the text in other forms stays
-	default:
+	case to.Path != at.Path || c.w.Header().Get(endedHeader) != "": // in the second case, the page is of a person who left
 		c.setFlashCookie()
 		c.writeLocation(hexEscapeNonASCII(url))
+	case c.shared.canRenew:
+		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
+	default:
+		return false // the answer is the page that the user has, so the text in other forms stays
 	}
 	return true
 }

@@ -4,7 +4,7 @@ After M5i, `Mount` reads the database, and an action writes to it. Core runs `Mo
 
 These words have one meaning in this plan:
 
-- **[M5k](m5k.md)** is a step of M5: a page never changes its session.
+- **[M5k](m5k.md)** is a step of M5: a page belongs to one person.
 - A **socket** is the WebSocket of a page. A **break** ends a socket, and the same page opens a new one.
 - A page that **starts again** gets what `Mount` gives on an empty state. This is what v0.39.12 does after each break, for a page without a tag.
 - A **store** is the code between an app and its database, for example lvtpb. The **session store** is the interface `SessionStore` of core.

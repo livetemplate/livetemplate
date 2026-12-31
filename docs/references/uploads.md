@@ -93,8 +93,8 @@ Over a WebSocket, the connection keeps the addresses. Without one, or if the con
 is lost before the end, the browser keeps each address as an encrypted text. It can
 neither read nor change this text, and sends it back when the file is in the storage:
 
-- The upload must end in 24 hours. After `ctx.EndSession()`, an address of before does not
-  work any more.
+- The upload must end in 24 hours. After a sign-out, an address
+  of before works on only for the same user.
 - One choice can have 1,000 files, or `MaxEntries` if that is less.
 - Several servers need [`WithPubSubBroadcaster`](pubsub.md#keysharer-interface), because
   the text opens only with the secret of the server that made it. With a broadcaster, all

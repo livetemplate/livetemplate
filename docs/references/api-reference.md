@@ -256,7 +256,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `Action` | `() string` | Returns the action name that triggered this context |
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
-| `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and its tabs load again. Works in an action and in the `Mount` of a page load. See [The end of a session](session.md#the-end-of-a-session) |
+| `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and its page loads again. A tab of a user who is still signed in keeps its page. Works in an action and in the `Mount` of a page load. See [The end of a session](session.md#the-end-of-a-session) |
 | `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load. If the page has no WebSocket, also in the result of an `Async` of this action |
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |
@@ -764,7 +764,7 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error
 func (a *CookieAuthenticator) SignOut(ctx *Context) error
 ```
 
-`SignIn` and `SignOut` also start a new session for the browser.
+`SignIn` and `SignOut` also start a new session for the browser. A tab of the user who signs in again keeps its page.
 
 **EndSession**: Ends the session of the browser that sent `r`, for an HTTP handler of your own that signs a user in or out. See [An own login handler](authentication.md#an-own-login-handler).
 

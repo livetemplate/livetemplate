@@ -131,7 +131,15 @@ The name is no secret, and it gives no access. The library looks only in the ses
 
 ### The end of a session
 
-A session is one person at one browser, from one sign-out to the next. Its random name is in the cookie `livetemplate-session`, or in `__Host-livetemplate-session` over HTTPS. A page works only for the session that it came from. If the browser has a new session, the page loads again, so it never shows the data of the last person to the next one.
+A page works only for the person that it came from. If a different person is at the browser now, the page loads again. So it never shows him the data of the last person.
+
+A session is one person at one browser, from one sign-in or sign-out to the next. Its random name is in the cookie `livetemplate-session`, or in `__Host-livetemplate-session` over HTTPS. After the end of a session, each open tab asks the library who is at the browser. During this question, the page is hidden and sends nothing:
+
+| Who is at the browser now | What the open tab does |
+|---|---|
+| The same user, by the ID of your `Authenticator` | It keeps the page, the typed text, the cursor and the scroll position |
+| A different user, a guest, or nobody | It loads the page again and starts fresh |
+| A user, and the tab was the page of a guest | It loads the page again and starts fresh |
 
 These calls end a session:
 
@@ -139,7 +147,7 @@ These calls end a session:
 |---|---|
 | Uses `CookieAuthenticator` | `SignOut` ends it. `SignIn` ends it for a guest and for a different user. The stored fields stay |
 | Signs out in an action | `ctx.EndSession()`. It also removes the stored fields |
-| Has its own handler for the login or the logout | `livetemplate.EndSession(w, r)`. It also removes the stored fields |
+| Has its own handler for the login or the logout | `livetemplate.EndSession(w, r)`. It also removes the stored fields, but not those of a user whom the same answer signs in again |
 
 An action that clears its fields clears them for its own path only. When a user signs out, call `ctx.EndSession()`:
 
@@ -159,18 +167,19 @@ func logout(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-First delete the login, also in your database, and then call the function. If a tab loads again while the login still works, the user is signed in there again. Redirect to a page with the LiveTemplate client, because this page tells the other tabs of the browser about the new session.
+First delete the login, also in your database, and then call the function. Redirect to a page with the LiveTemplate client, because this page tells the other tabs of the browser about the new session.
 
 The end of a session does these things:
 
 - `ctx.EndSession()` and `livetemplate.EndSession(w, r)` remove the stored fields of all paths. `SignIn` and `SignOut` keep them for the next sign-in of the user.
-- All open tabs of this browser load their page again and start fresh, in each handler of the process. They close after the answer, so the browser first gets the new cookie. Text that the user typed there, but did not send, is gone.
-- The page of the action loads again too. To show your own page, go to it with `ctx.Redirect`.
-- A tab that had no network, or that the browser froze, starts fresh when it wakes. The library refuses its first request and stores nothing of it, also if the next person has signed in by then.
+- All open tabs of this browser, in each handler of the process, ask who is at the browser, as the first table says. They wait for the answer of the sign-out, because the browser then has the new cookies. They wait at most 15 seconds, and then the login that the browser sends decides.
+- A tab that starts fresh loses the text that the user typed there, but did not send.
+- The page of the action always loads again. To show your own page, go to it with `ctx.Redirect`.
+- A tab that had no network, or that the browser froze, asks when it wakes. The library refuses its first request and stores nothing of it, also if the next person has signed in by then.
 - A page without a WebSocket shows the old text until its next click or load. The library refuses this click, and the page loads again.
 - The values of `data-lvt-redact` fields and the flash messages of before go away. A flash that the sign-out action sets stays.
-- An upload that is not complete is dropped, and the address of a direct upload does not work any more.
-- What still runs for the session sends nothing to it from then on. Each `Async` and `Stream` stops with its tab, `TriggerAction` returns an error, and a click that runs at this moment stores nothing. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
+- An upload that is not complete is dropped. The address of a direct upload works on only for the same user.
+- What still runs for the session sends nothing to it from then on, also if the tab keeps its page. The tab connects again, as after a short break of the network, and `Mount` runs again. Each `Async` and `Stream` stops with its tab, `TriggerAction` returns an error, and a click that runs at this moment stores nothing. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
 
 **The other devices of the user stay signed in.** Their tabs stay open. If your app calls `EndSession`, the stored fields of the user are gone on all devices. A tab there loads again when it stores a field the next time. To close the pages of a user on all devices, call [`handler.Close`](pubsub.md#handlerclosetopic-reason) with `livetemplate.UserTopic(id)`.
 
@@ -193,11 +202,15 @@ func (c *ByeController) Mount(_ ByeState, ctx *livetemplate.Context) (ByeState, 
 }
 ```
 
-The page belongs to the new session and can stay open. If its `Mount` runs again, `ctx.EndSession()` does nothing. So the next person can work in a different tab while the sign-out page is still open.
+The page belongs to the new session and can stay open. If its `Mount` runs again, `SignOut` and `ctx.EndSession()` do nothing. So the next person can work in a different tab while the sign-out page is still open.
 
-**Several apps on one host.** They share the cookie. A sign-out in one app loads the open tabs of the other apps again. A user who is signed in there stays signed in. A guest there starts fresh, and his stored fields are gone. On `localhost`, all ports are one host.
+**Several apps on one host.** They share the cookie. A sign-out in one app also ends the session in the others. A user who is signed in there keeps the login and the page. A guest there starts fresh, and his stored fields are gone. On `localhost`, all ports are one host.
 
-**A guest who signs in.** His other tabs load again, and his stored fields are gone. Keep a cart in your database, under a cookie of your own.
+**A guest who signs in.** His other tabs load again, and with `EndSession`, his stored fields are gone. Keep a cart in your database, under a cookie of your own.
+
+**The user ID decides.** So two people who share one user ID are one person for the library, also at one browser. A handler without an `Authenticator` sees each visitor as a guest, also if your own middleware checks the login. After each sign-in with `EndSession`, its open tabs start fresh. Give each handler behind a login the same `Authenticator`.
+
+**Middleware.** The question of a tab is a `HEAD` request to the address of the page. Let it through as a `GET` request. If middleware answers it, for example with a redirect to the login page, the tab asks one more time after one second. Then it loads again.
 
 **Several servers.** With a `PubSubBroadcaster`, the tabs on the other servers close too. Without one, the tabs of the browser tell each other when one of them shows a page of the new session.
 
@@ -206,6 +219,11 @@ The page belongs to the new session and can stay open. If its `Mount` runs again
 - An app with its own login that calls nothing of this keeps the old pages open. The library closes them only if an open page would now show a different user. If the cookie of an open tab goes away, the library writes one line into the log.
 - If your app deletes the login first, no tab is open, and your `Authenticator` gives several people one group, `livetemplate.EndSession` cannot find the stored fields. In such an app, remove them with `store.Delete`.
 - If a browser refuses all cookies, the library cannot know that two tabs belong together. If they have a user ID, they still close together.
+- If the WebSocket has a different host than the page, it does not get the session cookie. The tab then hears of a sign-out only from the other tabs or at its next load.
+- A page at `http` and a page at `https` have two sessions. A sign-out in one does not close the other.
+- In an app without a WebSocket, a tab hears of a sign-out from a page of the new session in a different tab. Else it hears of it when it wakes, or at its next click. If the sign-out ends on a page without the client, no page tells it.
+- If a sign-out needs more than 15 seconds and ends on a page without the client, an open tab can stay signed in. It hears of the sign-out when a page of the new session opens. Delete the login in your database first, and this cannot occur.
+- With several servers that share neither a store nor a `PubSubBroadcaster`, a flash can show on the next page. This is a flash of an action that ends after the sign-out.
 - If a frame on a different site sends no cookie of the library, a sign-out in this frame does not close the other tabs of the browser. A sign-out in the other tabs closes the frame.
 - Do not put a page of LiveTemplate into a shared cache. The page belongs to one browser, so a different browser connects about one second later.
 - A form that the browser sends without the client names no page, so the library cannot refuse it.

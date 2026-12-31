@@ -978,7 +978,9 @@ func (q *pageRequest) open() bool {
 
 	if isNewSession || !isAssetRequest {
 		where := endsNoHandler
-		if isPageLoad && !connSt.ended {
+		if connSt.ended {
+			where = endsNothing
+		} else if isPageLoad {
 			where = endsInLoad
 		}
 		q.end = lifecycleCtx.shared.canEnd(h, where)
@@ -1100,7 +1102,11 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	// Handle HEAD request for capability check
 	if r.Method == http.MethodHead {
-		h.endByPage(w, r, token)
+		if r.Header.Get(askHeader) != "" {
+			h.answerAsk(w, r, token)
+		} else {
+			h.endByPage(w, r, token)
+		}
 		return
 	}
 
@@ -1120,9 +1126,8 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 	userID, groupID := v.userID, v.groupID
-	if v.isEnded { // the page is of a session that is over
-		w.Header().Set(endedHeader, v.session.key)
-		http.Error(w, otherSession, http.StatusGone)
+	if v.isEnded {
+		v.refuse(w)
 		return
 	}
 
@@ -2380,7 +2385,8 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
 	if msg.Topic == changedTopic && msg.Action == actionEndSession {
 		key, _ := msg.Data["session"].(string)
-		h.process.endSession(key, false, nil)
+		hasAnswer, _ := msg.Data["answer"].(bool)
+		h.process.endSession(key, false, hasAnswer, nil)
 		return nil
 	}
 	if msg.Topic == changedTopic {

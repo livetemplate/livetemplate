@@ -10,15 +10,15 @@ A place that nobody thinks of stays, and each new feature brings a new place. Mo
 
 ## The one rule
 
-**A page never changes its session.** A session is one person at one browser, from one sign-out to the next.
+**A page belongs to one person.** A session is one person at one browser, from one sign-in or sign-out to the next.
 
 1. Each sign-out gives the browser a new random name. The old name never works again.
-2. Each page carries a hash of the name of its session. Nobody can read the name in it.
-3. Each time a page talks to the server, core compares the two. If they are different, the page loads again, for the person who is there now.
+2. Each page carries a hash of the name of its session and a hash with its user. Nobody can read the name or the user in it.
+3. Each time a page talks to the server, core asks if the person is the same. The same user keeps his page, also with a new name of the session. For everybody else, the page loads again, for the person who is there now.
 
 What core forgets to clean is then under a dead name, and Bob cannot reach it.
 
-The tabs of one browser also tell each other that the session is a new one. So an old tab loads again without a server.
+The tabs of one browser also tell each other that the session is a new one. Each tab then asks core who is there. Until the answer, it is hidden and sends nothing.
 
 The saved fields still need cleaning, if an app chooses the groups of its visitors itself. Such a group can stay the same after a sign-out. [M5i](m5i.md) removes the saved fields, and then this cleaning goes away too.
 
@@ -40,7 +40,7 @@ The app first deletes its login, and then it calls `EndSession`. The redirect go
 
 The call reaches all open tabs of this browser, on each page of the app. Phoenix LiveView needs two steps for the same: a new session, and a message to the open pages.
 
-An own sign-in handler needs the same line, because core does not close the tabs of the guest there by itself.
+An own sign-in handler needs the same line, because core does not close the tabs of the guest there by itself. The tabs of a user who signs in again keep their text.
 
 If a developer forgets the line, core writes one line into the log: "A cookie went away while a tab with it is open."
 
@@ -51,6 +51,8 @@ If a developer forgets the line, core writes one line into the log: "A cookie we
 | Signs out in one tab | The other tabs load again after about one second. Text that was not sent goes away |
 | Signs out in the app, on the page with the button | This page loads again too |
 | Signs in as a guest with open tabs | With `CookieAuthenticator`, the other tabs load again |
+| Signs in again, for example after the login ran out | His open tabs keep the page, the typed text and the cursor. They can be hidden for a moment |
+| Opens five tabs at once in a new browser | All of them stay, and no text goes away |
 | Signs out on the phone | The laptop stays signed in |
 | Clicks, types, opens a page | No difference |
 
@@ -58,8 +60,10 @@ If a developer forgets the line, core writes one line into the log: "A cookie we
 
 - **An app that does not call `EndSession` in its own logout handler.** Core cannot see its sign-out. The log line helps, but only if a tab is open and the cookie goes away.
 - **An app that gives each request a new user.** It loads its page one more time, and its clicks without a WebSocket do not work any more. The docs say that a user keeps one ID.
-- **Two apps on one host.** They share the cookie. A sign-out in one app loads the open tabs of the other one again. A user who is signed in there stays signed in. A guest there starts again, and loses his typed text and a cart that is only in fields of core. This is right, because a sign-out means that the person leaves this browser.
+- **Two apps on one host.** They share the cookie. A sign-out in one app also ends the session in the other one. A user who is signed in there keeps his page. A guest there starts again, and loses his typed text and a cart that is only in fields of core. This is right, because a sign-out means that the person leaves this browser.
 - **A guest with a cart who signs in.** His other tabs load again. The app must keep the cart in its database, under a cookie of its own.
+- **An app that checks the login only in its own middleware.** Core then sees a guest on each page, and a new sign-in takes the text in the other tabs. Each handler behind a login needs an `Authenticator`.
+- **Several people with one user ID.** Core sees one person, so a tab of the first one stays for the second one.
 - **An app that serves its own copy of an old client.** An open tab does not load again. The new core needs the new client. Core names its own client, so other apps get the new one.
 - **An app that chooses the groups itself and calls only `SignOut`.** If Alice and Bob get the same group, Bob sees the saved fields of the group. Core cannot know if the app wants to share them. The app must call `EndSession`.
 - **A page of core in a shared cache.** It connects about one second later at each visit. A page of core does not belong into a shared cache.

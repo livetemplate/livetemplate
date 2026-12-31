@@ -215,13 +215,15 @@ func TestEndSession_NoTakeover(t *testing.T) {
 				own.send(t, "signOut", map[string]any{"how": "keep"})
 				own.update(t)
 				otherWS.wantClosed(t, "the other tab")
-				page.token = unstamped(page.token)
 			case "a different tab":
 				s.breakSocket(t, own)
 				waitFor(t, "the end of the page", func() bool { return s.h.registry.Count() == 1 })
 				otherWS.do(t, "signOut", "", nil)
 				page.wantRefused(t)
 			}
+			page.token = unstamped(page.token)
+			page.wantRefused(t) // the answer with the new name can still arrive
+			answersAreLost(s.h.process)
 			first := asText(page.connect(t, "/").first)
 			if strings.Contains(first, "PRIVATE") || strings.Contains(first, "a.txt") {
 				t.Errorf("the new WebSocket has %s", first)

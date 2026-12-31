@@ -56,8 +56,8 @@ type sealedFile struct {
 	Started int64  `json:"b"` // Unix time in milliseconds
 }
 
-// uploadScope says who can end an upload, and where. Each scope has its own key. After a sign-out,
-// the browser has a different session, so no file of before opens.
+// uploadScope says who can end an upload, and where. Each scope has its own key. The session is only
+// for a guest: after a sign-out, no file of before opens. A user can sign in again before the end.
 type uploadScope struct{ session, groupID, userID, template, path, field string }
 
 // uploadScope is the only place that makes a scope. Handlers can share a session, and each has
@@ -69,7 +69,11 @@ func (h *liveHandler) uploadScope(r *http.Request, of visitor, field string) upl
 	if path == "" {
 		path = r.URL.Path
 	}
-	return uploadScope{of.keptSession(), of.groupID, of.userID, h.config.Template.name, path, field}
+	owner := ""
+	if of.userID == "" {
+		owner = of.keptSession()
+	}
+	return uploadScope{owner, of.groupID, of.userID, h.config.Template.name, path, field}
 }
 
 // box makes the cipher of a scope.

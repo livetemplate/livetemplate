@@ -167,8 +167,8 @@ func NewCookieAuthenticator(cookieName string, lookup func(ctx context.Context, 
 // checks the token first, so an empty token on a WebSocket action returns
 // ErrEmptyAuthToken.
 //
-// It ends the session of a guest or of a different user, as SignOut does, so the other open tabs load
-// again. A user who only gets a new token keeps the session.
+// It ends the session of a guest or of a different user, as SignOut does, so their open tabs load
+// again. An open tab of the same user keeps its page and the typed text, also if his login ran out.
 //
 // SignIn also returns an error when the cookie name, or a byte in the token,
 // is not valid in a cookie.
@@ -206,7 +206,11 @@ func (a *CookieAuthenticator) SignIn(ctx *Context, token string) error {
 // cookie name is not valid in a cookie.
 //
 // It ends the session of this browser, so its open tabs load again. The stored fields of the user stay.
+// The page of a sign-out can call it in Mount. While this page is open, a later Mount signs nobody out.
 func (a *CookieAuthenticator) SignOut(ctx *Context) error {
+	if ctx.shared != nil && ctx.shared.end.where == endsNothing {
+		return nil
+	}
 	cookie := a.cookie(ctx, "")
 	// net/http writes a negative MaxAge as "Max-Age=0", which expires the cookie now.
 	cookie.MaxAge = -1

@@ -167,7 +167,7 @@ func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (Aut
     if err := c.auth.SignOut(ctx); err != nil { // first, so that the cookie goes in each case
         return state, err
     }
-    if err := ctx.EndSession(); err != nil { // removes the stored fields, and the other tabs load again
+    if err := ctx.EndSession(); err != nil { // removes the stored fields too
         return state, err
     }
     return AuthState{}, ctx.Redirect("/", http.StatusSeeOther)
@@ -176,7 +176,7 @@ func (c *AuthController) Logout(state AuthState, ctx *livetemplate.Context) (Aut
 
 If the `SessionStore` does not answer, `EndSession` returns an error and the page shows it. The user is signed out all the same, because `SignOut` came first.
 
-Both methods also start a new session for this browser, so its other open tabs load again. `SignIn` does this for a guest and for a different user, and not for a new token of the same user. The stored fields of the user stay for the next sign-in.
+Both methods also start a new session for this browser, so an open tab of a guest or of a different user loads again. A tab of the user who signs in keeps its page and the typed text, also if his login ran out before. The stored fields of the user stay for the next sign-in.
 
 `ctx.EndSession()` also removes the `lvt:"persist"` fields of all paths, on all devices of the user. If you want to keep them, leave this call out. A different device stays signed in in both cases, because it has its own cookie. See [The end of a session](session.md#the-end-of-a-session).
 
@@ -216,7 +216,7 @@ The cookie that `SignIn` writes:
 
 ### An own login handler
 
-If a handler of your own signs users in or out, call `livetemplate.EndSession(w, r)` there. LiveTemplate cannot see your login, so without this call the open tabs keep the page of the last user.
+If a handler of your own signs users in or out, call `livetemplate.EndSession(w, r)` there. LiveTemplate cannot see your login, so without this call the open tabs keep the page of the last user. In a sign-in handler, call it also for a user who signs in again. His open tabs keep their text, because the library asks your `Authenticator` who he is.
 
 ```go
 func login(w http.ResponseWriter, r *http.Request) {
@@ -235,6 +235,7 @@ func logout(w http.ResponseWriter, r *http.Request) {
 
 - First change the login, also in your database, and then call `EndSession`. The answer must lead to a page with the LiveTemplate client.
 - The request must come from the browser of the user, on the host of your pages. If a different site sends a POST to your callback, the browser sends no cookie of the library. Redirect to an address of your own first, and call `EndSession` there.
+- Give each handler behind the login an `Authenticator`. Without one, each visitor is a guest for LiveTemplate, and a guest loses the text in his open tabs at each sign-in.
 - A user must keep one user ID. If `Identify` gives a new one for each request, the page loads again, and its clicks without a WebSocket do not work.
 - If the database for your logins does not answer, return an error that wraps `livetemplate.ErrAuthUnavailable` from `Identify`. The browser then gets the status 503. All other errors give 401.
 

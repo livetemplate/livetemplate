@@ -140,19 +140,59 @@ func TestSessionName_Cookies(t *testing.T) {
 			t.Errorf("%q beside the own cookie gives %q", planted, got)
 		}
 	}
-	if n := len(h.process.ended); n != 0 {
+	if n := len(h.process.ended.at); n != 0 {
 		t.Errorf("%d names are over", n)
 	}
 }
 
-// Core forgets a session one day after its end, and not before.
+// Core forgets a session some time after its end, and not before. A name that nobody saw in a page
+// takes no place of a session that had one.
 func TestSessionName_OldNamesGo(t *testing.T) {
-	p := &process{}
-	p.isNowOver("new")
-	p.ended["old"] = time.Now().Add(-keepEnded - time.Minute)
-	p.swept = time.Now().Add(-2 * time.Hour)
-	if !p.isNowOver("next") || p.isNowOver("next") || p.isOver("old") || !p.isOver("new") || len(p.ended) != 2 {
-		t.Errorf("core remembers %v", p.ended)
+	var e endedSessions
+	e.add("had a page", true, false)
+	e.add("old page", true, false)
+	e.add("old", false, false)
+	e.opened[1].at = time.Now().Add(-keepOpened - time.Minute)
+	e.at["old page"] = endedAt{Time: e.opened[1].at}
+	e.opened[0], e.opened[1] = e.opened[1], e.opened[0]
+	e.others[0].at = time.Now().Add(-keepOthers - time.Minute)
+	e.at["old"] = endedAt{Time: e.others[0].at}
+	for i := range maxOthers + 10 {
+		e.add(fmt.Sprint("made up ", i), false, false)
+	}
+	want := func(when string, all int, has map[string]bool) {
+		t.Helper()
+		for key, want := range has {
+			if got, _, _ := e.has(key); got != want {
+				t.Errorf("%s: %s: %v", when, key, got)
+			}
+		}
+		if len(e.at) != all {
+			t.Errorf("%s: core remembers %d", when, len(e.at))
+		}
+	}
+	want("while the answers can arrive", maxOthers+11, map[string]bool{"had a page": true, "old page": false, "old": false, "made up 0": true})
+	for i := range e.others {
+		e.others[i].at = e.others[i].at.Add(-answerTime)
+		e.at[e.others[i].key] = endedAt{Time: e.others[i].at}
+	}
+	e.add("next", false, false)
+	want("after it", maxOthers+1, map[string]bool{"had a page": true, "made up 0": false, "made up 11": true, "next": true})
+	if e.add("next", false, false) {
+		t.Error("a session ends two times")
+	}
+}
+
+// Many ends take little memory: go test -run '^$' -bench EndedSessions -benchmem .
+func BenchmarkEndedSessions(b *testing.B) {
+	var e endedSessions
+	keys := make([]string, b.N)
+	for i := range keys {
+		keys[i] = sessionKey(fmt.Sprint(i))
+	}
+	b.ReportAllocs()
+	for _, key := range keys {
+		e.add(strings.Clone(key), false, false)
 	}
 }
 
@@ -166,7 +206,7 @@ func TestSessionName_HeadOfAStranger(t *testing.T) {
 	if res.Header.Get(endedHeader) == "" || !strings.Contains(strings.Join(res.Header["Set-Cookie"], " "), plainSessionCookie) {
 		t.Error("no new session: ", res.Header)
 	}
-	if n := len(h.process.ended); n != 0 {
+	if n := len(h.process.ended.at); n != 0 {
 		t.Errorf("%d names stay in memory", n)
 	}
 	token.stamp = stampOf(sessionKey("other"), "")
@@ -402,7 +442,7 @@ func TestSessionName_EndsWhileATabOpens(t *testing.T) {
 		closed <- err
 	}()
 	receive(t, "Identify", auth.inside)
-	h.process.endSession(sessionKey(b.session()), false, nil)
+	h.process.endSession(sessionKey(b.session()), false, false, nil)
 	close(auth.release)
 	if err := <-closed; !websocket.IsCloseError(err, WSCloseSessionEnded) {
 		t.Errorf("the tab: %v", err)
@@ -544,20 +584,38 @@ func TestSessionName_HookBeforeThePage(t *testing.T) {
 	}
 }
 
-// The file of an upload is for the session that began it, also if the page says nothing of it.
-func TestSessionName_DirectUpload(t *testing.T) {
-	url := addressServer(t, WithAuthenticator(alice{})).URL
-	p := newPerson(t, url)
-	file := p.docFile(url)
-	wantAccepted(t, p.complete(url, "doc", file), file)
-	r := httptest.NewRequest(http.MethodPost, "/logout", nil)
-	for _, c := range p.cookies {
-		r.AddCookie(c)
+// answersAreLost lets the time pass in which the answer of a sign-in or a sign-out can arrive.
+func answersAreLost(p *process) {
+	p.ended.mu.Lock()
+	defer p.ended.mu.Unlock()
+	for key, at := range p.ended.at {
+		p.ended.at[key] = endedAt{at.Add(-answerTime), at.hasAnswer}
 	}
-	w := httptest.NewRecorder()
-	(&process{}).endByApp(w, r) // alone, because the handlers of other tests are in thisProcess
-	p.cookies = slices.DeleteFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.MaxAge < 0 })
-	wantRefused(t, p.complete(url, "doc", file))
+}
+
+// The file of a guest is for the session that began it, also if the page says nothing of it. A user
+// can end his upload after he signed in again.
+func TestSessionName_DirectUpload(t *testing.T) {
+	for name, auth := range map[string]Authenticator{"a guest": &AnonymousAuthenticator{}, "a guest in a group of the app": headerGroupAuth{}, "a user": alice{}} {
+		t.Run(name, func(t *testing.T) {
+			url := addressServer(t, WithAuthenticator(auth)).URL
+			p := newPerson(t, url)
+			file := p.docFile(url)
+			wantAccepted(t, p.complete(url, "doc", file), file)
+			r := httptest.NewRequest(http.MethodPost, "/logout", nil)
+			for _, c := range p.cookies {
+				r.AddCookie(c)
+			}
+			w := httptest.NewRecorder()
+			(&process{}).endByApp(w, r) // alone, because the handlers of other tests are in thisProcess
+			p.cookies = slices.DeleteFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.MaxAge < 0 })
+			if got := p.complete(url, "doc", file); name == "a user" {
+				wantAccepted(t, got, file)
+			} else {
+				wantRefused(t, got)
+			}
+		})
+	}
 }
 
 // listedLogin gives the user of a login cookie from a list on the server. It takes the user of an
