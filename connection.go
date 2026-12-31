@@ -67,6 +67,7 @@ type socket struct {
 	messages       chan wsReadMessage // from read to loop
 	isLeaving      atomic.Bool        // the browser closed the WebSocket, see tabLeft
 	over           chan struct{}      // closed when loop takes no more messages
+	subscribed     chan struct{}      // closed after subscribe
 	ended          sync.WaitGroup     // done after close
 	started        bool               // only for turn
 
@@ -165,6 +166,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	if !s.acquireSlot() {
 		return false
 	}
+	s.subscribe()
 	pageName := s.h.pageName(s.r, s.token)
 	typedState, known, restored, ok := s.loadState(s.r.Context(), pageName)
 	if !ok {
@@ -216,7 +218,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 // start runs Mount and sends the first tree. The reader runs beside it, so the browser
 // gets a pong while Mount runs. If it returns false, the connection must end.
 func (s *socket) start() bool {
-	s.subscribe()
+	<-s.subscribed
 	var end *sessionEnd
 	defer s.h.endAfter(&end, s.visitor, s.connection)
 	lifecycleCtx, ok := s.mount(&end)
@@ -477,28 +479,48 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 }
 
 // subscribe takes the actions that other instances send to this session group
-// and this user.
+// and this user. It does not wait, because open reads the store in the meantime.
 func (s *socket) subscribe() {
+	s.subscribed = make(chan struct{})
+	if s.h.config.PubSubBroadcaster == nil {
+		close(s.subscribed)
+		return
+	}
+	var undo []func()
+	s.atClose(func() {
+		<-s.subscribed
+		for _, f := range undo {
+			defer f()
+		}
+	})
+	go func() {
+		defer close(s.subscribed)
+		undo = s.subscribeAll()
+	}()
+}
+
+func (s *socket) subscribeAll() (undo []func()) {
 	// Subscribe to scoped pub/sub channels for cross-instance broadcasting.
 	// Subscribers retry internally; errors here mean retries were exhausted.
 	//
 	// The broadcaster counts the connections of each channel, so each successful
 	// subscribe has one unsubscribe.
 	if gas, ok := s.h.config.PubSubBroadcaster.(pubsub.GroupActionSubscriber); ok {
-		s.subscribeTo("group action channel", slog.String("group_id", s.groupID), gas.SubscribeToGroupAction, gas.UnsubscribeFromGroupAction)
+		undo = subscribeTo(undo, "group action channel", slog.String("group_id", s.groupID), gas.SubscribeToGroupAction, gas.UnsubscribeFromGroupAction)
 	}
 	if ds, ok := s.h.config.PubSubBroadcaster.(pubsub.DynamicSubscriber); ok && s.userID != "" {
-		s.subscribeTo("server action channel", slog.String("user_id", s.userID), ds.SubscribeToServerAction, ds.UnsubscribeFromServerAction)
+		undo = subscribeTo(undo, "server action channel", slog.String("user_id", s.userID), ds.SubscribeToServerAction, ds.UnsubscribeFromServerAction)
 	}
+	return undo
 }
 
-// subscribeTo subscribes until the connection closes.
-func (s *socket) subscribeTo(channel string, id slog.Attr, start, end func(id string) error) {
+// subscribeTo subscribes, and adds to undo what ends it.
+func subscribeTo(undo []func(), channel string, id slog.Attr, start, end func(id string) error) []func() {
 	if err := called(pubSubCall, func() error { return start(id.Value.String()) }); err != nil {
 		logFailed(slog.LevelError, "Failed to subscribe to "+channel, err, id)
-		return
+		return undo
 	}
-	s.atClose(func() {
+	return append(undo, func() {
 		logFailed(slog.LevelWarn, "Failed to unsubscribe from "+channel, called(pubSubCall, func() error { return end(id.Value.String()) }), id)
 	})
 }

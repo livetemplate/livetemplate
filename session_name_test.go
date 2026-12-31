@@ -544,7 +544,7 @@ func TestSessionName_DirectUpload(t *testing.T) {
 		r.AddCookie(c)
 	}
 	w := httptest.NewRecorder()
-	EndSession(w, r)
+	(&process{}).endByApp(w, r) // alone, because the handlers of other tests are in thisProcess
 	p.cookies = slices.DeleteFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.MaxAge < 0 })
 	wantRefused(t, p.complete(url, "doc", file))
 }

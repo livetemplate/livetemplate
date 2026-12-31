@@ -2,7 +2,7 @@
 
 Each end of a session gives the browser a new random name, and a page works only for the session that it came from. What core forgets to clean then has an old name, and the next person cannot reach it. The owner's short page is [m5k.md](../m5k.md).
 
-**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A and B are done too. Next: Phase C.
+**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A to C are done too. Next: Phase D.
 
 Each statement has a mark. (ran): a test shows it. (read): only the code or a text shows it. (open): nobody tested it.
 
@@ -14,7 +14,7 @@ Words: the **session** is one person at one browser, from one sign-out to the ne
 |---|---|---|---|---|
 | A | The cookie, the stamp and the hook | core | nothing | ☑ |
 | B | The client loads an old page again, and the tabs tell each other | client | nothing. It comes out together with A | ☑ |
-| C | The last old rules go, and the join with the answers over HTTP | core, client | A, B | ☐ |
+| C | The last old rules go, and the join with the answers over HTTP | core, client | A, B | ☑ |
 | D | Our apps and the docs | lvt, docs | C | ☐ |
 | E | An attack by an agent that did not write it | all | D | ☐ |
 
@@ -178,12 +178,14 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 
 - Audit: each key of core that has a group or a user, and no session.
 - Implementation: the copy of a page over HTTP gets the session in its key. The marks stay only for the stored fields.
-- [ ] `/simplify` on the diff of A, B and C.
-- [ ] `go test -race ./...` passes.
-- [ ] Chrome: the programs of the two trials and of the attack pass, with a real deploy from v0.39.12.
-- [ ] `TestOwnerOfEachValue`, a program of the trial, finds no value of a different person in an answer or in memory. It finds the planted leaks.
-- [ ] A page load costs at most 1 microsecond more than before M5k, and a click and a connect cost the same, in turns and with a control.
-- Learn.
+- [x] The diff of A, B and C was read with the questions of `/simplify`, by hand and without its review agents. One dead field, two hashes and two slices for each request went away.
+- [x] `go test -race` passes for the root package, `./internal/...` and `./pubsub/...`.
+- [x] Chrome: the programs of the two trials and of the attack pass, with a real deploy from v0.39.12. Six cases of `TestSteps` and `TestNote` say FAIL as in the second trial, because the programs themselves are wrong there. In no case does the next person see or save something of Alice, outside the known gaps.
+- [x] Forty normal events lose the same as before M5k (`TestKeeps`, a program of the trial).
+- [x] `TestOwnerOfEachValue`, a program of the trial, finds no value of a different person in an answer or in memory. It finds the five planted leaks.
+- [x] A page load costs at most 1 microsecond more than before M5k. It costs 0.5 more. A click and a connect over the WebSocket cost the same. A click over HTTP costs 0.4 more of 48, which is less than the difference between two builds of the same code.
+- [x] `TestConnect_SubscribesBesideTheStore` passes, and fails if the connection does one after the other.
+- Learn: Phase A made a connect with Redis slower, because it subscribed only after the read of the store. No test saw it. The comparison with the old file did.
 
 ## Phase D: our apps and the docs
 
@@ -218,6 +220,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - `EndSession` in `OnConnect` is an error. In the `Mount` of a new WebSocket it is an error too.
 - The action that ends the session cannot show its own last page, because this page loads again. A `Mount` can.
 - If several tabs of a new browser open at the same moment, some of them connect again one time.
+- After `Close(UserTopic(id), reason)`, an open page of a user whose login is gone loads again. Before, it connected again and changed its text.
 - An `Authenticator` that gives a new user for each request loads its page one more time. Its clicks without a WebSocket get the status 410.
 - An `Authenticator` that cannot answer gives 503 in place of 401.
 
@@ -227,7 +230,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - **The hook cannot learn the group of the fields.** The app deleted the login first, no tab is open, and the app chose a group that stays. The fields stay, and the next person of the same group sees them (ran). Core writes a warning if the `Authenticator` gives an error. M5i Phase F closes it, and is in the same release.
 - **A sign-out in a tab without the session cookie, beside a tab with it.** The tab with the cookie stays open until its next load (ran). This needs a page in a frame whose cookies the browser blocks. Decision 13 says why.
 - **A guest whose browser refuses all cookies, in an app that gives all guests one group.** His other tab stays open after a sign-out (ran).
-- **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). The docs say it.
+- **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap after the Back button. The page shows its old text until then, or until the next click (ran, and the same before M5k). The docs say it.
 - **A page of core in a shared cache.** It has the hash of the first browser, so it connects one second later at each visit (ran). No text of a different person comes. The docs say that a page of core does not go into a shared cache.
 - **Late news at a second server.** Two servers have one store and no message channel, and the app gives all guests one group. An `Async` or a kept `Session` of Alice can then still reach the open tab of Bob (ran, 2 of 8 cases, and 4 of 8 before M5k).
 - **The `HEAD` never arrives, and the server restarts.** The page of Alice then works for the next person of the same browser (ran). Without a restart it is closed.

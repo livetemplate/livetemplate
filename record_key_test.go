@@ -17,17 +17,26 @@ func TestRecordKeyWarning(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { slog.SetDefault(before) })
 
+	warnings := func() (own []string) { // a connection of an earlier test can still write to the log
+		for line := range strings.Lines(logs.String()) {
+			if strings.Contains(line, "at=people:") {
+				own = append(own, line)
+			}
+		}
+		return own
+	}
+
 	page := WithParseText(`<h1>People</h1>
 <form name="save"><input name="city" value="{{.City}}">
 <input type="hidden" name="id" value="{{.Person.ID}}"></form>
 {{range .Notes}}<p><textarea name="note">{{.}}</textarea></p>{{end}}`)
-	if _, err := New("people", page); err != nil || logs.Len() > 0 {
+	if _, err := New("people", page); err != nil || len(warnings()) > 0 {
 		t.Fatalf("without WithInspect: error %v, log %s", err, &logs)
 	}
 	if _, err := New("people", page, WithInspect(inspect.NewRecorder(inspect.Info{}, nil))); err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	lines := warnings()
 	if len(lines) != 2 {
 		t.Fatalf("%d warnings, want one for the form and one for the list:\n%s", len(lines), &logs)
 	}

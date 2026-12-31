@@ -850,11 +850,10 @@ type pageRequest struct {
 	connectReq *openRequest           // for Context.ConnectRequest
 	query      map[string]interface{} // the parameters of the address
 	connSt     *connState             // after open
-	opened     time.Time
-	since      uint64      // the last answer over HTTP before open read the data
-	start      any         // the state before Mount
-	end        *sessionEnd // of the Mount of open
-	isLoading  bool        // the browser gets the page without the work of Mount, see connectsLater
+	since      uint64                 // the last answer over HTTP before open read the data
+	start      any                    // the state before Mount
+	end        *sessionEnd            // of the Mount of open
+	isLoading  bool                   // the browser gets the page without the work of Mount, see connectsLater
 }
 
 // fields says which stored fields the request gets, see pageRecord.
@@ -896,7 +895,7 @@ func (q *pageRequest) open() bool {
 	if h.persistable != nil && q.token.name == "" && (isPageLoad || r.Method == http.MethodPost && !wantsJSON(r)) {
 		opening = h.opens(ctx, groupID)
 	}
-	q.opened, q.since = time.Now(), tabsOfProcess.now()
+	q.since = tabsOfProcess.now()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if ok && isPageLoad && opening != nil && !opening.keeps(pageName, r) {
 		ok = false

@@ -111,24 +111,29 @@ const (
 // sessionNameOf returns "" if the browser has no session. Two cookies of one name count as none,
 // because somebody planted one of them.
 func sessionNameOf(r *http.Request) string {
-	names, plain := sessionCookies(r)
-	if len(names) == 0 && !isHTTPS(r) {
-		names = plain
+	found, plain := sessionCookies(r)
+	if found.count == 0 && !isHTTPS(r) {
+		found = plain
 	}
-	if len(names) != 1 {
+	if found.count != 1 {
 		return ""
 	}
-	return names[0]
+	return found.value
 }
 
-func sessionCookies(r *http.Request) (safe, plain []string) {
+type foundCookie struct {
+	value string
+	count int
+}
+
+func sessionCookies(r *http.Request) (safe, plain foundCookie) {
 	for _, header := range r.Header["Cookie"] { // r.Cookies is slow, and each request comes here
 		for cookie := range strings.SplitSeq(header, ";") {
 			switch name, value, _ := strings.Cut(strings.Trim(cookie, " \t"), "="); name {
 			case safeSessionCookie:
-				safe = append(safe, value)
+				safe = foundCookie{value, safe.count + 1}
 			case plainSessionCookie:
-				plain = append(plain, value)
+				plain = foundCookie{value, plain.count + 1}
 			}
 		}
 	}
@@ -145,7 +150,7 @@ func setSession(w http.ResponseWriter, r *http.Request) (key string) {
 		Name: plainSessionCookie, Value: rand.Text(), Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}
-	if safe, _ := sessionCookies(r); isHTTPS(r) || len(safe) > 0 {
+	if safe, _ := sessionCookies(r); isHTTPS(r) || safe.count > 0 {
 		cookie.Name, cookie.Secure = safeSessionCookie, true
 	}
 	http.SetCookie(w, cookie)
@@ -461,6 +466,10 @@ func (v visitor) isOther(page pageToken) bool {
 func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request, token pageToken) (_ *http.Request, v visitor, ok bool) {
 	v.name = sessionNameOf(r)
 	v.hasCookie = v.name != ""
+	brought := ""
+	if v.hasCookie {
+		brought = sessionKey(v.name)
+	}
 	key := w.Header().Get(endedHeader) // the app called EndSession before it called the handler
 	renew := func() {
 		if key == "" {
@@ -468,19 +477,19 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request, token pag
 		}
 		r, v.name = withoutSession(r), ""
 	}
-	if key != "" || v.name != "" && h.process.isOver(sessionKey(v.name)) {
+	if key != "" || v.name != "" && h.process.isOver(brought) {
 		renew()
 	}
 	if v.userID, v.groupID, ok = h.authenticate(w, r); !ok {
 		return r, v, false
 	}
-	if v.name != "" && r.Method == http.MethodGet && h.hasNewUser(sessionKey(v.name), v.userID, r) {
-		h.process.endSession(sessionKey(v.name), true)
+	if v.name != "" && r.Method == http.MethodGet && h.hasNewUser(brought, v.userID, r) {
+		h.process.endSession(brought, true)
 		renew()
 	}
 	switch {
 	case v.name != "":
-		key = sessionKey(v.name)
+		key = brought
 	case key == "":
 		key = setSession(w, r)
 	}
