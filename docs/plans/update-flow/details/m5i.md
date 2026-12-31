@@ -141,7 +141,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - `store.Find` goes to new apps, because it is as fast as a `.Live` list. The test had 100 users with 500 rows each. One change took 277 to 331 ms of the processor with `Find`, and 345 to 388 ms with `.Live` (ran)
     - A sorted list with more than 50 rows checks the changed rows first. It reads all rows only if a row can have a different place. At most 15 lists read at the same time, because a new connection to SQLite cost more than the read of a row (ran). Both kinds of lists have this
     - PocketBase checks a saved record with the rule that the record was loaded with. If a job loads a record, and the rule then changes, lvtpb itself tells the lists (ran)
-13. `lvt gen store` writes one Go type and one table for each collection. `Is` gives a filter, `To` a new value, and `Up` and `Down` the order.
+13. `lvt gen store` writes one Go type and one table for each collection. `Is` gives a filter, `To` a new value, and `Up` and `Down` the order. A field with a number is a `Number`, see decision 28.
     - because: `store.Tasks.Titel` does not compile, and the message names the file and the line (ran)
     - `Find`, `Create`, `Update` and `Delete` use the rules and the checks of PocketBase that lvtpb has. "Cannot be blank." arrives at the field `title` (ran)
     - `Create` leaves out empty values (open) | because: the rule `@request.body.done:isset = false` otherwise refuses each new record (ran)
@@ -372,6 +372,7 @@ Repair after the second attack on steps 2 to 4, with the causes in decisions 26 
 - [x] The tests in `openpages_test.go`. Each fails on the code before its repair, or with its repair taken out.
 - [x] `TestUpdate_SavedFields`: a save, an older copy, a transaction, one in one, a rollback, a hook that fails, a panic, and a second connection that writes.
 - [x] `TestRowReads_Random` compares with the rows that the real query gives, for 35 random texts. It finds the fault with the list rule behind a filter in 6 of 6 runs. With 50 texts it was 12 of 12.
+- [x] `TestOpenPage_ManageRuleReadsATeam` (new): a record that a manage rule reads changes, and the open page shows or hides the emails. Without the watch on this rule it fails in 3 of 3 runs.
 - [x] `TestRights` (new): random rules and writes, with transactions, older copies and new fields. After each change, each open page equals a new page.
   - It finds an old rule (4 of 4 runs), a forgotten list rule (4 of 4) and a forgotten view rule (3 of 4). It finds the older copy only in some runs, so `TestOpenPage_OlderCopyWaits` tests this case alone
 - [x] `TestReadsSaysIfItCounts` in core.
