@@ -910,7 +910,7 @@ Connection carries every message between the browser and the server, in both dir
 
 **Takes** in the browser: the wrapper (`Element`) with the attributes the server wrote, outgoing messages from the Events stage (`{action, data}`, typed `any` today) and events. The events are socket open, close and message, timers, `visibilitychange`, `pageshow`, `online`, link clicks and `popstate`. On the server it takes an `*http.Request`: a probe (the HEAD request that asks if the handler takes WebSocket), a page load, an action or a WebSocket upgrade. **Returns** in the browser: message text for [Decode](#8-decode) from either transport, each outgoing message to the server once, and one Decision for each change of state. On the server it returns the first page as HTML, or a registered `*session.Connection` whose first tree is in the queue of [Send](#7-send). Today no single value holds the state, and no Decision exists.
 
-**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: navigate`, then `livetemplate-client.ts :: handleNavigationResponse`. On the server, `mount.go :: liveHandler.ServeHTTP` and `handleHTTP`, `connection.go :: liveHandler.handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
+**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: LinkInterceptor` and `dom/early-links.ts :: EarlyLinks`. On the server, `mount.go :: liveHandler.ServeHTTP` and `handleHTTP`, `connection.go :: liveHandler.handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -925,8 +925,8 @@ Connection carries every message between the browser and the server, in both dir
 | Heartbeat | Rule | Sends a ping on a timer and treats a late pong as a dead socket. | `startHeartbeat`, `heartbeatTick`, `onPong`, `onHeartbeatDead`, `stopHeartbeat` |
 | Return triggers | Rule | Decide when a tab or a network that comes back starts a reconnect. | `setupVisibilityReconnect`, `scheduleVisibilityReconnect`, `teardownVisibilityReconnect` |
 | Reconnect | Rule | Closes the socket, forgets the client tree, chooses a transport again and counts the failures. | `performVisibilityReconnect`, `resetSessionState`, `markWSLost`, `clearWSLost` |
-| Link rules | Rule | Decide what a click on a link does: leave it to the browser, send `__navigate__`, or fetch the page. | `dom/link-interceptor.ts :: setup`, `shouldSkip`, `navigate`; `livetemplate-client.ts :: sendNavigate` |
-| Page swap | Rule | Puts a fetched page into the wrapper and connects to that page's handler. | `livetemplate-client.ts :: handleNavigationResponse`, `stylesheetsDiffer`, `performFullNavigation` |
+| Link rules | Rule | Decide what a click on a link does: leave it to the browser, or send `__navigate__`. | `dom/link-interceptor.ts :: setup`, `shouldSkip`, `changeQuery`, `leave`; `livetemplate-client.ts :: sendNavigate` |
+| Early links | Rule | Let the browser fetch the page of a link when the button goes down, and open an address without a page that is too old. | `dom/early-links.ts :: EarlyLinks`; `livetemplate-client.ts :: loadPage` |
 | Upload path | Rule | Picks a transport for each file from the upload mode the server names: socket chunks, a multipart POST or a PUT to a signed URL. This page goes no further into uploads. | `upload/upload-handler.ts :: dispatchUpload` |
 | Loading bar | State | The bar of the first-load lock. When the page sets `data-lvt-loading-debounce-ms`, the bar also shows while an action waits: it counts `lvt:pending` up and `lvt:updated` down. | `dom/loading-indicator.ts :: show`, `hide`, `enablePerActionIndicator` |
 | Teardown | Rule | Undoes what connect set up and returns to `idle`. | `livetemplate-client.ts :: disconnect` |
@@ -954,7 +954,7 @@ A sixth field, `isInitialized`, says whether the first message of this connectio
 
 | From | Event | To | What runs |
 |---|---|---|---|
-| `idle` | `connect()` is called by `autoInit`, by the app or by the page swap | `connecting` | `connect` finds the wrapper and drops an old socket. It arms the `document` and `window` listeners of the Events stage and opens the early queue. Then it runs the page's attribute handlers (`attachRegistryRoot`) and starts the transport choice. |
+| `idle` | `connect()` is called by `autoInit` or by the app | `connecting` | `connect` finds the wrapper and drops an old socket. It arms the `document` and `window` listeners of the Events stage and opens the early queue. Then it runs the page's attribute handlers (`attachRegistryRoot`) and starts the transport choice. |
 | `connecting` | The socket opens | `live` | `onConnected`: remove `error` and `success` from the address, dispatch `lvt:connected`, start the heartbeat. Then `connect` makes 14 more set-up calls and sends the early queue. |
 | `connecting` | The server has no WebSocket, or the socket does not open | `http` | `fetchInitialState` gets the first tree with a GET, and Decode takes it. Then the same 14 set-up calls and the early queue. |
 | `connecting` | `connect()` throws | `idle` | The early queue is dropped with the warning `connect() failed; dropping N message(s) sent before it finished`. |
@@ -963,8 +963,8 @@ A sixth field, `isInitialized`, says whether the first message of this connectio
 | `reconnecting` | The socket opens | `live` | `onConnected` as above, clear the failure count, dispatch `lvt:reconnected`. The server's first message then brings the whole tree. |
 | `reconnecting` | The socket does not open | `lost` | Get the first tree with a GET, count one failure, set the retry time, dispatch `lvt:reconnected`. |
 | `reconnecting` | The server has no WebSocket | `http` | Get the first tree with a GET, dispatch `lvt:reconnected`. |
-| `live` | A click on a link to the same path with another query | `live` | `sendNavigate`: one `__navigate__` message. The server runs Mount again on the same connection. |
-| `live`, `http`, `lost` | A click on a link to another path, once its page is fetched | `connecting` | `handleNavigationResponse`: `disconnect`, put the fetched page in the wrapper, `connect`. |
+| `live` | A click on a link to the same path | `live` | `sendNavigate`: one `__navigate__` message. The server runs Mount again on the same connection. |
+| `live`, `http`, `lost` | A click on a link to another path | the page ends | The browser loads the page. |
 | any | `disconnect()` | `idle` | Drop the early queue, close the socket, stop the heartbeat and the return triggers, tear down the attribute handlers, run `resetSessionState`. |
 
 `resetSessionState` forgets what belongs to one connection: the client tree, the scroll observers, the bound fields and a waiting form's lock. It also hides the loading bar, enables the form controls and clears `isInitialized`.
@@ -977,7 +977,7 @@ On the server a reconnect is a new connection. Mount and OnConnect run again. A 
 
 1. When a HEAD request to the page's address answers with the header `X-LiveTemplate-WebSocket` and a value other than `enabled`: use HTTP, with the reason `unavailable`.
 2. When that request fails, or the answer has no such header: go on as if the server has WebSocket.
-3. When the socket opens: use WebSocket. The socket's address is the live URL. That is the page's own path and query, kept up to date by `sendNavigate` and the page swap. The `wsUrl` option replaces it.
+3. When the socket opens: use WebSocket. The socket's address is the live URL. That is the page's own path and query, kept up to date by `sendNavigate`. The `wsUrl` option replaces it.
 4. When the socket closes or errors before it opens, or 10 seconds pass: use HTTP, with the reason `failed`. The log line is `WebSocket open failed, falling back to HTTP`.
 
 Under rules 1 and 4 the client gets the first tree with a GET that asks for JSON (`fetchInitialState`).
@@ -1008,29 +1008,30 @@ Two senders do not use these rules. A form with a chosen file in a file input wi
 2. When the tab shows and the state is `lost`: reconnect.
 3. When the tab shows and no time was noted, or less than 3 seconds passed: do nothing.
 4. When the tab shows after 3 seconds or more: reconnect, also when the socket still reports open. A phone can leave a socket that reports open and carries nothing.
-5. When the page returns from the back-forward cache (`pageshow` with `persisted`): reconnect.
+5. When the page returns from the back-forward cache (`pageshow` with `persisted`): reconnect at once, also in the state `http`. The user can have signed out since then, and only the server knows.
 6. When the network returns (`online`) and the state is `lost`: reconnect.
 
-Each of these reconnects starts 500 ms later (`scheduleVisibilityReconnect`). It starts only when the state is `lost`, or when a socket exists and the state is not `http`.
+Rules 4 and 6 start 500 ms later (`scheduleVisibilityReconnect`), and only when the state is `lost`, or when a socket exists and the state is not `http`.
 
-*Link rules: what a click on a link does* (`setup`, then `navigate`).
+*Link rules: what a click on a link does* (`setup`).
 
 1. When the click is not on a link inside the wrapper: ignore it.
 2. When a script of the page cancelled the click, or Ctrl, Cmd, Shift or Alt is down, or the button is not the first one: leave it to the browser.
-3. When the link goes to another origin, has a `target` other than `_self`, has `download` or `lvt-nav:no-intercept`, or is not http or https: leave it to the browser (`shouldSkip`).
+3. When the link goes to another origin, has a `target` other than `_self`, has `download`, or is not http or https: leave it to the browser (`shouldSkip`). With `lvt-nav:no-intercept`, go to rule 7.
 4. When the link has the page's own path and query and a fragment: open the element the fragment names if the hash-link code knows it (`isHashLinkTarget`), and stop.
-5. When the path and the query equal the current ones: stop.
-6. When only the query differs, the click is a link click and the state is `live`: send `__navigate__` with the query as its data, then push the address to the history.
-7. Otherwise: fetch the page as HTML. A failed fetch, or an answer that is not 2xx, loads the address in full. A good answer pushes the final address, after any redirect, and goes to the page-swap rules. For back and forward the browser already shows the address, so nothing is pushed.
+5. When the link has a fragment and names no such element, or has `lvt-on:click` and the address of the page: the page stays.
+6. When the path is the same and the state is `live`: send `__navigate__` with the query as its data (`changeQuery`). If the query differs, push the address to the history.
+7. Otherwise: the browser loads the page (`leave`). A save or a request that waits for its answer holds the link for up to 1 second, so that the next page has the text. The client then opens the address itself. It also does this when the page that the browser fetched before is older than the last action (`isOld`).
 
-Back and forward (`popstate`) enter at rule 5 and never take rule 6. Rules 5, 6 and 7 abort a fetch that is still in flight.
+Back and forward between two addresses of one document (`popstate`) take rule 6. If that is not possible, the client loads the page (`wentBack`).
 
-*Page-swap rules: what a fetched page becomes* (`handleNavigationResponse`). With no live wrapper the rules do nothing. The page title is set first.
+*Early links: which pages the browser fetches before the click* (`dom/early-links.ts`). `connect` adds one speculation rule to the page, so Chrome fetches the page of a link when the button goes down.
 
-1. When the fetched page and the current page name different stylesheets: load the address in full. The log line starts `Cross-app navigation detected`.
-2. When the fetched page has a wrapper with an empty `data-lvt-id`: reload.
-3. When the fetched page has a wrapper: disconnect, take its id and its content into the live wrapper, scroll to the top, set the live URL to the address, and connect. A connect that fails reloads the page.
-4. Otherwise: disconnect and put the content of the fetched `<body>` in the wrapper. The state stays `idle`.
+1. Not for a link to the own path, because rule 6 changes this page.
+2. Not for a link that can change data or that asks first (`NOT_EARLY`).
+3. When the client itself opens an address (`loadPage`), it removes the rule first, and starts the navigation in a later task. In the same task, Chrome still shows the page that it fetched.
+4. The rule does not come back in this page, because a new rule brings the old pages back.
+5. On the server, a prefetch with a flash gets the status 503 (`mount.go :: usesUpFlash`). The browser then loads the page at the click, and the user sees the flash.
 
 *Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 
@@ -1058,8 +1059,8 @@ After message rules 6 and 7 the loop renders, and the reply carries the action's
 | A dead or silent socket is found and replaced without a reload. | `tests/heartbeat.test.ts`, the block `Liveness heartbeat`; `tests/visibility-reconnect.test.ts`; `ping_test.go :: TestPingActionRepliesPong` | client #99, client #142 |
 | `http` is a state the client leaves when the server has WebSocket. | `tests/heartbeat.test.ts`, the block `Lost-socket recovery (#160)`. It is false after a failed first connect, which `keeps a first-connect failure in HTTP mode without retrying` pins. | client #160 |
 | After a reconnect, everything that connect armed is armed. | `e2e/inspect/page_state_test.go :: TestHiddenTabConnectsAgain` for the focus, the selection and infinite scroll; `tests/visibility-reconnect.test.ts` for the reconnect and `lvt:reconnected` | the focus and infinite scroll stayed off before M4a |
-| `disconnect()` removes everything that `connect()` added. | Three parts have a test each: `removes the old visibility handler on disconnect and re-registers on reconnect`, `stops the heartbeat on disconnect (no pings after teardown)` and `disconnect() clears the lost state and the online listener`. `cleans up stale event listeners from old wrapper ID` in `tests/navigation.test.ts` checks the page swap's `teardownForWrapper`, with `disconnect` replaced by a mock. Nothing compares the two lists. | client #69, client #91 |
-| After a navigation, the browser's address, the live URL and the data Mount saw agree. | `tests/navigate.test.ts`, with `sendNavigate` replaced by a mock, and `tests/navigation.test.ts`, with `connect` replaced by a mock; `navigate_test.go :: TestNavigateActionReMountsWithNewQueryData` | client #58, #69, #72, #119, #192 |
+| `disconnect()` removes everything that `connect()` added. | Three parts have a test each: `removes the old visibility handler on disconnect and re-registers on reconnect`, `stops the heartbeat on disconnect (no pings after teardown)` and `disconnect() clears the lost state and the online listener`. Nothing compares the two lists. | client #69, client #91 |
+| After a navigation, the browser's address, the live URL and the data Mount saw agree. | `e2e/inspect/links_test.go :: TestLinkToOtherQuery` and `TestLinkToOwnAddress`; `tests/navigate.test.ts`, with `sendNavigate` replaced by a mock; `navigate_test.go :: TestNavigateActionReMountsWithNewQueryData` | client #58, #69, #72, #119, #192 |
 | The page load and the WebSocket connect show the same page. | `flash_prg_ws_test.go :: TestFlash_SurvivesWebSocketConnectAfterPRG` and `TestFieldErrors_SurviveWebSocketConnect`, for flash messages and field errors. Nothing compares the two renders. | core #571, #594 |
 | Both transports see the same session. | `ws_cookie_test.go :: TestWebSocketHandshakeSetsSessionCookie` | core #616 |
 | Mount runs on every connect, and a connection that ends is unregistered and its socket closed once. | `handle_test.go :: TestMount_RunsOnWSReconnect`; `close_user_test.go :: TestDisconnect_NoCloseWarning` and `TestDisconnect_LogsRemainingCount`; `internal/session/registry_test.go :: TestConnectionRegistry_Unregister` for the registry's indexes | core #586. Core #303 is near it: Mount and OnConnect did not stop when the client left. |
@@ -1069,27 +1070,24 @@ After message rules 6 and 7 the loop renders, and the reply carries the action's
 **Not true today:**
 - No value holds the state. 20 fields of `LiveTemplateClient` hold parts of it. Six decide the state: `transportChosen`, `pendingSends`, `useHTTP`, `wsRetryFailures`, `reconnecting`, `isInitialized`. Four mirror or guard it: `ws`, `connectGeneration`, `navigationEpoch`, `liveUrlOverride`. Six are timers and times: `heartbeatMs`, `heartbeatTimer`, `pongDeadlineTimer`, `visibilityReconnectTimer`, `hiddenAt`, `wsRetryAt`. Four hold the return triggers: `visibilityHandlerAttached`, `visibilityHandler`, `pageshowHandler`, `onlineHandler`.
 - `transport/websocket.ts` holds six more fields: `transport` and `liveUrlOverride` on `WebSocketManager`, and `socket`, `reconnectTimer`, `manuallyClosed` and `reconnectAttempts` on `WebSocketTransport`. The live URL is kept twice.
-- Four tests answer "was this attempt replaced?": `connectGeneration` in `connect`, `navigationEpoch` in `handleNavigationResponse`, the cleared `reconnecting` flag in `performVisibilityReconnect`, and the `AbortController` in `navigate`.
+- Four tests answer "was this attempt replaced?": `connectGeneration` in `connect`, `navigationEpoch` in `openRedirected`, the cleared `reconnecting` flag in `performVisibilityReconnect`, and the `AbortController` of a link that waits.
 - Connect and disconnect are two lists kept by hand. `connect` makes 16 set-up calls and `onConnected` makes one. `disconnect` undoes eight: `user.attach`, `attachRegistryRoot`, `setupDOMEventTriggerDelegation`, `setupHashLink`, the two scroll observers, `setupVisibilityReconnect` and `startHeartbeat`.
-- `disconnect` also ends the events code. Others have no teardown there: `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners` and `setupInvokerPolyfill`. `teardownForWrapper` removes the click listener of the link interceptor, and only the page swap calls it.
-- Some of those replace their listener under a key that holds the wrapper id. A page swap to another handler changes the id, so the old click-away and focus-trap listeners and the old autofocus observer stay beside the new ones. `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
+- `disconnect` also ends the events code. Others have no teardown there: `setupClickAwayDelegation`, `setupToastClickOutside`, `setupFocusTrapDelegation`, `setupAutofocusDelegation`, `linkInterceptor.setup`, `setupReactiveAttributeListeners` and `setupInvokerPolyfill`.
+- `setupReactiveAttributeListeners` has no key: each connect adds four more listeners to `document`. Read from the code, not run.
 - The early queue covers `connect` only. During `performVisibilityReconnect` the queue stays null. From `live`, a message sent while the probe runs is dropped with `No transport available`. So is a message sent during the GET that follows a failed open. A message sent while the new socket opens goes as an HTTP POST under send rule 4. From `lost`, every message goes as an HTTP POST under send rule 2.
 - A POST that fails and that no form waits for only logs `Failed to send HTTP request`. A form that waits opens, and gets `lvt:done` and `lvt:error`.
-- `handleNavigationResponse` tests `if (!this.useHTTP)` right after `this.disconnect()`, which sets `useHTTP` to false. The guard is always true, so the page swap connects in every state. The comment above it says HTTP mode skips the connect.
 - Two reconnects exist. The option `autoReconnect`, off by default, reopens the socket inside `WebSocketTransport.scheduleReconnect`. It runs no probe and no `resetSessionState`, so the new connection's first tree merges into the old client tree. Read, not run. The client passes no `onReconnectFailed`, so the end of its ten tries is not reported.
-- A closed socket is not a state. The close runs `onDisconnected` and starts nothing. Until the next heartbeat tick the fields say `live`, and each message takes send rule 4. With the heartbeat off, a socket that closes while the tab is visible is reopened only by a return from the back-forward cache or by a link click that swaps the page.
+- A closed socket is not a state. The close runs `onDisconnected` and starts nothing. Until the next heartbeat tick the fields say `live`, and each message takes send rule 4. With the heartbeat off, a socket that closes while the tab is visible is reopened only by a return from the back-forward cache.
 - A failed first connect and a server with no WebSocket end in the same state, because `connect` drops `connectionResult.reason`. Only a failed reconnect becomes `lost`.
 - `lvt:reconnected` fires for all three outcomes of a reconnect, and `isReady()` is true in `http`. Nothing on the page names the transport or the reason. In tinkerdown #257 the realtime demos fell back to HTTP with no sign on the page.
 - The transport rules guess a fact the server could state. The server writes the WebSocket header on the page response and writes the wrapper, yet the client sends a HEAD request before every connect and reconnect.
 - The server guesses "reconnect" from stored state. The first connect after a page load of a state with `lvt:"persist"` fields counts as a reconnect (`TestIsReconnect_OnHTTPGetThenWSConnect`). This stays, because apps use it as the docs say. Decision 16 of [M5b](../plans/update-flow/details/m5b.md) has the reason.
 - The page is rendered twice, once by `handleHTTP` and once by the connect, from two states. The parked messages patch one difference for 10 seconds, and a second tab of the group can take them first.
 - `FormDisabler.enable` removes `disabled` from a control it did not lock. `resetSessionState` calls it, so after a reconnect a control that the server rendered disabled is enabled until the first message. Read, not run.
-- A page swap leaves out what only `autoInit` does. `disconnect` turns the per-action loading bar off and only `autoInit` turns it on. The swap copies `data-lvt-id` and no other wrapper attribute, so the first-load lock does not run for the new page.
 - `autoInit` connects the first `[data-lvt-id]` on the page and no other.
 - Five places choose a transport for an outgoing message: `send`, the form branch of `livetemplate-client.ts :: sendAct`, `sendNavigate`, `heartbeatTick` and `dispatchUpload`. They test readiness in different ways. `send` tests `useHTTP` and then `readyState`. `canSendNavigate` and the upload path test `!useHTTP && readyState === 1`. `sendNavigate` tests `readyState` alone.
 - In HTTP mode the server makes the first tree with a `Page` that it then drops (`mount.go :: liveHandler.handleHTTP`). Action replies use another `Page`, kept for the session group. [Send](#7-send) lists what follows from one record for each transport. Phase E of M5b repairs this.
 - A first-tree GET that fails only logs `Failed to fetch initial state`. No first message arrives, so the first-load lock stays on (`transport/websocket.ts :: fetchInitialState`). Read, not run.
-- No code path removes the `popstate` listener (`dom/link-interceptor.ts :: setup`). After `disconnect()` a back or forward step still fetches the page and connects again. Read, not run.
 - In `http` the client dispatches no `lvt:connected` and starts no heartbeat. Both run only when a socket opens.
 
 ## What apps work around

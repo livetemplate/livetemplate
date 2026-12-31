@@ -187,6 +187,8 @@ The call does the same as in an action, one time for each visit. A visit is a pa
 - For the tabs on other servers, you need a shared store and a `PubSubBroadcaster`. Without a broadcaster, such a tab stays open until its next click that stores a field. This click is not stored, and the tab loads again.
 - Set the clock of each server with a time service. If two clocks differ by more than one minute, old fields can come back. A tab that opened shortly before the sign-out can also keep its text, if it was open for less time than the clocks differ.
 
+**Pages that the browser fetched before.** The browser can fetch the page of a link before the click. Over HTTP, the answer to this call tells it to forget these pages. If you sign out without this call, see [A link to a different path](navigate.md#a-link-to-a-different-path).
+
 **What it does not do.**
 
 - A `Session` that your app got before the sign-out stays refused, also for the page of the action. Get a new one in the next action or `Mount`.

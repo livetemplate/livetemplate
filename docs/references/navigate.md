@@ -25,17 +25,43 @@ The TypeScript client emits `__navigate__` from `client/dom/link-interceptor.ts`
 
 | Trigger | Condition | What gets sent |
 |---|---|---|
-| `<a href>` click | Same pathname, only query string differs | `{action: "__navigate__", data: <new query params>}` over the open WS |
-| `popstate` (back/forward) | Same pathname as before, only query string changed | Same as above |
-| Different pathname | New path | Falls back to a fetch-based navigation (or full page load if WS is HTTP-only) |
-| Different pathname, and the server answers with a redirect | New path | As above. The page gets the address where the redirect ended, so the live connection opens for the page that is shown |
-| Any link, clicked with Ctrl, Cmd, Shift or Alt, or not with the first button | Any | Not intercepted — the browser opens a tab or a window, as for any page |
+| A click on a link | The same path, a different query, and an open WebSocket | `{action: "__navigate__", data: <new query params>}`. Then the client adds the address to the history |
+| A click on a link | The address that the page shows, without `#`, and an open WebSocket | The same message, so `Mount` runs again. The history gets no new entry |
+| Back or Forward | The same path as before, a different query, and an open WebSocket | The same message |
+| A link to a different path, or no open WebSocket | Any | Nothing. The browser loads the page |
+| Any link, clicked with Ctrl, Cmd, Shift or Alt, or not with the first button | Any | Nothing. The browser opens a tab or a window |
 | A click that a script of the page cancelled | Any | Nothing |
-| External link, `target="_blank"`, `download`, or `lvt-nav:no-intercept` | Any | Not intercepted — browser handles the link normally |
+| A link to a different origin, or with `target="_blank"`, `download` or `lvt-nav:no-intercept` | Any | Nothing. The browser follows the link |
 
 The popstate path matters: when a user hits Back, the browser updates `window.location` first and then fires the event. The link interceptor stores the previous URL on each push so the popstate handler can compare against the right "before" URL.
 
-If the WebSocket is not OPEN, the client falls through to fetch-based navigation. `__navigate__` is strictly the fast path; the slow path stays correct.
+### A link to a different path
+
+The browser loads the page in the usual way, so its scripts run. Back shows the old page with the typed text and the scroll position, if the browser kept it.
+
+To make this fast, the client lets the browser fetch the page when the mouse button goes down, about 0.1 seconds before the click. The client uses a speculation rule for this (`<script type="speculationrules">`). Chrome and Edge know it, on `https` and on `localhost`. Every other browser loads the page at the click.
+
+**`Mount` can run for a page that nobody opens.** A user can press the button and then move away. On a phone, a scroll that starts on a link also counts as a press. So a link must not change data by GET. Use a form with `method="post"`.
+
+The browser does not fetch these links early:
+
+- a link with `rel="nofollow"`, `download`, `target`, `data-confirm` or `onclick`
+- a link with `lvt-nav:no-intercept`, or inside an element with it
+- an address with `logout`, `signout`, `log-out` or `sign-out`
+
+If your app signs out with a different link, for example `/bye`, give it `rel="nofollow"`:
+
+```html
+<a href="/bye" rel="nofollow">Sign out</a>
+```
+
+**A page from before a sign-out does not show.** The answers to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have the header `Clear-Site-Data: "prefetchCache"`. The browser then forgets the pages that it fetched. If your handler signs out without them, send the header yourself:
+
+```go
+w.Header().Add("Clear-Site-Data", `"prefetchCache"`)
+```
+
+**With a Content Security Policy**, the rule needs the nonce of your scripts. The client copies it. Without a nonce, the browser refuses the rule, writes this to the console, and loads the page at the click. The policy can also permit the rule with `script-src 'self' 'inline-speculation-rules'`.
 
 ---
 

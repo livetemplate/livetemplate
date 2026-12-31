@@ -75,10 +75,11 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - Core sends messages over 16 KB in pieces, so the client sees that a slow connection works. A browser test that reads messages must join them.
 - If the server refuses the page after a break, for example after a sign-out, the page loads again. If text is not sent, the page waits and shows a third note: "This page is not available any more. Copy your text, and then open the new page." You decided this wait in question 2 of [M5c](m5c.md).
 - If the record of a page goes away during a break, the page loads again and shows 404. Today it stays open with the old record.
-- The browser runs `Mount` when the user presses a link, also at the start of a scroll on a phone. A link that changes data by GET must have `rel="nofollow"`. The client leaves out addresses with `logout` or `signout` itself (question 7).
+- The browser runs `Mount` when the user presses a link, also at the start of a scroll on a phone. A link that changes data by GET must have `rel="nofollow"`. The client leaves out addresses with `logout` or `signout` itself (question 7), and links with `data-confirm` or `onclick`.
 - The server closes a page after about 3 minutes without a sign of its browser, for example after a laptop closes. Today it keeps the page for up to 16 minutes, or longer. When the user comes back, the page starts again. A tab in the background is not closed for this reason. I decided this on 2026-12-30.
 - With a strict Content Security Policy without a nonce, the browser does not fetch links early.
-- An app with its own sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. Otherwise a second tab can show a page of the old user, if the browser fetched it before. `ctx.EndSession()` over HTTP and new lvt apps send it themselves.
+- An app with its own sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. Otherwise a second tab can show a page of the old user, if the browser fetched it before. `ctx.EndSession()` over HTTP, `CookieAuthenticator` and new lvt apps send it themselves.
+- A form with a file stops, if it is on its way when the user clicks a link to a different path. Today its request goes on (read).
 - The last column of questions 2 to 5 shows more changes.
 
 ## The questions
@@ -125,6 +126,6 @@ The delay is for each direction. With a delay of 150 ms, the addition is also fa
 
 ## The next step
 
-The code that no page uses yet knows the messages of today. The note comes next, as a file of its own, and then the links. The new connection follows after M5b and [M5c](m5c.md).
+The code that no page uses yet knows the messages of today. The browser loads the links to other paths since 2026-12-31, on a local branch. The note comes next, as a file of its own. The new connection follows after M5b and [M5c](m5c.md).
 
 [Details for the agent](details/m5d.md)

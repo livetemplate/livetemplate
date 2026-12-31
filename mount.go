@@ -561,12 +561,29 @@ func (c *connState) getErrorsOnly() map[string]string {
 	return result
 }
 
+// usesUpFlash reports whether the browser fetches a page before the click on its link, and the
+// page has a flash. Perhaps nobody opens this page, and then nobody would see the flash. After
+// an error, the browser loads the page at the click.
+func usesUpFlash(r *http.Request) bool {
+	if !strings.HasPrefix(r.Header.Get("Sec-Purpose"), "prefetch") {
+		return false
+	}
+	flash, err := r.Cookie(flashCookieName)
+	return err == nil && flash.Value != ""
+}
+
 func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Add header to indicate WebSocket availability
 	if h.config.WebSocketDisabled {
 		w.Header().Set("X-LiveTemplate-WebSocket", "disabled")
 	} else {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
+	}
+
+	if usesUpFlash(r) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	}
 
 	r, token, sent := h.takePageToken(r)

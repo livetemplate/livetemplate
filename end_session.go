@@ -39,6 +39,11 @@ import (
 // on: without a user ID, its Publish to SelfTopic is dropped, TriggerAction of its Session returns an error, and
 // its Async and Stream stop with its tab. A flash from before the sign-out goes away too.
 //
+// Over HTTP, the answer also tells the browser to forget the pages that it fetched before a click
+// (Clear-Site-Data: "prefetchCache"). CookieAuthenticator.SignIn and SignOut do this too. An app
+// that signs out without any of them sends this header itself. Else a different tab can show
+// such a page of the old user.
+//
 // EndSession does not remove a login cookie of the app. Do this in the same action, before or
 // after it. If an Authenticator gives all devices of a user one session group, as
 // CookieAuthenticator does, the session ends on all of them.
@@ -62,8 +67,18 @@ func (c *Context) EndSession() error {
 		if page, ok := c.flashSetter.(*connState); ok && end.where == endsInAction { // in Mount, it is for this page
 			page.dropFlash(page.carried)
 		}
+		c.forgetFetchedPages()
 	}
 	return err
+}
+
+// forgetFetchedPages tells the browser to drop the pages that it fetched before a click. They
+// show the old user. A browser or a proxy that does not know this value does nothing.
+func (c *Context) forgetFetchedPages() {
+	const name, value = "Clear-Site-Data", `"prefetchCache"`
+	if c.IsHTTP() && !slices.Contains(c.w.Header().Values(name), value) {
+		c.w.Header().Add(name, value)
+	}
 }
 
 // sessionLife is the time between two ends of a session. What started in a life that is over

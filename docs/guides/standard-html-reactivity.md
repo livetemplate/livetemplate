@@ -160,7 +160,7 @@ LiveTemplate is inspired by Phoenix LiveView but does not yet cover its full fea
 
 | Feature | LiveView | LiveTemplate | Notes |
 |---------|----------|-------------|-------|
-| **Live Navigation** | `push_navigate`, `push_patch` | Partial — `__navigate__` action covers same-handler query-string navigation (no reconnect). Different-handler nav still falls back to fetch or full page load. | See [Navigate Action](../references/navigate.md). |
+| **Live Navigation** | `push_navigate`, `push_patch` | Partial — `__navigate__` action covers same-handler query-string navigation (no reconnect). The browser loads a link to a different path. | See [Navigate Action](../references/navigate.md). |
 | **Stateful Components** | `LiveComponent` with own lifecycle | Stateless templates only | `{{template}}` invocations work but have no component-level state or event handling. |
 | **Streams** | `stream/3` for large lists | Not yet | LiveView streams handle large/infinite lists without keeping all items in server memory. Streaming-range rendering (PRs #366/#368/#369/#370) is the latest step toward this. |
 | **JS Commands** | `JS.push`, `JS.toggle`, `JS.show` | Partial | [`lvt-*` reactive attributes](../references/client-attributes.md) cover common cases (disable, add/remove class, set attribute) but aren't as composable as LiveView's server-defined JS chains. |

@@ -172,7 +172,7 @@ func writePage(w http.ResponseWriter, status int, tmpl *Template, state any, mes
 	}
 	page := buf.Bytes()
 	if loading != nil {
-		w.Header().Add("Vary", "Sec-Fetch-Dest, Referer, "+pageHeader)
+		w.Header().Add("Vary", "Sec-Fetch-User, Sec-Fetch-Dest, Referer, "+pageHeader)
 		if !isFetchedPage(loading) {
 			page = withReload(page, loading)
 		}

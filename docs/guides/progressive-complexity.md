@@ -200,7 +200,7 @@ Use the standard `<dialog>` element with `command`/`commandfor` for native modal
 
 ## 6. Navigation
 
-Links inside the LiveTemplate wrapper are auto-intercepted for SPA navigation:
+Use links as in any page:
 
 ```html
 <nav>
@@ -210,15 +210,15 @@ Links inside the LiveTemplate wrapper are auto-intercepted for SPA navigation:
 </nav>
 ```
 
-The framework fetches the page via `fetch()`, extracts the wrapper content, and replaces the DOM. No full page reload. Browser history (`pushState`) is updated automatically.
+The browser loads the page of a link to a different path. Chrome and Edge fetch it when the mouse button goes down, so it shows sooner.
 
-**Opt-out** for links that should navigate normally:
+A link that changes only the query updates the page over the open WebSocket, and the typed text stays:
 
 ```html
-<a href="/api/export.csv" download>Export</a>            <!-- download attr: skipped -->
-<a href="https://external.com">External</a>              <!-- different origin: skipped -->
-<a href="/legacy-page" lvt-nav:no-intercept>Old Page</a>       <!-- explicit opt-out -->
+<a href="?filter=done">Done</a>
 ```
+
+A link must not change data, because the browser can load its page before the click. Use a form with `method="post"`. See [Navigate Action Reference](../references/navigate.md#a-link-to-a-different-path).
 
 ---
 

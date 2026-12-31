@@ -1062,6 +1062,7 @@ func TestAsyncInMountOverHTTP(t *testing.T) {
 			{"JSON", "/?q=a", http.Header{"Accept": {"application/json"}, "Sec-Fetch-Dest": {"empty"}}, true},
 			{"no JavaScript", "/?q=a&lvt-wait=1", asPage, true},
 			{"no JavaScript, and the parameter is lost", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Referer": {"https://app.example/?q=a"}}, true},
+			{"link to the page itself", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-User": {"?1"}, "Referer": {"https://app.example/?q=a"}}, false},
 			{"browser from a page with a different query", "/?q=a", http.Header{"Sec-Fetch-Dest": {"document"}, "Referer": {"https://app.example/?q=b"}}, false},
 			{"browser", "/?q=a", asPage, false},
 			{"frame", "/?q=a", http.Header{"Sec-Fetch-Dest": {"iframe"}}, false},

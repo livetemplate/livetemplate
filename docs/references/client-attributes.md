@@ -126,12 +126,12 @@ Forms that should NOT be auto-intercepted (external URLs, downloads):
 </form>
 ```
 
-A link to another page of the app opens in the page, without a full load. The client leaves the click to the browser if Ctrl, Cmd, Shift or Alt is down, so Ctrl or Cmd with a click opens a new tab. It does nothing if a script of the page cancelled the click.
+A link that changes only the query updates the page over the open WebSocket. The browser loads every other link, and can fetch its page when the mouse button goes down. See [Navigate Action Reference](navigate.md#when-the-client-emits-it) for the rules.
 
-Links that should NOT be auto-intercepted (external pages, legacy routes):
+With `lvt-nav:no-intercept`, the browser loads the page also if only the query changes, and it does not fetch the page before the click:
 
 ```html
-<a href="/legacy-page" lvt-nav:no-intercept>Legacy Page</a>
+<a href="?format=print" lvt-nav:no-intercept>Print view</a>
 ```
 
 > **Note:** Use `lvt-form:no-intercept` on `<form>` elements and `lvt-nav:no-intercept` on `<a>` elements. These are semantically distinct: form interception vs. link/navigation interception.
@@ -163,7 +163,7 @@ The element nearest to the click wins. A click on Delete runs only `Delete()`, a
 
 - A submit button with its own `lvt-on:click` runs this action, and the form does not go out. Enter in a field still sends the form, if the form or the button has a name for its action. If not, Enter runs the action of the button.
 - A click on a label runs the action of its checkbox one time.
-- A link with `lvt-on:click` runs the action and opens its page.
+- A link with `lvt-on:click` runs the action and opens its page. If the link goes to the address of the page itself, only the action runs.
 
 Give each row that has a form or an action a `data-key`, and also a form that shows one record. An action can wait, for example for the pause of `lvt-mod:debounce`. Without the key, an update can show another record in the same element in the meantime. The action then has the id of that record. The key must not change when a new record gets its id.
 
@@ -1184,7 +1184,7 @@ A reset on `success`, `done` or `error` keeps the text that the user typed after
 | `lvt-form:preserve` | Keep form values after submit | `<form lvt-form:preserve>` |
 | `lvt-form:disable-with` | Button text during submit | `lvt-form:disable-with="Saving..."` |
 | `lvt-form:no-intercept` | Opt-out of form interception | `<form lvt-form:no-intercept>` |
-| `lvt-nav:no-intercept` | Opt-out of link interception | `<a lvt-nav:no-intercept>` |
+| `lvt-nav:no-intercept` | The browser follows the link, also if only the query changes. It does not fetch the page before the click | `<a lvt-nav:no-intercept>` |
 | `data-confirm` | Ask with the `confirm` dialog of the browser before a click or a submit. After No, nothing is sent | `<button name="delete" data-confirm="Delete this item?">` |
 
 ### Directive Attributes (`lvt-fx:`)

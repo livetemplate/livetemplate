@@ -157,9 +157,13 @@ func connectsLater(r *http.Request) bool {
 	return false
 }
 
-// isSamePage reports whether the browser comes from this address. Something between the browser
+// isSamePage reports whether the page loads itself again. Something between the browser
 // and core can remove waitParam, and a browser without JavaScript would then load the page forever.
+// The user can also click a link to the page, and then most browsers say that it was the user.
 func isSamePage(r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-User") == "?1" {
+		return false
+	}
 	from, err := url.Parse(r.Referer())
 	address := addressOf(r)
 	return err == nil && from.EscapedPath() == address.EscapedPath() && from.RawQuery == address.RawQuery

@@ -217,6 +217,7 @@ func (a *CookieAuthenticator) setCookie(ctx *Context, cookie *http.Cookie) error
 		slog.Warn("auth cookie is not Secure, so the browser will reject it; its name prefix needs HTTPS",
 			slog.String("cookie", cookie.Name))
 	}
+	ctx.forgetFetchedPages()
 	return ctx.SetCookie(cookie)
 }
 

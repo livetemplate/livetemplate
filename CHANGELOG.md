@@ -128,7 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - If your `Mount` or `OnConnect` already calls `Async`, this work now runs. Look for the warning "Async() calls in Mount" in your log.
   - `Mount` can run again after an action of the same page. So it must not put back a value from the address that an action changed. The new part has the code.
   - Where no result can come later, the work is a part of `Mount`, as the same call directly in `Mount`. This is so for an action over HTTP, the first request of the client without a WebSocket, a robot and a page on plain `http`. An error of the result is then an error of `Mount`.
-  - An answer with such a page has `Vary: Sec-Fetch-Dest, Referer, X-Lvt-Page`. Pages without `Async` in `Mount` have the same answer as before.
+  - An answer with such a page has `Vary: Sec-Fetch-User, Sec-Fetch-Dest, Referer, X-Lvt-Page`. Pages without `Async` in `Mount` have the same answer as before.
   - Without JavaScript, the browser loads the page again with `lvt-wait=1` in its address. Your code does not see this parameter. If your middleware checks the whole query, for example a signed address, it can refuse this address.
 - **The page of `WithInspect` lists the actions of an app, and times `Mount`.** The link "Show the actions and Mount" opens the list.
   - It has each action method that a browser can send, and says if the handler has `WithActionGuard`.
@@ -260,6 +260,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The browser can fetch the page of a link before the click.** The client of this release asks for this when the mouse button goes down. So `Mount` can run for a page that nobody opens. A link must not change data. `docs/references/navigate.md` has the rules and the links that it leaves out.
+  - The answers to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have the header `Clear-Site-Data: "prefetchCache"`. The browser then forgets the pages of the old user. **If your handler signs out without them, send this header yourself.** A browser that does not know it ignores it.
+  - If a flash waits, such a fetch gets the status 503, and `Mount` does not run. The browser loads the page at the click, so the user sees the flash. In the log of a proxy, this 503 is no error.
+- **A click on a link to the address of the page shows "Loading" at once,** if `Mount` calls `Async`. Core knows the click by the header `Sec-Fetch-User`. A browser that does not send it shows the page when the work is done, as before.
 - **With several servers, a restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the other servers in the same second. An app with `WithPubSubBroadcaster` has other servers. There, `Shutdown` now closes 100 pages or more over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages, the most `Mount` calls in one second went from 1,000 to 215.
   - In such an app, `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
   - An app without a broadcaster closes all pages at once, as before.

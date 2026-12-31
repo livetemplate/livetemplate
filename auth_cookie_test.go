@@ -291,6 +291,12 @@ func TestCookieAuthenticator_SignOut(t *testing.T) {
 	if raw := rec.Header().Get("Set-Cookie"); !strings.Contains(raw, "Max-Age=0") {
 		t.Errorf("Set-Cookie = %q, want Max-Age=0", raw)
 	}
+	if err := auth.SignIn(ctx, "next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.Header().Values("Clear-Site-Data"); len(got) != 1 || got[0] != `"prefetchCache"` {
+		t.Errorf("Clear-Site-Data = %q, want one time prefetchCache", got)
+	}
 
 	t.Run("Secure on HTTPS, so a __Host- cookie can be removed", func(t *testing.T) {
 		host := NewCookieAuthenticator("__Host-app_auth", signInLookup)
