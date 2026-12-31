@@ -35,6 +35,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
     - alternative: compare the time of the page with the time of the mark, as today | because: this needs the store, and M5i Phase F removes the store
 3. A page belongs to the last person that core made it for, and it stays until a different person comes or the session ends (`visitor.owns`). A user is the same person if the `Authenticator` gives the same ID. Then the page moves to the session that the browser has now, and keeps the typed text, the cursor and the scroll position.
     - If nobody is signed in now, only the session decides. A login that ran out ends no session, so the page works for nobody and keeps the hash of its last user. `Mount` and the actions then run without a user, as before M5k. If this user comes again, the page is his. If a different one comes, it goes
+    - If the session cookie went away too, the page goes, for example after a logout that deletes all cookies (ran, `TestSamePerson_LoginRanOut`)
     - alternative: the page becomes one of a guest, as in Phase F | because: it then went away at the next sign-in, with the text (ran, attack)
     - The hash of the user has no session in it | because: the page can move to a different session while nobody is signed in
     - A page of a different handler at the same address keeps its stamp too, for example for a different kind of login (ran, `TestSamePerson_OtherHandler`)
@@ -260,7 +261,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 
 - Audit: `visitor.owns`, `parsePageToken` and `hasNewUser`. In the client, `askWho` and `post`. In v0.39.12, a page whose login ran out works for nobody and keeps its text. If `Mount` sends a guest away, the page stays as it is (ran, Chrome).
 - Implementation: decisions 2, 3, 5, 11 and 15.
-- [x] `TestSamePerson_*` passes. Each of eleven planted faults makes one of its tests fail.
+- [x] `TestSamePerson_*` passes. Each of twelve planted faults makes one of its tests fail.
 - [x] `TestPerson` has two new steps: the login runs out (in the store, by time, in the browser), and all tabs connect again. It passes with 80 seeds, and finds five planted faults.
 - [x] The client tests fail without each of its three repairs.
 - [x] A page load, a click and a connect cost the same as before this phase. The differences are as large as those between two runs of the same code.

@@ -146,6 +146,7 @@ func TestSamePerson_LoginRanOut(t *testing.T) {
 		{"nothing", "alice", "yes"}, {"nothing", "bob", "no"}, {"nothing", "", "yes"},
 		{"connects", "alice", "yes"}, {"connects", "bob", "no"}, {"connects", "", "yes"},
 		{"signs out", "", "no"}, {"signs out", "bob", "no"},
+		{"loses all cookies", "", "no"}, {"loses all cookies", "alice", "yes"}, {"loses all cookies", "bob", "no"},
 	} {
 		for _, server := range []string{"same", "new"} {
 			t.Run(fmt.Sprintf("%s, %q comes, %s server", c.then, c.next, server), func(t *testing.T) {
@@ -153,7 +154,7 @@ func TestSamePerson_LoginRanOut(t *testing.T) {
 				b.extra = "me=alice"
 				tb, token := b.open(t)
 				b.extra = ""
-				if c.then != "nothing" {
+				if c.then == "connects" || c.then == "signs out" {
 					tb.wantOpen(t, "before the break")
 					_ = tb.ws.Close()
 					now, page := b.connect(t, token)
@@ -164,6 +165,10 @@ func TestSamePerson_LoginRanOut(t *testing.T) {
 					if res, _ := b.do(t, http.MethodPost, token, "lvt-action=set&note=x"); res.StatusCode != http.StatusOK {
 						t.Fatalf("a click of nobody gives %d", res.StatusCode)
 					}
+				}
+				if c.then == "loses all cookies" { // and loads a page
+					b = newJarBrowser(b.srv)
+					b.do(t, http.MethodGet, "", "")
 				}
 				if c.then == "signs out" {
 					b.login(h, "")()

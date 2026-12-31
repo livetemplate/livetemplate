@@ -578,8 +578,9 @@ func personOf(userID string) string {
 // session. If nobody is signed in, or if it is the page of a guest, only the session can tell who is
 // there: a login that ran out does not end it, and a sign-out does.
 //
-// The first page of a browser without the cookie has a session too, and nobody knows if the browser
-// takes it. A page with an id brought the cookie once.
+// Several first tabs of a guest get one name each, see isRaced. The first page of a browser without
+// the cookie has a session too, and nobody knows if the browser takes it. A page with an id brought
+// the cookie once.
 func (v visitor) owns(page pageToken) bool {
 	key, person := page.session(), page.person()
 	if v.userID != "" && person != guest {
@@ -590,6 +591,8 @@ func (v visitor) owns(page pageToken) bool {
 		return person == guest || !v.session.of.isOver(withoutCookie+person)
 	case key == v.session.key:
 		return true
+	case person != guest: // the session cookie went away too, for example at a logout that deletes all cookies
+		return false
 	case !v.hasCookie:
 		return page.id == ""
 	}
