@@ -1031,7 +1031,7 @@ Back and forward between two addresses of one document (`popstate`) take rule 6.
 2. Not for a link that can change data or that asks first (`NOT_EARLY`).
 3. When the press ends and no navigation follows within 0.1 seconds (`released`), or when the page leaves: remove the rule (`end`). Chrome then drops the pages that it fetched.
 4. When the user opens the link and no action ran since the press (`leaves`): use the fetched page. For each other navigation, remove the rule. If it goes to the pressed address, stop it and open the address in a later task (`open`). In the same task, Chrome still shows the fetched page.
-5. After each removal, add a new rule after the next frame (`addLater`). In the same task, a new rule brings the old pages back.
+5. Add the first rule at once. After each removal, add a new one after the next frame (`addLater`). In the same task, a new rule brings the old pages back.
 6. When a policy refuses the rule, or it throws: add no other rule in this page.
 7. On the server, a prefetch gets the status 503 if a flash waits, if the state has stored fields, or if the answer sets a cookie (`early_fetch.go :: liveHandler.leavesWithoutMount`, `earlyWriter`). The browser then loads the page at the click.
 
