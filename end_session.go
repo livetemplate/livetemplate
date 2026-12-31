@@ -922,8 +922,9 @@ func loginKey(cookies []string) string {
 }
 
 // endSession closes the tabs of a session in all handlers, and those of the same user without the
-// cookie. If the session has a first name, it also ends the other first names of this browser. They
-// have the same login, because a stranger can come at the same moment too. login is a loginKey.
+// cookie. If the session has a first name, it also ends the other first names of this browser. These
+// are of a user with the same cookies, because a stranger can come at the same moment too, and all
+// guests can have the same cookie of a banner. login is a loginKey.
 // tells is false for a message of a different server. For hasAnswer, see endedAt. The page
 // own runs nothing more, but it gets time for the answer to its request, which can lead to a
 // different page.
@@ -944,7 +945,7 @@ func (p *process) endSession(key, login string, tells, hasAnswer bool, own *sess
 			continue
 		}
 		for _, conn := range h.registry.GetAll() {
-			if isRaced(conn.Session, key) && loginKey(conn.Cookies) == login {
+			if conn.UserID != "" && isRaced(conn.Session, key) && loginKey(conn.Cookies) == login {
 				keys[conn.Session] = true
 			}
 		}

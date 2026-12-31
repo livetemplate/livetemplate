@@ -273,6 +273,16 @@ func TestSamePerson_BodyArrivesLate(t *testing.T) {
 // Two first tabs of a browser get two names. A sign-out in one ends the other, and not the tab of a
 // different user, or of a guest, who came at the same moment.
 func TestSamePerson_FirstTabsEndTogether(t *testing.T) {
+	t.Run("a guest signs in", func(t *testing.T) {
+		srv, _ := loginServer(t)
+		b, stranger := newJarBrowser(srv), newJarBrowser(srv)
+		b.extra, stranger.extra = "banner=closed", "banner=closed"
+		own, _ := b.open(t)
+		other, _ := stranger.open(t)
+		b.do(t, http.MethodPost, "", "lvt-action=login&name=alice")
+		own.wantClosed(t, "the tab of the guest")
+		other.wantOpen(t, "a different guest with the same cookie")
+	})
 	for _, way := range []string{"hook", "SignOut"} {
 		t.Run(way, func(t *testing.T) {
 			srv, h := loginServer(t)

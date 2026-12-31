@@ -42,7 +42,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
     - alternative: the page goes when the session changes, as in Phases A to D | because: a user whose login ran out, and who signed in again, lost the text in his other tabs (ran, attack)
     - alternative: `SignIn` and the hook decide who stays | because: the hook does not know who signs in, and a sign-out can come before the tab asks. So the tab asks when it comes back
     - A page of a guest has only its session. If only the user is new and nobody ended the session, core accepts it. An app with its own login that does not call the hook at the sign-in then keeps the open tabs
-    - Several first tabs of a browser get one name each, and the last one wins. No session ended there. So a guest keeps a page if its first name is at most 30 seconds older or newer than the first name of now. That session must not be over. A sign-out in one of these tabs also ends the first names of the others, if they came with the same login cookies (ran, `TestSamePerson_FirstTabsEndTogether`)
+    - Several first tabs of a browser get one name each, and the last one wins. No session ended there. So a guest keeps a page if its first name is at most 30 seconds older or newer than the first name of now. That session must not be over. A sign-out in one of these tabs also ends the first names of the others, if they are of a user and came with the same cookies (ran, `TestSamePerson_FirstTabsEndTogether`)
     - The first page of a new browser gets a stamp too, because it comes together with the cookie. If the browser refuses the cookie, core does not refuse this page (ran)
     - A refused WebSocket closes with the code 4001, and a request gets the status 410 with `X-Lvt-Ended`
 4. Core remembers in memory that a session is over. A request with the old cookie gets a new name.
@@ -261,7 +261,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 
 - Audit: `visitor.owns`, `parsePageToken` and `hasNewUser`. In the client, `askWho` and `post`. In v0.39.12, a page whose login ran out works for nobody and keeps its text. If `Mount` sends a guest away, the page stays as it is (ran, Chrome).
 - Implementation: decisions 2, 3, 5, 11 and 15.
-- [x] `TestSamePerson_*` passes. Each of twelve planted faults makes one of its tests fail.
+- [x] `TestSamePerson_*` passes. Each of thirteen planted faults makes one of its tests fail.
 - [x] `TestPerson` has two new steps: the login runs out (in the store, by time, in the browser), and all tabs connect again. It passes with 80 seeds, and finds five planted faults.
 - [x] The client tests fail without each of its three repairs.
 - [x] A page load, a click and a connect cost the same as before this phase. The differences are as large as those between two runs of the same code.
@@ -310,7 +310,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - **Several people with one user ID.** They are one person for core, also at one browser. This is also so for two `Authenticator`s at one address that give the same ID to two people. The docs say it.
 - **Values that are not stored start again in the other tabs of a user who signs in again.** The tab connects again, as after a break of the network. Typed text and fields with `lvt:"persist"` stay.
 - **A click in the few milliseconds before the WebSocket closes.** The browser can drop it, as at each other close. The part for the new connection repairs it.
-- **Two first tabs of a guest without a cookie of the app.** If he signs out in one, the other one stays. Core cannot tell him from a different guest of the same moment.
+- **Two first tabs of a guest.** If he signs out in one, the other one stays. Core cannot tell him from a different guest of the same moment.
 - **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap, also after the Back button. The page shows its old text until then, or until the next click (ran). The docs say it.
 - **The same sign-out, if its answer needs more than 15 seconds.** Tab 2 then stays signed in until the next page of core loads. An app that deletes the login in its store first does not have this gap (read).
 - **A WebSocket at a different host than the page.** It gets no session cookie, so core finds the tab only by its login cookie. With it, the tab closes (ran). Without it, the tab stays open until a page of the new session opens (read). The docs say it.
