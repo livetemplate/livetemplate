@@ -89,6 +89,14 @@ type socket struct {
 // what middleware and a router do around the handler are right for each action.
 func (h *liveHandler) handleWebSocket(w http.ResponseWriter, r *http.Request, token pageToken) {
 	if !h.enter() {
+		// The program still runs, so maybe only a different app in it ended, or a test.
+		if h.isDown.Load() && h.process.closing.Load() == 0 {
+			h.warnDown.Do(func() {
+				slog.Warn("A page gets no live updates, because Shutdown already closed its handler",
+					slog.String("component", "live_handler"),
+					slog.String("path", r.URL.Path))
+			})
+		}
 		http.Error(w, "Service is shutting down", http.StatusServiceUnavailable)
 		return
 	}

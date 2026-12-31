@@ -230,16 +230,27 @@ The longest a handler waits in `Shutdown` for its connections to close, before i
 Call `livetemplate.Shutdown` before `Shutdown` of the `http.Server`, because the server does not wait for WebSockets:
 
 ```go
-ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 defer cancel()
-err := errors.Join(livetemplate.Shutdown(ctx), server.Shutdown(ctx))
+pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second)
+defer pagesCancel()
+err := errors.Join(livetemplate.Shutdown(pagesCtx), server.Shutdown(ctx))
 ```
 
-`livetemplate.Shutdown` closes the pages of all handlers of the program at the same time. It finds each handler that `Handle` made, also behind middleware, in a type of your app or in a library. The method `Shutdown` of a handler closes only the pages of this handler.
+`livetemplate.Shutdown` closes the pages of all handlers of the program at the same time. It finds each handler that `Handle` made, also behind middleware, in a type of your app or in a library. Call `server.Shutdown` directly after it, and do other work after both. In the time between them, a handler that your app makes can open pages, and the restart cuts them.
 
-It waits until no action runs on these pages. `server.Shutdown` waits for the actions over HTTP. If the time is over before that, `errors.Is(err, context.DeadlineExceeded)` is true.
+The server has 5 seconds more than the pages. A form over HTTP can start until all pages are closed, so with one time for both, a restart could cut it.
+
+In two cases, call the method `Shutdown` of your handlers:
+
+- **Parallel tests, or two apps in one process.** The function closes the pages of all of them. Later WebSockets of these handlers get a 503, and the log says it one time for each handler.
+- **A type of your app with its own method `Shutdown`.** The function does not call your method, so call it yourself.
+
+The function waits until no action runs on these pages. `server.Shutdown` waits for the actions over HTTP. If the time is over before that, `errors.Is(err, context.DeadlineExceeded)` is true.
 
 Do not wait for it in an action on a WebSocket, because it waits for this action. If a button of your app ends the program, send the signal to end from the action.
+
+A restart also cancels the work of [`Async`](api-reference.md#async). Put work that must end, such as a payment, into the action itself or into a background job.
 
 `Shutdown` refuses new WebSockets from the start, and closes all open pages at once.
 

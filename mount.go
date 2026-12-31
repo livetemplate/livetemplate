@@ -95,9 +95,11 @@ type LiveHandler interface {
 	// The function [Shutdown] does this for all handlers of the program at the same time.
 	//
 	// Example usage with http.Server:
-	//   ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	//   ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	//   defer cancel()
-	//   handler.Shutdown(ctx)
+	//   pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second)
+	//   defer pagesCancel()
+	//   handler.Shutdown(pagesCtx)
 	//   server.Shutdown(ctx)
 	Shutdown(ctx context.Context) error
 
@@ -253,6 +255,7 @@ type liveHandler struct {
 	isDown          atomic.Bool    // as shutdownDone
 	closeBy         time.Time      // when the last page gets its close message, with shutdownMu
 
+	warnDown        sync.Once // see handleWebSocket
 	warnNoReadLimit sync.Once
 	warnWriteLimit  sync.Once
 

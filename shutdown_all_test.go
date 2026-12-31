@@ -163,8 +163,10 @@ func runProgram() {
 }
 
 // TestShutdownRefuses: during the call, no handler opens a WebSocket, also one without a page
-// and one that the app makes in the meantime. After it, a new handler works.
+// and one that the app makes in the meantime. After it, a new handler works, and the log says one
+// time that an old one does not.
 func TestShutdownRefuses(t *testing.T) {
+	logs := captureSlog(t)
 	p, app := &process{}, newStopApp()
 	busyURL, idleURL := serve(t, app.handle(t, p)), serve(t, app.handle(t, p))
 	busy := dialTab(t, busyURL, nil)
@@ -199,7 +201,16 @@ func TestShutdownRefuses(t *testing.T) {
 	if err := receive(t, "the end of Shutdown", down); err != nil {
 		t.Error(err)
 	}
-	wantNoSocket(t, "the old handler", idleURL)
+	const warning = "Shutdown already closed its handler"
+	if strings.Contains(logs.String(), warning) {
+		t.Errorf("a warning during Shutdown:\n%s", logs)
+	}
+	for range 2 {
+		wantNoSocket(t, "the old handler", idleURL)
+	}
+	if n := strings.Count(logs.String(), warning); n != 1 {
+		t.Errorf("%d warnings that a handler has no live updates, want 1:\n%s", n, logs)
+	}
 
 	// A test program starts the app again.
 	dialTab(t, serve(t, app.handle(t, p)), nil)

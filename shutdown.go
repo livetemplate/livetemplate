@@ -27,12 +27,19 @@ const (
 
 // Shutdown closes the pages of all handlers of the program at the same time, and waits until
 // no action runs on them. It finds each handler that Handle made, also behind middleware, in a
-// type of the app or in a library. Call it before Shutdown of the http.Server, which waits for
-// the actions over HTTP but not for WebSockets:
+// type of the app or in a library. Call it directly before Shutdown of the http.Server, which
+// waits for the actions over HTTP but not for WebSockets. An action over HTTP can start until all
+// pages are closed, so the server has 5 seconds more:
 //
-//	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+//	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 //	defer cancel()
-//	err := errors.Join(livetemplate.Shutdown(ctx), server.Shutdown(ctx))
+//	pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second)
+//	defer pagesCancel()
+//	err := errors.Join(livetemplate.Shutdown(pagesCtx), server.Shutdown(ctx))
+//
+// It closes the pages of all apps in the process. Parallel tests, or two apps in one process, use
+// the method Shutdown of each handler. If a type of the app around a handler has its own method
+// Shutdown, this method is not called.
 //
 // Each handler closes as with [LiveHandler], and has its own WithShutdownTimeout. For the
 // groups, the pages of all handlers with a PubSub broadcaster count together. If a time limit

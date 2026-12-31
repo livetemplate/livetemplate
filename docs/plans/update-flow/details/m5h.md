@@ -161,12 +161,12 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - alternative: groups with one server too | because: a page was then without a WebSocket for 4.4 seconds, and the slowest for 12.6 seconds (ran 3 times). The old server refuses a page that connects again, and each refusal makes the next wait longer
     - Fly sends SIGINT and ends a program after 5 seconds, if `fly.toml` has no `kill_timeout` (read in its docs, 2026-12-31). The limit is 300 seconds, and the value is a number
     - The templates of lvt give 70 seconds: `kill_timeout` for Fly, `terminationGracePeriodSeconds` for Kubernetes and `stop_grace_period` for Docker Compose. DigitalOcean waits 120 seconds without a setting (read)
-    - because: `main.go` gives the actions 30 seconds, and the background jobs 30 seconds more. With 30 seconds, as the plan said before, the host ends the program at the same moment as its own limit. Decided by the session of 2026-12-31
-20. The app must close its pages before `Shutdown` of its HTTP server. The generated `main.go` of all kits does it with `livetemplate.Shutdown(ctx)` (decision 28), and lvtpb does it when PocketBase ends.
+    - because: `main.go` gives the pages 30 seconds, the HTTP server 5 more (decision 28), and then the background jobs 30. The sum is 65. With 30 seconds, as the plan said before, the host ends the program at the same moment as its own limit. Decided by the session of 2026-12-31
+20. The app must close its pages before `Shutdown` of its HTTP server. The generated `main.go` of all kits does it with `livetemplate.Shutdown` (decision 28), and lvtpb does it when PocketBase ends.
     - because: Go does not close a WebSocket in `Shutdown` of the HTTP server. With 200 open pages and 10 running actions, it returned at once. All 200 pages were cut, and 0 of 10 actions ended. With the handler first, 200 of 200 pages got the close code 1001, and 10 of 10 actions ended (ran 3 times, 2026-12-30)
     - alternative: core calls `RegisterOnShutdown` by itself | because: `Shutdown` does not wait for these functions. The result was the same as without it: 200 pages cut and 0 of 10 actions (ran 3 times, 2026-12-30). Core does not know another way to hold the program
-    - An app from an older lvt needs one line and its import: `_ = livetemplate.Shutdown(ctx)` before `srv.Shutdown(ctx)` (ran for the three kits, 2026-12-31). An app with PocketBase needs only the new lvtpb
-    - lvtpb closes the pages before PocketBase stops its server, because PocketBase waits only 1 second for it. It also waits for the actions over HTTP. So analytics, backup and database end after the last action (ran)
+    - An app from an older lvt needs the new end of `main`, which the README of lvt has as one block (ran for the three kits, 2026-12-31). Only the call is not enough: the old `os.Exit(1)` leaves the database open. An app with PocketBase needs only the new lvtpb
+    - lvtpb closes the pages before PocketBase stops its server, because PocketBase waits only 1 second for it. It also waits for the actions over HTTP, also for one that starts after the signal. So analytics, backup and database end after the last action (ran)
     - If the time is over, `main.go` returns and does not call `os.Exit(1)`. So the database closes, and Litestream sends its last data. The status is then 0, and it was 1. Decided by the session of 2026-12-31
 
 28. `livetemplate.Shutdown(ctx)` closes the pages of all handlers of the program at the same time, and waits until no action runs on them. The method `Shutdown` of one handler stays. Owner, 2026-12-31.
@@ -176,13 +176,17 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - **How core knows the handlers.** `Handle` already puts each one into `end_session.go :: process`, with a weak pointer. So the list holds no handler, page or store in memory (ran). With 10,000 handlers, the memory is the same as before this function (ran, a program of its own)
     - **A new handler during the call** refuses WebSockets with 503, as the others do. It works after the call returned, so no handler stays closed for ever (ran). `enter` looks at a counter of the calls that run
       - alternative: shut down a new handler too | because: it then stays closed, for example in the next test
-      - A handler that the app makes between this call and `srv.Shutdown` accepts pages (read). lvtpb makes handlers late, so it has a mark of its own
+      - A handler that the app makes between this call and `srv.Shutdown` accepts pages, and the restart cuts them (ran). So the docs say to call `srv.Shutdown` directly after it. lvtpb makes handlers late, so it has a mark of its own
+    - **The server has 5 seconds more than the pages.** A form over HTTP can start until all pages are closed. With one time for both, a restart cut a form that came near the end (ran, `TestGeneratedAppShutdown`)
+      - alternative: 5 seconds that start after the pages | because: if the pages close at once, a form of 9 seconds is then cut (ran). Today such a form has all 30 seconds
+    - **It closes the pages of all apps in the process.** Two apps in one process and parallel tests use the method. If a page connects to a handler after its end, the log has one warning for this handler (ran)
+    - The method `Shutdown` of a type of the app around a handler is not called (ran). The docs say it
     - **An action over HTTP runs**, as with the method (ran, `TestFileActionEnds`), because `Shutdown` of the HTTP server waits for it. Only a WebSocket gets 503
     - **Errors:** `errors.Join`, with one line for each different error and not one for each handler. `WithShutdownTimeout` of each handler counts. A program without a handler gives no error (ran)
     - **An action on a WebSocket that calls it** waits for itself until the time is over (ran), and for ever without a limit (read). The method does the same. An action over HTTP does not wait for itself (ran)
     - **The groups of decision 19 count for the program.** Without this, 20 handlers with 50 pages each close 1,000 pages at once. Each handler starts at its own part of the 5 seconds, so 1,000 handlers with one page are spread too (ran)
       - A handler without a broadcaster closes at once, as before. Its pages do not count (ran)
-    - **lvtpb closes only its own handlers.** PocketBase runs the same hook when a test app ends (read), so one test would close the pages of a different test. Pages that a developer adds beside lvtpb need a call of the function
+    - **lvtpb closes only its own handlers.** PocketBase runs the same hook when a test app ends (read), so one test would close the pages of a different test. For pages beside lvtpb, the developer calls the method in a hook with the priority -10000. With the default priority, PocketBase stops its server first (ran)
 
 21. The memory limit of a container moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). The `kill_timeout` of decision 19 stays in M5.
 
@@ -274,11 +278,11 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Implementation: decisions 19, 20 and 28.
 - [x] `/simplify` on the diff of core.
 - [x] `/simplify` on the diff of lvt. One pass in one session, not the usual four reviews side by side (2026-12-31).
-- [ ] `/simplify` for decision 28. One session read the diff of the code for it and changed nothing (2026-12-31). The tests are not checked.
+- [x] `/simplify` for decision 28, with the tests, in core, lvt and docs. One pass in one session, not the usual four reviews side by side (2026-12-31).
 - [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep. Without a broadcaster, all 1,000 pages are told at once.
 - [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
 - [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
-- [x] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs on each page, also behind `RequireAuth` and on a detail URL. Each action ends, and each open page gets the close code 1001. The same for an app with PocketBase, with an action over HTTP too.
+- [x] `TestGeneratedAppShutdown` (new, lvt): an app of each kit gets the signal to end while an action runs on each page, also behind `RequireAuth` and on a detail URL. Each action ends, and each open page gets the close code 1001. The same for an app with PocketBase. An action over HTTP ends too, also one that starts after the signal. The test finds these faults: the server first, one time for both, 5 seconds that start after the pages, and no call.
 - [x] `TestShutdownPages` and `TestInjectRoute_InMiddleware` (new, lvt): a page that somebody opens during the end, and a sign-in around a page with middleware of the app.
 - [x] `TestRestartOfProgram` (new): a real program gets SIGTERM while an action runs on each handler. The handlers are plain, behind middleware and in a type of the app.
 - [x] `TestShutdownRefuses`, `TestShutdownErrors`, `TestShutdownInAnAction`, `TestShutdownInGroupsOfAllHandlers` and `TestShutdownFreesHandlers` (new): the points of decision 28. The tests found each of 11 planted faults.
@@ -321,6 +325,9 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 
 ## Known gaps
 
+- A sign-out during the end misses the store of a handler that already ended (ran, 3 of 3, with the method too). If the app has two lasting stores, a field of the person can come back after the restart. The repair comes after M5k.
+- A `Changed` during the end is lost if only a handler that already ended has the broadcaster (ran, 3 of 3, with the method too). The repair comes after M5k.
+- lvtpb does not wait for an action over HTTP on a page that the developer adds beside it. PocketBase gives it 1 second (ran). It is a question to the owner.
 - An action over HTTP can end after all pages closed and before `srv.Shutdown` returns. If it calls `Changed`, the other servers do not hear it, and their pages stay old (ran, 3 of 3, with the method too). Repair: such an action sends its change itself and waits for it.
 - `Handle` starts a goroutine that ends only when the handler shuts down. It holds the handler, about 5 KB. So an app that calls `Handle` for each request loses this memory. A goroutine with a weak pointer would repair it. But `EndSession` would then miss the store of a handler that is gone (read). M5k takes this step away from the sign-out, so the repair fits after it.
 - After a refused WebSocket, the client loses a click until the JSON of the page is there ("No transport available" in the console, ran in Chrome). With several servers, a restart in groups can make this more frequent: a load balancer can send a page back to the old server, which refuses for up to 5 seconds. Phase C of [M5d](m5d.md) must repair it, before a release has the groups.
