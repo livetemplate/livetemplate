@@ -70,7 +70,7 @@ Use `ctx.IsHTTP()` to check which transport is active in an action method.
 
 | Limitation | Detail | Workaround |
 |-----------|--------|-----------|
-| `ctx.ValidateForm()` merges all forms in a template into one schema | `ExtractFormSchema` builds a single schema for the whole template, so multiple distinct forms share one rule set | Use `ctx.BindAndValidate()` with struct tags for per-form rules |
+| `ctx.ValidateForm()` merges all forms in a template into one schema | `ExtractFormSchema` builds a single schema for the whole template, so multiple distinct forms share one rule set. Core does not check the value of a checkbox with the rules of a text field. If the `value` of that checkbox comes from the template, core cannot tell the two apart. The text field then keeps only the checks for `required`, `type="email"` and `type="url"` | Use `ctx.BindAndValidate()` with struct tags for per-form rules |
 | `formnovalidate` skip needs an empty-value button on the no-JS tier | The no-JS submitter is identified by its empty-value form field, so a `formnovalidate` button carrying a `value` isn't recognized as the submitter without JavaScript (JS tiers send an explicit submitter and are unaffected) | Omit `value` on no-JS draft buttons, or skip validation explicitly in the action |
 
 ---
