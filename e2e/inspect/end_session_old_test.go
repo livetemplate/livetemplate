@@ -231,6 +231,9 @@ func TestEndSession_TabThatSlept(t *testing.T) {
 					time.Sleep(6 * time.Second) // longer than each timer of the page
 					waitFor(t, old, "the tab after the break", ready)
 					saved := a.taken()
+					for end := time.Now().Add(5 * time.Second); !ends && !strings.Contains(before+saved, "PRIVATE") && time.Now().Before(end); saved += a.taken() {
+						time.Sleep(100 * time.Millisecond) // the tab connected a moment ago
+					}
 					t.Logf("saved before: %s; after: %s; the tab sent the text over %q", before, saved, sent.list())
 					if !ends {
 						if !eval[bool](t, old, hasPrivate) || !strings.Contains(before+saved, `alice has "PRIVATE`) {
