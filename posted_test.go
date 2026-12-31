@@ -485,48 +485,33 @@ func TestClickDuringUpload(t *testing.T) {
 	}
 }
 
-// A form with a small file needs one read and one write of the store, also while other
-// sessions save. It reads again if the body was slow, or if its own session saved meanwhile.
+// A form with a file reads the stored fields two times: before the body to check the right, and
+// after it for the action. It writes them one time, and it sees what a click saved meanwhile.
 func TestFileFormCalls(t *testing.T) {
 	store := newAppStore()
 	s := newFileServer(t, WithSessionStore(store))
-	p := loadPageOf(t, s.Server, "/", "g1")
-	send := func(pause time.Duration, meanwhile func()) (gets, sets int32) {
+	p, same := loadPageOf(t, s.Server, "/", "g1"), loadPageOf(t, s.Server, "/", "g1")
+	send := func(name string, meanwhile func()) (gets, sets int32) {
 		data, contentType := fileForm("save", "a.txt", 5000)
 		body := &slowBody{rest: bytes.NewReader(data), start: 200, wait: make(chan struct{})}
 		gets, sets = store.gets.Load(), store.sets.Load()
 		go func() {
 			time.Sleep(20 * time.Millisecond) // the server has the start of the body
 			meanwhile()
-			time.Sleep(pause)
 			close(body.wait)
 		}()
 		got := p.sendFile(t.Context(), body, contentType, 0)
-		wantStatus(t, "a form with a file", got, http.StatusOK)
+		wantStatus(t, name, got, http.StatusOK)
 		p.token = cmp.Or(got.header.Get(pageHeader), p.token)
 		receive(t, "the path", s.c.paths)
 		return store.gets.Load() - gets, store.sets.Load() - sets
 	}
-	other := "g2"
-	for savesOf(other) == savesOf("g1") {
-		other += "x"
+	send("the first one", func() {}) // core also asks one time if the session ended
+	if gets, sets := send("alone", func() {}); gets != 2 || sets != 1 {
+		t.Errorf("%d reads and %d writes, want 2 and 1", gets, sets)
 	}
-	quick := 0
-	for range 20 { // a busy computer can need more than 100 ms
-		savesOf(other).Add(1)
-		if gets, sets := send(0, func() { savesOf(other).Add(1) }); gets == 1 && sets == 1 {
-			quick++
-		}
-	}
-	if quick == 0 {
-		t.Error("a form with a small file never needs only one read and one write")
-	}
-	if gets, _ := send(quickBody, func() {}); gets != 2 {
-		t.Errorf("a slow body: %d reads, want 2", gets)
-	}
-	same := loadPageOf(t, s.Server, "/", "g1")
-	if gets, sets := send(0, func() { same.post(t, "/", "setNote", "note", "in the meantime") }); gets != 3 || sets != 2 {
-		t.Errorf("a save of the same session: %d reads and %d writes with its own ones, want 3 and 2", gets, sets)
+	if gets, sets := send("beside a click", func() { same.post(t, "/", "setNote", "note", "in the meantime") }); gets != 3 || sets != 2 {
+		t.Errorf("beside a click: %d reads and %d writes with its own ones, want 3 and 2", gets, sets)
 	}
 }
 
@@ -557,8 +542,8 @@ func TestFileAfterMount(t *testing.T) {
 	}
 }
 
-// The store goes back to older data while the body arrives. The action then runs on the newer
-// data that it has, and gives it back to the store. A change that came later still counts.
+// The store goes back to older data while the body arrives. The action then runs on what the store
+// has, as each action over HTTP. A change that came later counts.
 func TestFileWithAnOlderStore(t *testing.T) {
 	for name, store := range storesWithCopy(t) {
 		for _, later := range []bool{false, true} {
@@ -582,7 +567,7 @@ func TestFileWithAnOlderStore(t *testing.T) {
 				go func() { done <- p.sendFile(context.Background(), body, contentType, 0) }()
 				time.Sleep(50 * time.Millisecond) // the server has the start of the body
 				restore()
-				want := "new"
+				want := "old"
 				if later {
 					p.post(t, "/", "setNote", "note", "later")
 					want = "later"
@@ -592,11 +577,7 @@ func TestFileWithAnOlderStore(t *testing.T) {
 				got := receive(t, "the answer", done)
 				wantStatus(t, "the file", got, http.StatusOK)
 				wantIn(t, "the answer", got.body, "after ["+want+"]")
-				html := s.html(t)
-				wantIn(t, "the store", html, "note-"+want+"-file")
-				if !later {
-					wantIn(t, "the store", html, "kept-new")
-				}
+				wantIn(t, "the store", s.html(t), "note-"+want+"-file")
 			})
 		}
 	}
@@ -965,14 +946,8 @@ func TestPostedTwice(t *testing.T) {
 			first := p.saveFile(action, n)
 			runs, kept := s.c.runs.Load(), files()
 			second := p.saveFile(action, n)
-			if first.status == http.StatusOK && action != "leave" { // the browser already knows the place of the update
-				first.status = http.StatusNoContent
-				if action == "save" {
-					first.header.Set(doneHeader, "1")
-				}
-			}
-			if first.status != second.status || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
-				first.header.Get(doneHeader) != second.header.Get(doneHeader) {
+			if first.status != second.status || first.body != second.body || first.header.Get(locationHeader) != second.header.Get(locationHeader) ||
+				first.header.Get(placeHeader) != second.header.Get(placeHeader) {
 				t.Errorf("the second answer is %v, want %v", second, first)
 			}
 			if got := s.c.runs.Load(); got != runs {
@@ -989,9 +964,9 @@ func TestPostedTwice(t *testing.T) {
 	}
 	// After a redirect with status 307 or 308, the browser sends the form to the new address.
 	runs := s.c.runs.Load()
-	for _, want := range []int{http.StatusOK, http.StatusNoContent} {
+	for range 2 {
 		body, contentType := fileForm("save", "a.txt", 5)
-		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 1), want)
+		wantStatus(t, "a different address", p.sendFileTo(t.Context(), "/other", bytes.NewReader(body), contentType, 1), http.StatusOK)
 	}
 	if got := s.c.runs.Load(); got != runs+1 {
 		t.Errorf("the method ran %d times for a different address, want 1", got-runs)
@@ -1438,11 +1413,11 @@ func TestPostedTo307(t *testing.T) {
 					}
 					at = next.String()
 				}
-				for _, status := range []int{http.StatusOK, http.StatusNoContent} { // the second one is a request that the browser repeats
+				for i := range 2 { // the second one is a request that the browser repeats
 					body, contentType := fileForm("save", "a.txt", 5)
 					got := p.sendFileTo(t.Context(), at, bytes.NewReader(body), contentType, 1)
-					wantStatus(t, "the last step", got, status)
-					if status == http.StatusOK {
+					wantStatus(t, "the last step", got, http.StatusOK)
+					if i == 0 {
 						wantIn(t, "the update", asText(ws.brought(t, "the last step", got)), "note-ready")
 					}
 				}
@@ -1601,14 +1576,14 @@ func TestPostedToOwnPage(t *testing.T) {
 			wantIn(t, "the click", asText(ws.update(t)), "open")
 
 			var update map[string]any
-			for _, done := range []string{"", "1"} { // the second one is a request that the browser repeats
+			for i := range 2 { // the second one is a request that the browser repeats
 				got := p.saveTo(t, 1, test.to)
-				if done == "" {
+				if i == 0 {
 					update = ws.brought(t, "the file", got)
 				} else {
-					wantStatus(t, "the repeated request", got, http.StatusNoContent)
+					wantStatus(t, "the repeated request", got, http.StatusOK)
 				}
-				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != done || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
+				if got.header.Get(addressHeader) != test.address || got.header.Get(doneHeader) != "" || got.header.Get(locationHeader) != "" || strings.Contains(fmt.Sprint(got.header["Set-Cookie"]), "flash") {
 					t.Errorf("the headers are %v", got.header)
 				}
 			}

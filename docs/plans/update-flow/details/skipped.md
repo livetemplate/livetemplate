@@ -86,3 +86,4 @@ A second reader checked the rows, except those marked "one reader".
 | 37 | Do sessions, `Context` and lost pushes get a milestone after M5, or are they left out on purpose? | Medium | Open |
 | 38 | Go in the browser for Merge and Render. Look again after M4, only if the Go and TypeScript versions keep drifting. | Low | Open |
 | 39 | One moved row in a sorted list sends the key of every row. A message that should disappear needs a timer in the app. | Low | Open |
+| 40 | With PocketBase, a person who leaves a team can still see its rows on a page that is already open, until this page loads again. The owner accepted it for M5 on 2026-12-30. | High | Planned in: the release of lvt after M5 ([M5i](m5i.md#pocketbase-with-go-types-after-m5)) |

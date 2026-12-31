@@ -1012,77 +1012,6 @@ func TestWebSocketDisabled_WithPEDisabled(t *testing.T) {
 	}
 }
 
-func TestWebSocketDisabled_DiffOptimization(t *testing.T) {
-	handler := newWSDisabledHandler(t)
-
-	// Step 1: GET to create session
-	req := httptest.NewRequest("GET", "/", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	cookie := extractSessionCookie(rec)
-	if cookie == nil {
-		t.Fatal("Expected session cookie to be set")
-	}
-
-	// Step 2: First POST — should include statics ("s" key) since it's the
-	// first message of this browser
-	form := url.Values{}
-	form.Set("lvt-action", "Increment")
-	req = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	req.AddCookie(cookie)
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("First POST: expected status 200, got %d", rec.Code)
-	}
-
-	var firstResp map[string]interface{}
-	if err := json.NewDecoder(rec.Body).Decode(&firstResp); err != nil {
-		t.Fatalf("First POST: failed to decode JSON: %v", err)
-	}
-
-	firstTree, ok := firstResp["tree"].(map[string]interface{})
-	if !ok {
-		t.Fatal("First POST: expected 'tree' to be an object")
-	}
-
-	if !moveToTable(firstTree) {
-		t.Error("First POST: expected statics ('s' key) in tree for initial render")
-	}
-
-	// Step 3: Second POST — should NOT include statics (diff only)
-	form = url.Values{}
-	form.Set("lvt-action", "Increment")
-	req = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	req.AddCookie(cookie)
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("Second POST: expected status 200, got %d", rec.Code)
-	}
-
-	var secondResp map[string]interface{}
-	if err := json.NewDecoder(rec.Body).Decode(&secondResp); err != nil {
-		t.Fatalf("Second POST: failed to decode JSON: %v", err)
-	}
-
-	secondTree, ok := secondResp["tree"].(map[string]interface{})
-	if !ok {
-		t.Fatal("Second POST: expected 'tree' to be an object")
-	}
-
-	if moveToTable(secondTree) {
-		t.Error("Second POST: expected NO statics in tree (diff optimization); got statics — this means the page of the session was not kept")
-	}
-}
-
 func TestWebSocketDisabled_GETReturnsJSONForJSClient(t *testing.T) {
 	handler := newWSDisabledHandler(t)
 
@@ -1211,102 +1140,26 @@ func TestWebSocketDisabled_MultiTabDiffCorrectness(t *testing.T) {
 // HTTP Page Sweep Tests
 // ============================================================================
 
-func TestHTTPPageSweep_CleansStaleEntries(t *testing.T) {
+// With stored fields, a tab goes when the store does not have its session any more.
+func TestHTTPPageSweep(t *testing.T) {
 	store := NewMemorySessionStore()
 	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
+	h := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{})).(*liveHandler)
+	gone, stays := openPlainTab(t, h, ""), openPlainTab(t, h, "")
+	gone.act("increment", nil)
+	stays.act("increment", nil)
 
-	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
+	mustDelete(t, store, gone.cookies["livetemplate-id"])
+	h.sweepStaleHTTPPages()
 
-	lh := handler.(*liveHandler)
-
-	// Step 1: GET to create session
-	req := httptest.NewRequest("GET", "/", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	cookie := extractSessionCookie(rec)
-	if cookie == nil {
-		t.Fatal("Expected session cookie")
+	if isFullPage(stays.act("increment", nil)) {
+		t.Error("the tab of a session in the store lost its copy")
 	}
-
-	// Step 2: POST to populate httpPages cache
-	form := url.Values{}
-	form.Set("lvt-action", "Increment")
-	req = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	req.AddCookie(cookie)
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	// Verify cache entry exists
-	if _, ok := lh.httpPages.Load(cookie.Value); !ok {
-		t.Fatal("Expected httpPages cache entry after POST")
-	}
-
-	// Step 3: Delete session from store (simulates expiry)
-	mustDelete(t, store, cookie.Value)
-
-	// Step 4: Run sweep
-	lh.sweepStaleHTTPPages()
-
-	// Step 5: Verify cache entry was cleaned up
-	if _, ok := lh.httpPages.Load(cookie.Value); ok {
-		t.Error("Expected httpPages cache entry to be swept after session deletion")
-	}
-}
-
-func TestHTTPPageSweep_PreservesActiveSessions(t *testing.T) {
-	store := NewMemorySessionStore()
-	tmpl, err := New("test", WithWebSocketDisabled(), WithSessionStore(store), WithParseText("<div>{{.Count}}</div>"))
-	if err != nil {
-		t.Fatalf("New failed: %v", err)
-	}
-
-	handler := tmpl.Handle(&wsDisabledController{}, AsState(&wsDisabledState{}))
-
-	lh := handler.(*liveHandler)
-
-	// Create two sessions
-	req1 := httptest.NewRequest("GET", "/", nil)
-	rec1 := httptest.NewRecorder()
-	handler.ServeHTTP(rec1, req1)
-	cookie1 := extractSessionCookie(rec1)
-
-	req2 := httptest.NewRequest("GET", "/", nil)
-	rec2 := httptest.NewRecorder()
-	handler.ServeHTTP(rec2, req2)
-	cookie2 := extractSessionCookie(rec2)
-
-	// POST on both to populate cache
-	for _, cookie := range []*http.Cookie{cookie1, cookie2} {
-		form := url.Values{}
-		form.Set("lvt-action", "Increment")
-		req := httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Accept", "application/json")
-		req.AddCookie(cookie)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-	}
-
-	// Delete only session 1
-	mustDelete(t, store, cookie1.Value)
-
-	// Run sweep
-	lh.sweepStaleHTTPPages()
-
-	// Session 1 should be swept
-	if _, ok := lh.httpPages.Load(cookie1.Value); ok {
-		t.Error("Expected session 1 cache entry to be swept")
-	}
-
-	// Session 2 should be preserved
-	if _, ok := lh.httpPages.Load(cookie2.Value); !ok {
-		t.Error("Expected session 2 cache entry to be preserved")
+	if n := len(keptTabs(h)); n != 1 {
+		t.Errorf("core keeps %d tabs, want 1", n)
 	}
 }
 

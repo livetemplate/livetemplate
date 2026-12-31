@@ -1,6 +1,7 @@
 package livetemplate
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,7 +61,8 @@ func (p *browserPage) do(t *testing.T, method, address string, body io.Reader, h
 	}
 	req.Header = header.Clone()
 	req.Header.Set("X-Group", p.group)
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := *cmp.Or(p.srv.Client(), http.DefaultClient)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, err := client.Do(req)
 	if err != nil {
 		t.Error(err)

@@ -371,7 +371,7 @@ In the HTTP path (non-WebSocket), each session group has a per-group `httpTempla
 | ConnectionRegistry | `groupID` (dual-indexed) | Not possible (lookup filtered) |
 | Template | Per-connection clone | Not possible (independent instances) |
 | State | Per-group clone via JSON | Not possible (deep copy) |
-| HTTP cache | Per-group entry + mutex | Not possible (separate entries) |
+| Copy of a page without a WebSocket | Handler, page, tab, `groupID` and user ID | Not possible (separate entries) |
 | Broadcast | `groupID` in registry | Not possible (filtered by group) |
 
 ## Session Store Interface

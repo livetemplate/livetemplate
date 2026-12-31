@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
-	"sync"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 )
@@ -19,16 +18,7 @@ import (
 // a connection of a page that can have data already, because "Loading" must not come over them, and
 // for a page whose data changed while work ran. ctx is the one of the work.
 func (c *Context) finishWork(ctx context.Context, state any) (_ any, err error) {
-	ops := c.pendingAsyncOps()
-	ended := make([]*session.AsyncCompletion, len(ops))
-	var all sync.WaitGroup
-	for i, work := range ops {
-		all.Go(func() {
-			runAsyncWork(ctx, work, func(done *session.AsyncCompletion) { ended[i] = done })
-		})
-	}
-	all.Wait()
-	for _, done := range ended {
+	for _, done := range runWork(ctx, c.pendingAsyncOps()) {
 		if err = c.called("Async", func() (err error) {
 			state, err = done.Apply(state, done.Result, done.Err)
 			return err

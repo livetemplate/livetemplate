@@ -1516,9 +1516,10 @@ func WithNotFoundHandler(notFound http.Handler) HandleOption {
 	}
 }
 
-// WithEphemeralSweepTTL sets how long the server keeps the page of an idle HTTP
-// session in ephemeral mode (state with no lvt:"persist" fields). Defaults to 30 minutes when unset or non-positive. Has no effect in
-// persistent mode, where eviction follows the SessionStore instead.
+// WithEphemeralSweepTTL sets how long the server keeps what an idle tab without a WebSocket
+// shows, if the state has no lvt:"persist" fields. Without this copy, the next answer to the tab
+// has the full page. Defaults to 30 minutes when unset or non-positive. With persist fields, the
+// copy goes when the SessionStore does not have the session any more.
 //
 // Eviction runs on a periodic sweep, so a page may persist up to one sweep
 // interval beyond the TTL; very short TTLs are floored to keep the sweep cheap.

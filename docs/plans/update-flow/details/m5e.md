@@ -350,7 +350,7 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 - [ ] Each of the four duties has a test: `update`, `isOther`, `forget` and `flush`. The client says nothing about rows, because without `update` a text can go into a different record.
 - [x] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
 - [ ] The compressed bundle is not larger than before this phase. **This fails**, see below. A page with 10,000 rows is not slower to connect. This is open too: it needs 3% more time, see below.
-- [ ] The browser tests of lvt and docs pass, and each changed test names its decision. They ran on 2026-12-30 with this pair, and all pass but one: the case `both` of `TestE2E_CancelledClick` in lvt expects two actions from one click (decision 4). Phase D changes it.
+- [ ] The browser tests of lvt and docs pass, and each changed test names its decision. They ran on 2026-12-30 with this pair, and all pass but one: the case `both` of `TestE2E_CancelledClick` in lvt expected two actions from one click (decision 4). This case has its new result in lvt (b1f4a26). The other changes of Phase D are open.
 
 What this phase showed (2026-12-30):
 
@@ -389,7 +389,7 @@ A letter takes the browser 12 ms in this form, so the 0.45 ms are 4% of it. M4b 
 
 What lvt needs:
 
-- `e2e/cancelled_click_test.go`: the case `both` expects `on` and `both`. With decision 4, only `on` goes.
+- `e2e/cancelled_click_test.go`: done (b1f4a26). The case `both` expects only `on` (decision 4).
 - `lvt-debounce` in the test files `e2e/testdata/golden/resource_template.tmpl.golden` and `internal/generator/actions_test.go`. Core has a copy in `testdata/golden/`, which changes with it.
 - `e2e/attribute_registry_test.go`: `delegatedEvents` has no effect any more.
 - The kits: a search for `lvt-on:click` around a form, and for a row with a form and no `data-key`.

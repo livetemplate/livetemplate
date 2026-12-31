@@ -142,6 +142,9 @@ type contextShared struct {
 	ended atomic.Bool
 	late  [len(lateCalls)]atomic.Int32
 
+	// applies says that the result of an Async comes while the request still waits.
+	applies atomic.Bool
+
 	end sessionEnd // see EndSession
 
 	page reader // see Reads and Changed
@@ -432,17 +435,18 @@ func (c *Context) didRedirect() bool {
 }
 
 // IsHTTP reports whether ctx can write the HTTP response: in an action that
-// arrived as an HTTP POST, and in Mount on a page load (IsInitialMount). Then
+// arrived as an HTTP POST, and in Mount on a page load (IsInitialMount). If the
+// page has no WebSocket, also in the result of an Async of this action. Then
 // SetCookie, DeleteCookie, GetCookie and Redirect work; elsewhere they return
 // ErrNoHTTPContext.
 func (c *Context) IsHTTP() bool {
 	return c.canWrite() && c.r != nil
 }
 
-// canWrite reports whether the HTTP response is still open. It is not in the result of an
-// Async or a Stream, which can use the Context of its action.
+// canWrite reports whether the HTTP response is still open. The result of an Async or a Stream
+// can use the Context of its action. There, it is open only if workInRequest runs.
 func (c *Context) canWrite() bool {
-	return c.w != nil && (c.shared == nil || !c.shared.ended.Load())
+	return c.w != nil && (c.shared == nil || !c.shared.ended.Load() || c.shared.applies.Load())
 }
 
 // Request returns the HTTP request of an action that arrived as an HTTP POST,
@@ -575,14 +579,17 @@ func (c *Context) redirectClient(url string, code int) bool {
 // remove a header that it does not know.
 func (c *Context) writeLocation(to string) {
 	c.shared.redirected = http.StatusOK
-	c.w.Header().Set(locationHeader, to)
-	worked := !c.shared.inGuard
+	sendAddress(c.w, to, !c.shared.inGuard)
+}
+
+func sendAddress(w http.ResponseWriter, to string, worked bool) {
+	w.Header().Set(locationHeader, to)
 	if worked {
-		c.w.Header().Set(doneHeader, "1")
+		w.Header().Set(doneHeader, "1")
 	}
-	startJSON(c.w)
+	startJSON(w)
 	body, _ := jsonutil.API.Marshal(redirectBody{to, worked})
-	if _, err := c.w.Write(body); err != nil {
+	if _, err := w.Write(body); err != nil {
 		slog.Warn("Failed to write redirect body", slog.String("component", "context"), slog.Any("error", err))
 	}
 }

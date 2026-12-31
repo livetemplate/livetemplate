@@ -214,7 +214,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Without a WebSocket, a list keeps its order.** If a form and a click got their answers in the wrong order, the page could show an old list. The client now puts the answers of forms in order too.
 - **A form opens when the user clicks too frequently.** The answer of the rate limit had `"tree": null`, which stopped the client. It now has an empty tree.
 - **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
-- **Without a WebSocket, a page does not miss a change after a lost answer.** When an answer did not arrive, after a reload, or after a WebSocket that closed again, the next answer had only the changes since a page that the browser did not show. It now has the full page. The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
+- **Without a WebSocket, a page does not miss a change.** Two tabs of one browser shared one copy of the page on the server. So after a change in one tab, the other tab could keep the old text. A lost answer had the same effect. Now each tab has its own copy, and each request says which answer the tab shows. If the copy does not fit, the answer has the full page.
+  - A client before this version does not say what it shows. Then each answer to an action has the full page.
+  - If a fast action of a tab ends while a slow one runs, `Mount` runs one more time for the answer of the slow one. So this answer has the change of the fast one too.
+  - All copies of a process need at most 64 MB, for example for 26,000 tabs with 20 rows. Then the oldest one goes, and the next answer to this tab has the full page.
+  - The answer of an action that calls `ctx.Redirect` has no update in its body, because the browser does not read it.
+- **`Async` works in an action without a WebSocket.** Before, core did not start the work. A page that showed "Loading" kept it for ever, and only the log had a warning. Now the answer to the action waits for the work and has the result.
+  - In the result, `ctx.Redirect`, `ctx.SetCookie` and `ctx.SetFlash` work then too.
+  - The `WriteTimeout` of the server does not count while the work runs. If middleware hides this from core, the log has a warning.
+  - The work ends at `Shutdown`, and 5 seconds after the browser left.
+  - A `Stream` still does not start in an action without a WebSocket. This now gives a warning.
+- **One click over HTTP runs its action one time.** If a server closes a connection without an answer, for example after its `WriteTimeout`, Chrome sends the same request again by itself. An action then ran up to three times. Now core keeps the answer, and the second request gets it. If the action still runs, the second request waits. It needs the new client, which gives each action a number.
+  - Core keeps an answer for one minute at most, and only for the same page with the same cookies.
+  - The `WriteTimeout` of the server does not count while an action over HTTP runs. The answer then has the full time. Middleware that wraps the `http.ResponseWriter` needs a method `Unwrap` for this.
+  - Two things can still run an action again: a server that stops during the action, and a form without JavaScript.
 - **`errors` is always an object in a message.** It was `null` in the first message and in some others, so `Object.keys(event.detail.errors)` could fail.
 
 - **`Close` of a `RedisBroadcaster` stops a start that waits.** If Redis accepted the connection and then gave no answer, `Handle` waited, also after `Close`.
@@ -266,6 +279,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The `Mount` of a new connection and its work never load the page again, also after a break. The new page could get the same error, without end.
   - If your `Mount` returns one of these for a different reason, return an error of your own.
 - **An action over HTTP that `Mount` refuses gets the answer of a page load.** If `Mount` returns `ErrNotFound`, the status is 404, and before it was 500. If it returns the error of `ctx.Redirect`, the browser loads that page, and before the status was 500. The action does not run, as before. `ctx.IsHTTP()` stays false in this `Mount`, and `ctx.SetCookie` still returns `ErrNoHTTPContext`.
+- **`Mount` runs after the body of an action over HTTP.** A click can change your data while a large file arrives, and the action with the file then sees the new data. Before, only stored fields were new.
+  - For a form with files (`multipart/form-data`), `Mount` also runs before the body, only to check the right. If it returns an error, core refuses the form, and `OnUpload` does not run. So `Mount` runs two times for such a form. This is also so if the page has no WebSocket.
+  - For the start of an upload, `Mount` also runs only for the right, so nothing that it asks for happens.
+  - A message with an error in its form, for example JSON that core cannot read, gets the status 400 without a `Mount`.
 - **A person without the right to a topic gets the status 403 with the text "Forbidden".** This is so if `Mount` returns the error of `ctx.Subscribe` over HTTP. Before, it was the status 500 with "Failed to initialize application state". The log has a warning with the topic, and the metrics count no error. On a WebSocket, the page stays open as before. If the ACL function returns an error, the status stays 500, because a fault of the database is no refusal.
   - If your `Mount` has `if !ctx.IsInitialMount()` around `Subscribe`, remove this guard. The page load then skips the check, so its HTML can show data to a person without the right. The older docs named this guard.
   - If the page must also open without the topic, compare the error with `ErrTopicForbidden` in `Mount`, as before. `docs/references/controller-pattern.md` has the code.

@@ -107,6 +107,11 @@ type livePage struct {
 	w       http.ResponseWriter // nil on a WebSocket, if the action did not come over HTTP
 	waited  *postedAction       // over HTTP, the action waited for a WebSocket that closed
 	beside  *session.Connection // over HTTP, the WebSocket of the page, which was busy
+
+	kept  *keptAnswer // over HTTP, if the action has a number
+	tab   tabKey      // over HTTP, without a WebSocket, see httpTabs
+	shows uint64      // the number of the answer that this tab shows
+	since uint64      // the last answer before this request loaded its data
 }
 
 // socket gives the WebSocket of the page, or nil.
@@ -178,7 +183,9 @@ func (o *outcome) isNotFound() bool {
 // for. A transport reads the message before run, and sends the update after message.
 func (p *livePage) run(t *turn) (res outcome) {
 	if t.cause == causeAsync {
-		if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
+		if p.page == nil {
+			// Over HTTP, see workInRequest.
+		} else if t.ofMount = p.page.mount.took(t.done); !t.ofMount { // first, so that no fault leaves "Loading" on the page
 			p.page.working--
 		} else if p.page.mount.stale { // the result goes away, and Mount asks again from the new data
 			t.cause, t.ctx, t.msg.Data = causeRemount, p.asyncContext(), p.mountData
@@ -304,13 +311,19 @@ func (p *livePage) refresh(t *turn) error {
 	return err
 }
 
-// loadAddressAgain answers an HTTP request so that the browser loads the page of the
-// request.
-func (p *livePage) loadAddressAgain(ctx *Context) {
+// ownAddress is the address of the page as a browser finds it from there.
+func (p *livePage) ownAddress() string {
 	address := relativeSelfReference(p.request)
 	if query := p.request.URL.RawQuery; query != "" {
 		address += "?" + query
 	}
+	return address
+}
+
+// loadAddressAgain answers an HTTP request so that the browser loads the page of the
+// request.
+func (p *livePage) loadAddressAgain(ctx *Context) {
+	address := p.ownAddress()
 	if isOfClient(p.request) { // a fetch would follow a redirect by itself
 		ctx.writeLocation(hexEscapeNonASCII(address))
 	} else if err := ctx.Redirect(address, http.StatusSeeOther); err != nil {
@@ -524,9 +537,10 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 	}
 	ops := ctx.pendingAsyncOps()
 	if p.socket() == nil {
-		if len(ops) > 0 {
-			slog.Warn("Async() calls are ignored on HTTP POST (Async requires a WebSocket connection)",
-				t.attrs(slog.Int("dropped", len(ops)))...)
+		res.async = ops
+		if n := len(ctx.pendingStreamOps()); n > 0 {
+			slog.Warn("Stream() calls are ignored in an action over HTTP, because the page has no WebSocket",
+				t.attrs(slog.Int("dropped", n))...)
 		}
 		return
 	}

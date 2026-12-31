@@ -17,8 +17,8 @@ The owner approved this roadmap and the plans of all milestones in one review on
 | [M2](m2.md) | A readout of why an update was sent, and how large each part is | no | full | ☑ on the local branches `m2`. Phase F, land it, waits for the owner |
 | [M3a](m3a.md) | One template engine, the server stages in one function, and template errors at startup | no | full, new version of 2026-12-23 | ☑ on the local branches `m3a`. Phase G, land it, waits for the owner |
 | [M3b](m3b.md) | One reply for each action, changed values only, and the checks of Diff and Encode | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m3b`. Phase G, land it, waits for the owner |
-| [M4](m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m4a`. To land it waits for the owner |
-| [M4](m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | full | ☐ |
+| [M4](../m4.md), step [M4a](m4a.md) | One reader for a message, the right key for a row, and a way back after a failure | yes, small | full, new version of 2026-12-24 | ☑ on the local branches `m4a`. To land it waits for the owner |
+| [M4](../m4.md), step [M4b](m4b.md) | One way to change the page, and one rule for what the user owns | yes, small | full | ☐ |
 | [M5](m5.md) | Replies, one-time messages, and one model for events and the connection | yes | brief | ☐ |
 | [M6](m6.md) | The finished visualiser: rule colours, smallest failing cases, the docs page | no | brief | ☐ |
 
@@ -254,7 +254,7 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 
 ### The release after M5
 
-The owner moved four parts out of M5 on 2026-12-30. The design of each one stays in its plan. M6 needs none of them.
+The owner moved five parts out of M5 on 2026-12-30. The design of each one stays in its plan. M6 needs none of them. The Go types for PocketBase can come out alone, because this is a release of lvt only.
 
 | Part | Where the design is | What exists | What M5 has in its place |
 |---|---|---|---|
@@ -263,6 +263,7 @@ The owner moved four parts out of M5 on 2026-12-30. The design of each one stays
 | A page after a break | [M5i, decisions 3 to 5 and Phase A](m5i.md#for-the-release-after-m5) | two trials of older designs | each page starts again |
 | Two pieces of an answer without a WebSocket | [M5d, decision 18](m5d.md#for-the-release-after-m5) | the reader in the client, `transport/answer.ts` | [one answer](m5b.md), decision 15 |
 | The memory limit of a container | [M5h, decision 21](m5h.md#for-the-release-after-m5) | nothing | nothing, as today |
+| Go types for PocketBase, `lvt gen store`, and `lvt new` without a database | [M5i, decisions 12 to 15, 25 and 26](m5i.md#pocketbase-with-go-types-after-m5) | the first four steps, on the branch `m5i-store` of lvt. They need repairs and a new attack | lvtpb of today, with "Show more" in the address |
 | Shared lists, possibly later | [The plan of the runner](../../template-runner.md#the-list-for-many-viewers) | a small proof | each viewer builds its list |
 
 ### After M5: core runs the page itself

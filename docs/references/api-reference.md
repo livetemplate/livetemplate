@@ -90,7 +90,7 @@ handler := tmpl.Handle(&TodoController{DB: db}, livetemplate.AsState(&TodoState{
 
 | Option | Description |
 |--------|-------------|
-| `WithEphemeralSweepTTL(ttl time.Duration)` | How long an idle ephemeral HTTP cache entry survives before eviction (default 30m; no effect in persistent mode) |
+| `WithEphemeralSweepTTL(ttl time.Duration)` | How long the server keeps the copy of an idle page without a WebSocket (default 30m). Without the copy, the next answer has the full page. For a state with `lvt:"persist"` fields, the copy goes with the session in the `SessionStore` |
 
 > The session store is set at construction via `WithSessionStore` (a `New` option), not per-handler.
 
@@ -257,7 +257,7 @@ Primarily useful in tests. In production, Context is created internally and pass
 | `UserID` | `() string` | Returns the authenticated user's ID |
 | `Session` | `() Session` | Returns the Session for server-initiated actions |
 | `EndSession` | `() error` | Ends the session of this browser, for a sign-out: removes the `lvt:"persist"` fields of all paths, and the other tabs load again. Works in an action and in `Mount`. See [The end of a session](session.md#the-end-of-a-session) |
-| `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load |
+| `IsHTTP` | `() bool` | Whether ctx can write the HTTP response: in an HTTP post action, and in Mount on a page load. If the page has no WebSocket, also in the result of an `Async` of this action |
 | `Request` | `() *http.Request` | The HTTP request of an action that arrived as an HTTP post, or of a page load in Mount. `nil` in any other Mount and over the WebSocket |
 | `ConnectRequest` | `() *http.Request` | The request that opened the page: the page GET, the HTTP post, or the WebSocket upgrade for Mount on connect, actions, remounts and peer actions on that connection. Read-only, with an empty body and no form values (use `ctx.GetString`); over the WebSocket its cookies are as of connect time |
 | `SelfTopic` | `() string` | Returns the reserved-namespace topic (`lvt:session:<groupID>`) that identifies this session's own connections. ACL-exempt — always subscribable. |
@@ -437,7 +437,7 @@ from ~15 lines / 2 methods to ~7 lines / 1 method.
   `session := ctx.Session()` before defining `apply`, then call
   `session.TriggerAction()` from within the `apply` closure.
 - **`apply` receives only `(state, result, err)`** — there is no `*Context`,
-  so the completion render cannot set a flash, write a cookie, or navigate.
+  so over a WebSocket the completion render cannot set a flash, write a cookie, or navigate.
   Only [`ResetField`](#resetting-a-field) works there, on the `ctx` of the action.
   Anything else that needs `ctx` on the *second* render has to arrive as a real
   action: keep the manual two-action pattern, or capture the session and
@@ -467,11 +467,26 @@ func (c *Controller) Greet(state State, ctx *livetemplate.Context) (State, error
 ```
 
 **Where it works:** in an action, in the method for the end of an upload
-(`UploadPhotoComplete`), in [`Mount`](#async-in-mount) and in `OnConnect`. An action needs a
-WebSocket for it. In `OnUpload`, in an action of the server or of another tab, and
-in the result of another `Async`, core writes a warning to the log and does not
-start the work. The same is so in an action over HTTP. If the method returns an error,
+(`UploadPhotoComplete`), in [`Mount`](#async-in-mount) and in `OnConnect`. In `OnUpload`,
+in an action of the server or of another tab, and in the result of another `Async`, core
+writes a warning to the log and does not start the work. If the method returns an error,
 the work does not start either.
+
+**Without a WebSocket**, the answer to the action brings the result:
+
+- The request does the work after the method, and then runs `apply`. So the user sees no
+  "Loading" of the server. The button of the form shows that the action runs, as for each
+  action.
+- `apply` gets the state that the method returned. It can also call `ctx.Redirect`,
+  `ctx.SetCookie` and `ctx.SetFlash` with the `ctx` of the action.
+- If the method already called `ctx.Redirect`, the work does not start, and the log has a
+  warning.
+- The `WriteTimeout` of the server does not count while the work runs. If your middleware
+  wraps the `http.ResponseWriter`, give the wrapper the method
+  `Unwrap() http.ResponseWriter`. Without it, the page loses the result of longer work, and the
+  log has a warning. `http.TimeoutHandler` has no such method.
+- The work ends if no browser waits for the answer for 5 seconds. It also ends with the
+  session, and at `Shutdown`. At `Shutdown`, `apply` gets the error of the work.
 
 **`{{.lvt.Pending}}`:** A template variable that is `true` while at least one
 `Async` of this page runs. Another action, a push or a second `Async` does not

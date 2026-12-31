@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -49,11 +48,11 @@ type postedAction struct {
 	ended    chan struct{} // the loop is ready with it
 	notRun   bool          // the loop took it too late
 	outcome  outcome
-	over     bool // see connState.over
-	answered bool // the loop wrote the answer to the request
-	end      postedEnd
-	refused  bool // with ErrNotFound
-	isAgain  bool // the browser sent the same request before
+	over     bool  // see connState.over
+	answered bool  // the loop wrote the answer to the request
+	fault    error // of core, or http.ErrAbortHandler
+	success  bool  // the method worked
+	refused  bool  // with ErrNotFound
 
 	left       *leftForm // what the method changed, if it ran beside the loop
 	endContext func()    // of such a method
@@ -102,20 +101,6 @@ func (s *socket) postedContext(p *postedAction) *postedContext {
 	return &postedContext{Context: s.postedCtx, request: context.WithoutCancel(p.request.Context())}
 }
 
-// postedEnd is how an action that came over HTTP ended. The socket keeps the last ones. If a
-// server closes a connection without an answer, for example after its WriteTimeout, Chrome
-// sends the same request again. Then the action must not run again.
-type postedEnd struct {
-	n       uint64      // of the action
-	address string      // of the request, because a redirect with status 307 sends the same number
-	status  uint16      // of a redirect, or 0
-	fault   error       // of core, or http.ErrAbortHandler
-	success bool        // the method worked
-	header  http.Header // the cookies and the address of a redirect
-}
-
-const keptEnds = 32
-
 // connectionOf finds the WebSocket of the page that sent a request, or nil. The token is no
 // secret, so the page must also be of the same user. The older one of two connections can
 // be dead already, and nobody saw it yet.
@@ -141,12 +126,12 @@ var maxLoopWait = 100 * time.Millisecond // a test changes it
 // the browser is gone or if a time limit ends the request. From the moment that the loop takes
 // the action, only its end counts, because it writes to the request.
 func (p *postedAction) run(conn *session.Connection) bool {
-	p.waits(true)
+	limitTime(p.w, p.request, false)
 	p.conn = conn
 	n := p.turn.msg.N
-	p.isAgain = !conn.AddPosted(n)
+	conn.AddPosted(n)
 	defer func() {
-		if !p.onPage && !p.isAgain {
+		if !p.onPage {
 			conn.RemovePosted(n)
 		}
 	}()
@@ -166,28 +151,27 @@ func (p *postedAction) run(conn *session.Connection) bool {
 	if p.notRun {
 		return false
 	}
-	p.waits(false)
+	limitTime(p.w, p.request, true)
 	return true
 }
 
-// waits takes the time limits of the server away while the action waits for its page. After
-// the method, also if it runs over HTTP then, the answer has the full WriteTimeout. Without
-// this, a slow click before the action ends the request. Middleware can hide the connection,
-// and then the limits stay.
-func (p *postedAction) waits(on bool) {
-	server, _ := p.request.Context().Value(http.ServerContextKey).(*http.Server)
+// limitTime takes the time limits of the server away while an action runs or waits, and gives the
+// answer the full WriteTimeout after it. Without this, a slow method ends the request. Middleware
+// can hide the connection, and then the limits stay.
+func limitTime(w http.ResponseWriter, r *http.Request, on bool) {
+	server, _ := r.Context().Value(http.ServerContextKey).(*http.Server)
 	if server == nil {
 		return
 	}
-	control := http.NewResponseController(p.w)
-	if on {
-		// The body is complete, so only the look for a browser that leaves still reads. The
-		// server sets this limit again for each request.
+	control := http.NewResponseController(w)
+	if !on {
+		// Only the look for a browser that leaves still reads. The server sets this limit again
+		// for each request.
 		_ = control.SetReadDeadline(time.Time{})
 	}
 	if server.WriteTimeout > 0 {
 		var end time.Time
-		if !on {
+		if on {
 			end = time.Now().Add(server.WriteTimeout)
 		}
 		_ = control.SetWriteDeadline(end)
@@ -269,10 +253,10 @@ func (p *postedAction) answer(h *liveHandler) {
 	case p.refused:
 		h.notFound(p.w, p.request)
 		return
-	case p.end.fault == http.ErrAbortHandler:
-		panic(p.end.fault)
-	case p.end.fault != nil:
-		http.Error(p.w, p.end.fault.Error(), http.StatusInternalServerError)
+	case p.fault == http.ErrAbortHandler:
+		panic(p.fault)
+	case p.fault != nil:
+		http.Error(p.w, p.fault.Error(), http.StatusInternalServerError)
 		return
 	case p.answered:
 		return
@@ -284,12 +268,7 @@ func (p *postedAction) answer(h *liveHandler) {
 		}
 		return
 	}
-	maps.Copy(p.w.Header(), p.end.header) // of the first run, if this one is a second request
-	if p.end.status != 0 {
-		p.w.WriteHeader(int(p.end.status))
-		return
-	}
-	if p.end.success {
+	if p.success {
 		p.w.Header().Set(doneHeader, "1")
 	}
 	p.w.WriteHeader(http.StatusNoContent)
@@ -320,27 +299,14 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		p.notRun = true
 		return true
 	}
-	n, address := p.turn.msg.N, addressOf(p.request)
-	if i := slices.IndexFunc(s.posts, func(e postedEnd) bool { return e.n == n && e.address == address.String() }); i >= 0 {
-		p.end = s.posts[i]
-		removeKeptUploads(p.uploads, false)
-		return true
-	}
 	defer func() {
-		if p.end.fault != nil {
+		if p.fault != nil {
 			s.page.forget()
 		}
-		p.end.n, p.end.address, p.end.status, p.end.header = n, address.String(), p.outcome.redirected, http.Header{}
-		for _, name := range []string{"Set-Cookie", "Location", locationHeader, addressHeader, doneHeader} {
-			if values := p.w.Header()[name]; values != nil {
-				p.end.header[name] = values
-			}
-		}
-		s.keepEnd(p.end, address)
 	}()
 	defer func() {
 		if r := recover(); r != nil { // http.ErrAbortHandler, which is for net/http
-			p.end.fault, goOn = http.ErrAbortHandler, true
+			p.fault, goOn = http.ErrAbortHandler, true
 		}
 	}()
 
@@ -361,9 +327,9 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 	s.page.uploads = showPosted(shown, s.uploadRegistry, p.uploads)
 	goOn = true
 	before := fieldsOf(s.connSt.state)
-	p.end.fault = calledInRequest("message", func() error {
+	p.fault = calledInRequest("message", func() error {
 		p.outcome = page.run(p.turn)
-		p.end.success = p.outcome.reply.Success
+		p.success = p.outcome.reply.Success
 		if p.outcome.reply.NoMethod || p.turn.noMethod { // nothing changes, so the page also keeps its files
 			s.page.uploads = shown
 		} else {
@@ -401,7 +367,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		}
 		return nil
 	})
-	if p.end.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
+	if p.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
 		s.h.leaveForm(s.token, &leftForm{
 			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads, request: p.request.Context(),
 		}, before)
@@ -427,7 +393,6 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 			s.takeBeside(p.left, p.turn.msg.N)
 			s.h.saveFields(context.Background(), s.connSt, nil) // the click saved all its fields later
 		}
-		s.keepEnd(postedEnd{n: p.turn.msg.N, address: addressOf(p.request).String(), success: p.end.success}, addressOf(p.request))
 		goOn = page.show(p.turn, res)
 	}) {
 		_ = writeRefusal(s.connection, p.turn.msg.Action, "_general", errPanicked.Error(), p.turn.msg.N, nil)
@@ -520,9 +485,9 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	}()
 	p.outcome = page.run(t)
 	asked := conn.AskState()
-	p.waits(false)
+	limitTime(p.w, p.request, true)
 	res := &p.outcome
-	p.end = postedEnd{success: res.reply != nil && res.reply.Success, status: res.redirected}
+	p.success = res.reply != nil && res.reply.Success
 	p.left = &leftForm{
 		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
 	}
@@ -534,9 +499,7 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 		p.endContext()
 		if res.redirected == 0 {
 			h.leaveForm(token, p.left, fieldsOf(before))
-			h.dropHTTPPage(page.groupID)
 			h.answerUpdate(page, t, res)
-			h.dropHTTPPage(page.groupID)
 		}
 		return
 	case res.redirected == 0:
@@ -597,23 +560,6 @@ func (s *socket) isStillUser(r *http.Request) bool {
 		return err
 	})
 	return err == nil && userID == s.userID && groupID == s.groupID
-}
-
-// keepEnd keeps how an action ended, for a repeated request. After a redirect with status 307
-// or 308, the browser sends the same request to the new address, and there the action runs
-// again. So the end that this address already has goes away. If the redirect is to its own
-// address, a request that the browser repeats is the same as this next one, and it does the
-// same: it runs the next step.
-func (s *socket) keepEnd(end postedEnd, address *url.URL) {
-	if end.status == http.StatusTemporaryRedirect || end.status == http.StatusPermanentRedirect {
-		if next, err := address.Parse(end.header.Get("Location")); err == nil {
-			s.posts = slices.DeleteFunc(s.posts, func(e postedEnd) bool { return e.n == end.n && e.address == next.String() })
-			if next.String() == end.address {
-				return
-			}
-		}
-	}
-	s.posts = append(s.posts[max(0, len(s.posts)+1-keptEnds):], end)
 }
 
 // keepFiles keeps the files that core made for the action, because the page and the work of
@@ -734,20 +680,6 @@ func (s *shownUploads) GetUpload(name string) any {
 		return own
 	}
 	return posted
-}
-
-// takeChanges takes the fields that a different request or tab stored after connSt read
-// them. Those that Mount changed stay.
-func (h *liveHandler) takeChanges(connSt *connState) {
-	_, err := h.takeFromStore(connSt, func(i int, _ persistFieldInfo, stored uint64) bool {
-		return stored != 0 && (connSt.known.prints == nil || connSt.known.prints[i] != stored)
-	})
-	if err != nil {
-		slog.Warn("The action runs with the stored fields from before its files arrived",
-			slog.String("component", "live_handler"),
-			slog.String("group_id", connSt.groupID),
-			slog.Any("error", err))
-	}
 }
 
 // reportProgress tells the page how much of a request arrived. A page that gave its id gets
