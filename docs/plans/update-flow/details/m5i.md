@@ -371,7 +371,7 @@ Repair after the second attack on steps 2 to 4, with the causes in decisions 26 
 
 - [x] The tests in `openpages_test.go`. Each fails on the code before its repair, or with its repair taken out.
 - [x] `TestUpdate_SavedFields`: a save, an older copy, a transaction, one in one, a rollback, a hook that fails, a panic, and a second connection that writes.
-- [x] `TestRowReads_Random` compares with the rows that the real query gives, for 50 random texts. It finds the fault with the list rule behind a filter in 12 of 12 runs.
+- [x] `TestRowReads_Random` compares with the rows that the real query gives, for 35 random texts. It finds the fault with the list rule behind a filter in 6 of 6 runs. With 50 texts it was 12 of 12.
 - [x] `TestRights` (new): random rules and writes, with transactions, older copies and new fields. After each change, each open page equals a new page.
   - It finds an old rule (4 of 4 runs), a forgotten list rule (4 of 4) and a forgotten view rule (3 of 4). It finds the older copy only in some runs, so `TestOpenPage_OlderCopyWaits` tests this case alone
 - [x] `TestReadsSaysIfItCounts` in core.
