@@ -56,15 +56,19 @@
     "message": "{\"location\":\"/next?id=1#end\",\"done\":true,\"answers\":4,\"flash\":\"note=The+file+is+saved\"}"
   },
   {
+    "name": "a redirect to the own page",
+    "message": "{\"tree\":{\"0\":\"\",\"1\":\"\",\"s\":[\"\\u003cp\\u003e\",\"\\u003c/p\\u003e\",\"\"]},\"meta\":{\"success\":true,\"errors\":{},\"action\":\"stay\"},\"wire\":5,\"answers\":5,\"address\":\"?id=2#end\"}"
+  },
+  {
     "name": "a redirect of a new connection",
     "message": "{\"location\":\"/next\",\"done\":true,\"replace\":true}"
   },
   {
     "name": "a later result that the template cannot show",
-    "message": "{\"type\":\"error\",\"code\":\"render\",\"message\":\"An error occurred rendering the page. Please try again.\",\"answers\":5}"
+    "message": "{\"type\":\"error\",\"code\":\"render\",\"message\":\"An error occurred rendering the page. Please try again.\",\"answers\":6}"
   },
   {
     "name": "an action whose result the template cannot show",
-    "message": "{\"tree\":{},\"meta\":{\"success\":false,\"errors\":{\"_general\":\"An error occurred rendering the page. Please try again.\"},\"action\":\"break\"},\"answers\":6}"
+    "message": "{\"tree\":{},\"meta\":{\"success\":false,\"errors\":{\"_general\":\"An error occurred rendering the page. Please try again.\"},\"action\":\"break\"},\"answers\":7}"
   }
 ]

@@ -25,6 +25,7 @@ type Cause struct {
 	Order   uint64            // see [UpdateResponse.Order]
 	Page    string            // see [UpdateResponse.Page]
 	Place   uint64            // see [UpdateResponse.Place]
+	Address string            // see [UpdateResponse.Address]
 }
 
 // UpdateResponse is the form of a message to the client. [Encode] writes its
@@ -69,6 +70,9 @@ type UpdateResponse struct {
 	// with Page, and it is random. Each later message for the page counts one more, and
 	// has no number. So the browser knows the place of an update that comes over HTTP.
 	Place uint64 `json:"place,omitempty"`
+	// Address is the new address of the page. The method opened the path of its own page, so this
+	// update has the page as after a new load, and no page loads.
+	Address string `json:"address,omitempty"`
 	// Number is the number of the update, only with WithInspect. The client
 	// sends it back with what it did.
 	Number uint64 `json:"number,omitempty"`

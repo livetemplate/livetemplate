@@ -302,6 +302,7 @@ type connState struct {
 	saves        atomic.Uint64            // The number of the last save, see fieldSave.
 	changed      []string                 // The stored fields that the last action over HTTP changed, see leftForm.
 	left         *leftForm                // The last form with a file, while a new WebSocket can take it over.
+	loop         *socket                  // nil over HTTP
 	mountData    map[string]interface{}   // Query params of the latest connect or navigate Mount; a Remount reuses them.
 	reads        pageReads                // what Mount read, see Reads
 	topics       pageTopics               // what the page subscribed to
@@ -520,6 +521,15 @@ func (c *connState) newFlash() {
 	c.messagesMu.Lock()
 	defer c.messagesMu.Unlock()
 	c.fresh = c.fresh[:0]
+}
+
+// keepFresh removes the flash of earlier turns, as a new load of the page does.
+func (c *connState) keepFresh() {
+	for key := range c.getFlashValues() {
+		if !slices.Contains(c.fresh, flashKey(key)) {
+			c.clearFlashKey(key)
+		}
+	}
 }
 
 // takeFlash takes the flash for the next page. It is what this turn set, or all.

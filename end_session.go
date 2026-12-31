@@ -184,6 +184,9 @@ func (s *contextShared) canEnd(h *liveHandler, where endPlace) *sessionEnd {
 	return &s.end
 }
 
+// over reports whether EndSession ended the session. Only after the method, because it takes no lock.
+func (e *sessionEnd) over() bool { return e != nil && e.mark != 0 }
+
 func (e *sessionEnd) closesTabs() bool { return e.where == endsInAction || e.where == endsInMount }
 
 // maxEndTime limits the calls to the store, because they go on if the browser leaves. Else
@@ -386,7 +389,7 @@ const endMessageDelay = 20 * time.Millisecond
 // before the browser has it is still signed in. of is set when the method runs.
 func (h *liveHandler) closeTabs(of **sessionEnd, groupID string, own *session.Connection) {
 	end := *of
-	if end == nil || end.mark == 0 || !end.closesTabs() { // nobody writes to it after the method
+	if !end.over() || !end.closesTabs() { // nobody writes to it after the method
 		return
 	}
 	marks := end.marks

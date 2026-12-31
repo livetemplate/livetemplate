@@ -345,6 +345,8 @@ The browser opens the page after the method ends, and the page shows the flash. 
 
 `code` counts only for a page load and for a form without JavaScript. The state that the method returns is saved, but not after an error. An `Async` or a `Stream` of the method does not start, because no page is there to show the result.
 
+If the address has the path of the same page, a page with a WebSocket stays open. Core runs `Mount` as for a new page load, and the browser shows the new data and the new address, for example `/notes?sort=name#note-7`. The scripts of the page do not run again. The browser loads the page if a cookie or the user changes, if `Mount` returns an error, after `EndSession`, and if the controller has `OnConnect`.
+
 The address must be on the same site. `Redirect` returns `ErrInvalidRedirectURL` for any other address, so an app can take it from a form. See [Redirect Operations](authentication.md#redirect-operations).
 
 ### Upload Access

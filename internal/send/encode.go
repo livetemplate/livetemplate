@@ -57,6 +57,10 @@ func Encode(tree *build.TreeNode, cause Cause, outside Outside, number uint64) (
 		s.WriteRaw(`,"place":`)
 		s.WriteUint64(cause.Place)
 	}
+	if cause.Address != "" {
+		s.WriteRaw(`,"address":`)
+		s.WriteStringWithHTMLEscaped(cause.Address)
+	}
 	if number != 0 {
 		s.WriteRaw(`,"number":`)
 		s.WriteUint64(number)

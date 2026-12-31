@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -344,8 +345,11 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		if isOwn && !to.replaces && to.isForClient(page.request) {
 			posted := s.page.uploads
 			s.page.uploads = shown
-			var ok bool
-			if goOn, ok = s.renew(p, &page, address, cookies); ok {
+			if own, res, ok := s.renew(p.turn, &page, &p.outcome, address, dataOf(address), cookies); ok {
+				if res.address == addressOf(p.request).String() {
+					res.address = ""
+				}
+				goOn = s.showRenewed(p, &page, own, res)
 				return nil
 			}
 			s.page.uploads = posted
@@ -407,25 +411,44 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 	return goOn
 }
 
-// renew shows the page as after a new load, because the method redirects to its own path. It
-// is a turn of the loop, so no other update can come between the old page and the new one.
-// It returns false if the browser must load the page itself: the method signed the user in, or
-// the app counts its connections in OnConnect and OnDisconnect.
-func (s *socket) renew(p *postedAction, page *livePage, to *url.URL, cookies int) (goOn, ok bool) {
-	st := s.connSt
-	if s.connection.HasLeft() || len(p.w.Header()["Set-Cookie"]) != cookies || hasOnConnect(s.h.config.Controller) || !s.isStillUser(page.request) {
-		return true, false
+// showRenewed sends the page that renew made.
+func (s *socket) showRenewed(p *postedAction, page *livePage, own *turn, res *outcome) (goOn bool) {
+	if res.to != nil { // Mount redirects
+		res.to.answer(p.w, page.request, s.connSt, p.success) // before start, which takes the values of the request away
+		page.start(p.turn, &p.outcome)
+		page.dropWork(own, res)
+		p.answered, p.outcome = true, *res
+		return true
 	}
-	next := &turn{cause: causeLink, ctx: p.turn.ctx, tr: p.turn.tr, msg: message{
-		Action: p.turn.msg.Action, N: p.turn.msg.N, Data: send.QueryParamsToData(&http.Request{URL: to}),
+	if res.address != "" {
+		p.w.Header().Set(addressHeader, res.address)
+	}
+	page.start(p.turn, &p.outcome) // after Mount, which still reads the values of the request
+	p.outcome = *res
+	return page.show(own, &p.outcome)
+}
+
+// renew runs Mount as a new load of the page does, because the method of t redirects to the path
+// of its own page. data is the query of the address to. It returns false if the browser must load the page itself. This is so if the
+// new page can be of a different user, if a cookie changed, and if Mount fails. OnConnect is only
+// for a new connection. cookies is how many the answer had before the method.
+func (s *socket) renew(t *turn, page *livePage, done *outcome, to *url.URL, data map[string]any, cookies int) (own *turn, res *outcome, ok bool) {
+	st := s.connSt
+	changed := func() bool { return len(page.w.Header()["Set-Cookie"]) != cookies }
+	if s.connection.HasLeft() || changed() || hasOnConnect(s.h.config.Controller) || !s.isStillUser(page.request) {
+		return nil, nil, false
+	}
+	st.keepFresh()
+	own = &turn{cause: causeLink, ctx: t.ctx, tr: t.tr, msg: message{
+		Action: t.msg.Action, N: t.msg.N, Data: data,
 	}}
-	var res outcome
+	res = &outcome{}
 	old, oldKnown, oldKind := st.state, st.known, st.connectKind
 	page.opened = &openRequest{copy: loadOf(page.opened.get(), to)}
 	// A new load runs Mount for the HTML and for the WebSocket, and an app can load its data in
 	// only one of them. The second one starts from the stored fields.
 	for i := range 2 {
-		fresh, known, restored, ok := s.loadState(p.turn.ctx, st.pageName)
+		fresh, known, restored, ok := s.loadState(t.ctx, st.pageName)
 		if ok {
 			kind := ConnectKindInitialMount
 			if i > 0 {
@@ -433,38 +456,76 @@ func (s *socket) renew(p *postedAction, page *livePage, to *url.URL, cookies int
 			}
 			st.known, st.connectKind = known, kind
 			page.keep(fresh)
-			res = page.run(next)
+			*res = page.run(own)
+			if own.end.over() {
+				t.end = own.end // the other tabs close after the answer
+			}
 		}
 		if ok && res.to != nil { // Mount redirects
-			res.to.answer(p.w, page.request, st, p.success) // before start, which takes the values of the request away
-			page.start(p.turn, &p.outcome)
-			page.dropWork(next, &res)
-			p.answered, p.outcome = true, res
 			st.connectKind = oldKind
-			return true, true
+			return own, res, true
 		}
-		if !ok || res.err != nil {
+		if !ok || res.err != nil || page.out == outlet(page.conn) && changed() {
 			st.known, st.connectKind = oldKnown, oldKind
 			page.keep(old)
-			return true, false
+			return nil, nil, false
 		}
 	}
-	if to.String() != addressOf(p.request).String() {
-		p.w.Header().Set(addressHeader, to.String())
-	}
-	page.start(p.turn, &p.outcome) // after Mount, which still reads the values of the request
-	p.outcome = res
 	s.page.forget()
-	return page.show(next, &res), true
+	res.resets, res.address = done.resets, to.String()
+	return own, res, true
 }
+
+// renewed is renew for a method that came over the WebSocket. The Mount runs as for a page load,
+// so it gets a response. No browser gets this response. So if Mount sets a cookie, the browser
+// loads the page. If Mount redirects, done gets the new address.
+func (s *socket) renewed(t *turn, done *outcome) (own *turn, res *outcome, ok bool) {
+	page := s.live
+	page.request = s.r
+	address, isOwn := done.to.isOwn(s.r)
+	if !isOwn || done.to.replaces || done.to.loads || s.connSt.over || t.end.over() {
+		return nil, nil, false
+	}
+	page.request = loadOf(s.r, address)
+	page.w = &noResponse{header: http.Header{}}
+	data, text := dataOf(address), done.to.text(s.r)
+	if strings.HasPrefix(text, "#") { // after a link, s.r has an older query
+		data = s.connSt.mountData
+	}
+	if own, res, ok = s.renew(t, &page, done, address, data, 0); !ok {
+		return nil, nil, false
+	}
+	if res.to != nil {
+		done.to = res.to
+		return nil, nil, false
+	}
+	if res.address = text; !t.rules().reply {
+		res.reply = nil
+	} else if !done.worked() {
+		res.reply.Success = false // the form keeps its text
+	}
+	return own, res, true
+}
+
+func dataOf(address *url.URL) map[string]any {
+	return send.QueryParamsToData(&http.Request{URL: address})
+}
+
+// noResponse is the response of a Mount over a WebSocket that runs as for a page load.
+type noResponse struct{ header http.Header }
+
+func (w *noResponse) Header() http.Header         { return w.header }
+func (w *noResponse) Write(b []byte) (int, error) { return len(b), nil }
+func (w *noResponse) WriteHeader(int)             {}
 
 // loadOf gives the request that loads the page at the address to, which has the path of r.
 func loadOf(r *http.Request, to *url.URL) *http.Request {
 	r = r.Clone(r.Context())
 	r.Method, r.URL.RawQuery, r.URL.Fragment, r.RequestURI = http.MethodGet, to.RawQuery, "", to.RequestURI()
 	r.ContentLength, r.Body, r.Form, r.PostForm, r.MultipartForm = 0, http.NoBody, nil, nil, nil
-	r.Header.Del("Content-Type")
-	r.Header.Del("Content-Length")
+	maps.DeleteFunc(r.Header, func(name string, _ []string) bool {
+		return strings.HasPrefix(name, "Sec-Websocket-") || slices.Contains([]string{"Content-Type", "Content-Length", "Connection", "Upgrade"}, name)
+	})
 	return r
 }
 
@@ -503,7 +564,7 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	p.left = &leftForm{
 		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
 	}
-	ended := t.end != nil && t.end.mark != 0 // the session, so the page of conn closes
+	ended := t.end.over() // the session, so the page of conn closes
 	switch {
 	case res.to == nil && res.isNotFound():
 		p.refused = true

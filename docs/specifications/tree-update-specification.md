@@ -278,6 +278,14 @@ If the method redirects, the server sends the address of the new page. `"locatio
 
 A redirect has no `"place"`, and the receiver does not count it. If it is the first message of a connection, no tree follows. The server then closes with code 1000, and the receiver MUST NOT connect again.
 
+If the page has a WebSocket and the method redirects to the path of this page, no page loads. The reply is an update with the full tree and the new address:
+
+```json
+{ "tree": { "s": ["<p>", "</p>"], "0": "Hello" }, "meta": { "success": true, "errors": {} }, "wire": 5, "answers": 7, "address": "?sort=name#note-7" }
+```
+
+The receiver resolves `"address"` against the address of the page. It writes the result into the address line as a new entry of the history, and scrolls to the part after `#`. A push can also have `"address"`. An answer over HTTP has it also in the header `X-Lvt-Address`, and leaves it out if the address does not change.
+
 Over HTTP, the client gets the same body with status 200. The headers `X-Lvt-Location` and `X-Lvt-Done` have the address and `"done"`. The answer sets the cookie itself.
 
 If the server refuses the start of an upload, the answer has one entry for all files of the choice:

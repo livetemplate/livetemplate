@@ -62,6 +62,10 @@ func (messagesController) LeaveWithFlash(s messagesState, ctx *Context) (message
 	return s, ctx.Redirect("/next?id=1#end", http.StatusSeeOther)
 }
 
+func (messagesController) Stay(s messagesState, ctx *Context) (messagesState, error) {
+	return s, ctx.Redirect("?id=2#end", http.StatusSeeOther)
+}
+
 func (messagesController) Break(s messagesState, _ *Context) (messagesState, error) {
 	return messagesState{Bad: true}, nil
 }
@@ -151,10 +155,11 @@ func TestWireMessages(t *testing.T) {
 	add("a cancelled upload", ask(`{"action":"cancel_upload",`+id+`}`, `{"type":"upload_cancelled"`))
 
 	add("a redirect of a click", ask(`{"action":"leaveWithFlash","n":4}`, `{"location"`))
+	add("a redirect to the own page", ask(`{"action":"stay","n":5}`, `{"tree"`))
 	add("a redirect of a new connection", connect("away=1")("", `{"location"`))
 
-	add("a later result that the template cannot show", ask(`{"action":"breakLater","n":5}`, `{"type":"error"`))
-	add("an action whose result the template cannot show", connect("")(`{"action":"break","n":6}`, `{"tree":{},"meta":{"success":false`))
+	add("a later result that the template cannot show", ask(`{"action":"breakLater","n":6}`, `{"type":"error"`))
+	add("an action whose result the template cannot show", connect("")(`{"action":"break","n":7}`, `{"tree":{},"meta":{"success":false`))
 
 	compareWithFile(t, file, asSavedJSON(t, got))
 }

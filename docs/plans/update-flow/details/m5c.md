@@ -20,7 +20,7 @@ These words have one meaning in this plan:
 
 ## State
 
-The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Of Phase C, core has the redirect for each cause (decisions 1, 2, 4 to 6, 8 and 15). Next: decision 3, then `ctx.Push`, then the client.
+The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Of Phase C, core has the redirect for each cause (decisions 1 to 6, 8 and 15). Next: `ctx.Push` and `ctx.RedirectExternal`, then the client.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
@@ -71,7 +71,9 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
    - If an action with a WebSocket opens the path of its own page, no page loads (owner, 2026-12-30). Core renews the page in the same turn, as M5b does for a form with a file: it runs `Mount` as for a new page load, and sends the full page. The update has the new query and the part after `#` in the field `address`, and over HTTP in the header `X-Lvt-Address`. The client writes it into the address line and scrolls to the part after `#`
      - because: M5b built this for one of the two transports. With a second rule for the WebSocket, one method has two results
      - The cost: scripts that the app runs at a page load do not run again
-     - The browser loads the page in the four cases of M5b: a cookie, a different user, an error of `Mount`, and an app with `OnConnect`
+     - The browser loads the page in the four cases of M5b: a cookie, a different user, an error of `Mount`, and an app with `OnConnect`. After `EndSession` it loads the page too
+     - The `Mount` over a WebSocket gets a response, as on a page load. No browser gets this response, so a cookie in it makes the browser load the page
+     - On a WebSocket, `address` is the text of the method, and the client resolves it. An answer over HTTP has the full path in the field and in the header
    - For a page load to the same path and query, the browser only scrolls, and the old data stays (ran, Chrome). So the client first writes a different query into the address of the page (`replaceState`), and then calls `location.replace` with the new address. The server gets one GET, and the page opens at the note (ran, Chrome)
      - alternative: `location.reload()` | because: Chrome then keeps the old scroll position, and the note is not in view. On a page that came from a form POST, it sends the POST again (both ran, Chrome)
    - `Redirect("/notes#note-7")` opens the list at the note, so no event has to survive a page load
@@ -259,7 +261,8 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 - [ ] `/simplify` on the diff.
 - [ ] `tests/decode.test.ts` has a redirect with and without a flash. A redirect with an empty address is an error.
-- [ ] `TestRedirectToOwnPath` (new): with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the address line changes, and a later update is correct. An app with `OnConnect` loads the page.
+- [x] `TestRedirectToOwnPath`, `TestRedirectToOwnPathByBrowser`, `TestPushToOwnPath` and `TestUploadToOwnPath` (new), and `TestPostedToOwnPage` for HTTP: with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the update has the new address, and a later update is correct. An app with `OnConnect` loads the page.
+- [ ] In Chrome: the address line changes, and Back works.
 - [ ] `npx tsc --noEmit` passes with the types of `state/wire.ts` in the client, and with new recorded messages for a redirect and an event.
 - [ ] `TestEncodeRandom` passes with the new field, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
 - [ ] `TestEachCause` has the columns Redirect and Events of the [contract](#contract). Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.

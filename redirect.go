@@ -34,6 +34,9 @@ import (
 // the page if the method returns an error or panics. The answer has no update of this page, so
 // each Async and Stream of the method is ignored.
 //
+// If url has the path of the same page and the page has a WebSocket, no page loads. Core runs Mount
+// as for a new page load, and the browser shows the new data and the new address.
+//
 // It works on both transports: in an action, in the result of an Async or a Stream with the ctx
 // of its method, in a push, in Mount and in OnConnect. A page that opens then never shows. If a
 // push, a Stream or a Remount fails, no page opens. code counts only for a page load and for a
@@ -82,7 +85,8 @@ type redirect struct {
 func (to *redirect) isOwn(r *http.Request) (address *url.URL, ok bool) {
 	at := addressOf(r)
 	address, err := at.Parse(to.text(r))
-	return address, err == nil && address.Path == at.Path
+	// The text of a path that starts with "//" has a different host.
+	return address, err == nil && address.Path == at.Path && !strings.HasPrefix(at.Path, "//")
 }
 
 // isForClient reports whether the client gets the address in a message. A fetch follows a

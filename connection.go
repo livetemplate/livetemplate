@@ -215,6 +215,7 @@ func (s *socket) open(w http.ResponseWriter) bool {
 	// The copy for ConnectRequest must exist before the handler returns.
 	s.atClose(func() { s.connSt.opened.get() })
 	s.h.takePendingMessages(browserKey{s.groupID, s.userID}, s.connSt)
+	s.connSt.loop = s
 	s.live = s.h.livePage(s.connSt, s.uploadRegistry, s.connection, s.r)
 	return true
 }

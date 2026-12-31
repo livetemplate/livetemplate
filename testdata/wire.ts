@@ -48,6 +48,7 @@ export interface UpdateResponse {
   order?: number;
   page?: string;
   place?: number;
+  address?: string;
   number?: number;
 }
 

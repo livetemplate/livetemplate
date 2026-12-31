@@ -165,6 +165,7 @@ type outcome struct {
 	errs    map[string]string // what the page shows, by field
 	silent  bool              // the browser gets nothing
 	to      *redirect         // the browser opens this address
+	address string            // see send.UpdateResponse.Address
 	reply   *ResponseMetadata
 	order   uint64   // over HTTP, see send.UpdateResponse.Order
 	resets  []string // see Context.ResetField
@@ -567,7 +568,7 @@ func (p *livePage) message(t *turn, res *outcome) ([]byte, send.Cause, error) {
 		p.page.forget()
 	}
 	p.page.pending = p.page.isLoading() || len(res.async) > 0
-	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order}
+	cause := send.Cause{Reply: res.reply, Answers: t.msg.N, Reset: res.resets, Order: res.order, Address: res.address}
 	if p.renewed {
 		page := p.token
 		page.hasEnded, p.renewed = p.ended, false
@@ -657,6 +658,12 @@ func (p *livePage) show(t *turn, res *outcome) bool {
 	does := t.rules()
 	if res.silent {
 		return true
+	}
+	if res.to != nil && p.loop != nil && p.out == outlet(p.conn) {
+		if own, shown, ok := p.loop.renewed(t, res); ok {
+			p.start(t, res)
+			return p.show(own, shown)
+		}
 	}
 	if err := p.send(t, res); err != nil {
 		ends := t.cause == causeAction || t.cause == causeLink

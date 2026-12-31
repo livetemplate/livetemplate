@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -313,4 +314,185 @@ func TestRedirectStaysOnTheSite(t *testing.T) {
 			t.Errorf("%q opens %q", a.address, a.opens)
 		}
 	}
+}
+
+// With a WebSocket, an action that redirects to the path of its own page shows this page as after
+// a new load. No page loads, and the update says the new address.
+func TestRedirectToOwnPath(t *testing.T) {
+	for name, test := range map[string]struct{ to, address, tab string }{
+		"the same address":         {"/", "/", ""},
+		"itself":                   {"", "./", ""},
+		"a different query":        {"/?tab=two", "/?tab=two", "two"},
+		"only a query":             {"?tab=a%20b", "?tab=a%20b", "a b"},
+		"a part of it":             {"/#list", "/#list", ""},
+		"a part, after a new link": {"#list", "#list", "three"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, ws := panelServer(t)
+			if strings.HasPrefix(test.to, "#") {
+				ws.send(t, actionNavigate, map[string]any{"tab": "three"})
+				ws.update(t)
+			}
+			ws.send(t, "work", nil) // its result comes after the redirect
+			ws.update(t)
+			ws.send(t, "tick", nil)
+			ws.update(t)
+			ws.send(t, "open", nil)
+			wantIn(t, "the click", asText(ws.update(t)), "open")
+
+			sendText(t, ws.ws, fmt.Sprintf(`{"action":"save","n":9,"data":{"to":%q,"kept":"new"}}`, test.to))
+			update := ws.update(t)
+			tree := asText(map[string]any{"tree": update["tree"]})
+			wantIn(t, "the page", tree, `"s":["\u003cp\u003e"`, "closed", `"1":"0"`, `"2":"`+test.tab+`"`, `"3":"new"`, `"4":"saved"`)
+			if update["address"] != test.address || update["answers"] != 9.0 || update["location"] != nil {
+				t.Errorf("address %q, answers %v, location %v", update["address"], update["answers"], update["location"])
+			}
+			wantIn(t, "the reply", asText(update), `"action":"save"`, `"success":true`)
+			ws.send(t, "tick", nil)
+			wantIn(t, "a click after it", asText(ws.update(t)), `"tree":{"1":"1"}`)
+			close(c.wait)
+			wantIn(t, "the work", asText(ws.update(t)), `"1":"7"`)
+			if len(ws.closed) > 0 {
+				t.Error("the connection closed")
+			}
+		})
+	}
+}
+
+type ownState struct {
+	Visits int
+	Text   string `lvt:"persist"`
+}
+
+type ownController struct {
+	user   atomic.Value
+	mounts atomic.Int32
+}
+
+func (c *ownController) Identify(*http.Request) (string, error) {
+	return c.user.Load().(string), nil
+}
+
+func (c *ownController) GetSessionGroup(_ *http.Request, user string) (string, error) {
+	return user, nil
+}
+
+func (c *ownController) Mount(s ownState, ctx *Context) (ownState, error) {
+	c.mounts.Add(1)
+	switch {
+	case ctx.GetString("how") == "cookie" && ctx.IsInitialMount():
+		if ctx.Request().Method != http.MethodGet || ctx.Request().Header.Get("Upgrade") != "" {
+			return s, fmt.Errorf("Mount got %v", ctx.Request())
+		}
+		return s, ctx.SetCookie(&http.Cookie{Name: "seen", Value: "1"})
+	case ctx.GetString("how") == "error":
+		return s, errors.New("the list is gone")
+	case ctx.GetString("how") == "away":
+		ctx.SetFlash("why", "Moved")
+		return s, ctx.Redirect("/other", http.StatusSeeOther)
+	}
+	s.Visits = 1
+	return s, nil
+}
+
+func (c *ownController) Go(s ownState, ctx *Context) (ownState, error) {
+	s.Text = "typed"
+	ctx.ResetField("note")
+	ctx.SetFlash("ok", "Saved")
+	switch ctx.GetString("then") {
+	case "a different user":
+		c.user.Store("bob")
+	case "the end of the session":
+		if err := ctx.EndSession(); err != nil {
+			return s, err
+		}
+	case "an error":
+		return s, errors.Join(ctx.Redirect("/?how="+ctx.GetString("how"), http.StatusSeeOther), errors.New("no"))
+	}
+	return s, ctx.Redirect("/?how="+ctx.GetString("how"), http.StatusSeeOther)
+}
+
+func (c *ownController) Click(s ownState, _ *Context) (ownState, error) {
+	s.Visits++
+	return s, nil
+}
+
+// The browser loads its own page if a cookie changes, if the user changes and if Mount cannot
+// make the page. The old page works until then.
+func TestRedirectToOwnPathByBrowser(t *testing.T) {
+	const flash = `"flash":"ok=Saved"`
+	for name, test := range map[string]struct {
+		how, then string
+		want      []string
+		works     bool
+	}{
+		"a cookie of Mount":      {"cookie", "", []string{`"location":"/?how=cookie"`, `"done":true`, flash}, true},
+		"an error of Mount":      {"error", "", []string{`"location":"/?how=error"`, `"done":true`, flash}, true},
+		"a different user":       {"", "a different user", []string{`"location":"/?how="`, flash}, true},
+		"the end of the session": {"", "the end of the session", []string{`"location":"/?how="`}, false},
+		"a redirect of Mount":    {"away", "", []string{`"location":"/other"`, `"replace":true`, `"flash":"ok=Saved\u0026why=Moved"`}, false},
+		"an error of the method": {"", "an error", []string{`"address":"/?how="`, `"success":false`, `"errors":{}`, `"reset":["note"]`}, false},
+		"no error":               {"", "", []string{`"address":"/?how="`, `"success":true`, `"reset":["note"]`, "typed"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &ownController{}
+			c.user.Store("ann")
+			srv, _, _ := setupTopicServerH(t, c, AsState(&ownState{}), `<p>visits-{{.Visits}} {{.Text}} {{.lvt.Flash "ok"}}</p>`, WithAuthenticator(c))
+			ws := loadPageOf(t, srv, "/", "").connect(t, "/")
+			ws.send(t, "click", nil)
+			ws.update(t)
+			ws.send(t, "go", map[string]any{"how": test.how, "then": test.then})
+			wantIn(t, "the answer", asText(ws.update(t)), test.want...)
+			if test.works {
+				ws.send(t, "click", nil)
+				wantIn(t, "a click after it", asText(ws.update(t)), `"0":"3"`)
+			}
+		})
+	}
+	t.Run("OnConnect", func(t *testing.T) {
+		_, p := newLeaveWorld(t)
+		ws := p.connect(t, "/")
+		ws.send(t, "leave", map[string]any{"to": "/?a=1"})
+		wantIn(t, "the answer", asText(ws.next(t, "the redirect")), `"location":"/?a=1"`)
+	})
+}
+
+// A push that redirects to the own path is no reply, so the page keeps the form that waits.
+func TestPushToOwnPath(t *testing.T) {
+	c := &ownController{}
+	c.user.Store("ann")
+	srv, _, h := setupTopicServerH(t, topicOwner{c}, AsState(&ownState{}), `<p>visits-{{.Visits}} {{.Text}}</p>`, WithAuthenticator(c), WithOpenTopics())
+	ws := loadPageOf(t, srv, "/", "").connect(t, "/")
+	if err := h.Publish("room", "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	update := ws.update(t)
+	wantIn(t, "the push", asText(update), `"address":"/?how="`, "typed")
+	if update["meta"] != nil || update["answers"] != nil {
+		t.Errorf("the push looks like a reply: %v", update)
+	}
+}
+
+// The end of an upload has a message of its own, and the same rule.
+func TestUploadToOwnPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	c := &ownController{}
+	c.user.Store("ann")
+	srv, _, _ := setupTopicServerH(t, c, AsState(&ownState{}), `<p>visits-{{.Visits}} {{.Text}}</p>`, WithAuthenticator(c),
+		WithUpload("doc", UploadConfig{Mode: UploadModeDirect, External: uniqueAddress{}}))
+	ws := loadPageOf(t, srv, "/", "").connect(t, "/")
+	sendText(t, ws.ws, fmt.Sprintf(startUpload, "doc"))
+	entry := randomID.FindString(asText(ws.next(t, "the start")))
+	sendText(t, ws.ws, `{"action":"upload_complete","upload_name":"doc","n":4,"entry_ids":[`+strings.TrimPrefix(entry, `"entry_id":`)+`]}`)
+	wantIn(t, "the end", asText(ws.update(t)), `"address":"/?how="`, `"action":"upload_doc_complete"`, `"answers":4`, "typed")
+}
+
+func (c *ownController) UploadDocComplete(s ownState, ctx *Context) (ownState, error) {
+	return c.Go(s, ctx)
+}
+
+type topicOwner struct{ *ownController }
+
+func (c topicOwner) Mount(s ownState, ctx *Context) (ownState, error) {
+	return s, ctx.Subscribe("room")
 }
