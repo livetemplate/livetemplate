@@ -267,7 +267,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A page that the browser loads early does not run `Mount`.** A rule of the browser or of your app can load a page before the user opens it, with the header `Sec-Purpose: prefetch`. Core now answers each such request for a page with the status 503. The browser then loads the page when the user opens it, with the newest data and its flash. In a log, this 503 is no error.
+- **A page that the browser loads early does not run `Mount`.** A rule of the browser or of your app can load a page before the user opens it, with the header `Sec-Purpose: prefetch`. Core now answers each such request for a page with the status 503. The browser then loads the page when the user opens it, with the newest data and its flash. In a log, this 503 is no error. It has `Vary: Sec-Purpose`, for a proxy or a middleware that lets the browser keep each answer.
   - A speculation rule of your app does not make a LiveTemplate page faster any more. For your pages without LiveTemplate it works as before.
   - If the browser prerenders a page without LiveTemplate, a LiveTemplate page in an `<iframe>` of it still loads.
 - **A click on a link to the address of the page shows "Loading" at once,** if `Mount` calls `Async`. Core knows the click by the header `Sec-Fetch-User`. A browser that does not send it shows the page when the work is done, as before.

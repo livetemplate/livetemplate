@@ -577,6 +577,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if isEarlyLoad(r) { // the browser drops this answer, and asks again when the user opens the page
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Add("Vary", "Sec-Purpose") // if a proxy lets the browser keep it, the click still asks again
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

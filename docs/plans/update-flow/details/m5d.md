@@ -84,6 +84,10 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
      - The price: an open dialog and typed text go away, as in the released version. The scroll position stays. An address with a part after `#` shows this part (ran)
      - The reload comes after the next frame, because the browser scrolls to the old place there. Without this wait, the place was lost in some runs (ran)
      - A second step back during the load loads again, so the address and the page always agree
+     - A link can stop this load during the wait for a save. If the browser later shows the page that it kept, the client loads it. Decided by the lead
+       - alternative: load each kept page whose address is different | because: a script of the app can write its own address. Such a page would then lose its typed text (ran, Chromium 147). Decided by the agent
+     - The client compares only path and query, so `/a` and `/a?` are the same address. A link to `?` can leave the address as it is, and a link to a part of the page then loads nothing (ran)
+     - At its start, the client calls `history.replaceState` with the state and the address that are there. The entry of a page that answers a form is then one of a GET, so Back and the reload button do not send the form again (ran). A script that replaced this method, for example to count pages, does not see the call. An embedded app does not do it
    - Without a WebSocket, a link loads the new page one time, and "Loading" shows at once. The lead decided it and told the owner (2026-12-30)
      - because: today the client gets the page of the link, then connects again and gets it a second time. So the slow work of `Mount` runs two times (ran). The old page also stays until this work ends. The request of the client over HTTP does not say that it can show "Loading" (read)
      - The load by the browser repairs both, so no new code is necessary
@@ -102,6 +106,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
      - The cost: a speculation rule of the app does not make a LiveTemplate page faster
      - With `prefetch;prerender`, only the page itself gets 503 (`Sec-Fetch-Dest: document`). Decided by the agent | because: the browser marks the requests of a prerendered page in the same way, and does not send them again. With 503, a LiveTemplate page in an `<iframe>` stayed empty (ran, Chromium 147)
      - alternative: status 204 | because: the click then does nothing
+     - The 503 has `Vary: Sec-Purpose` beside `no-store`. A middleware can write a different `Cache-Control` after core, and the browser then still asks again at the click (ran)
      - For a page without LiveTemplate, a rule of the app can show a page from before a sign-in. `navigate.md` says how to prevent it
    - New apps of lvt sign out with a form with POST | because: an address that changes data by GET is not safe for any prefetch. The route keeps GET for the apps of today. Decided by the agent
 
@@ -321,6 +326,10 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [x] A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).
 - [x] `TestLinkToOwnAddress` in Chrome, with and without a WebSocket: a click on a link to the address of the page runs `Mount` one time more. Back then opens the page before it. A link that differs only in the part after `#` runs no `Mount`.
 - [x] `TestSlowPage` in `docs/examples/slow-page` passes without the number `try`, and with 0 for `again`. So without a WebSocket, a link shows "Loading" at once, and the report loads one time. `slow-page.md` does not say any more that it can load two times.
+- [x] `TestBackToFormAnswer` in Chrome: Back from a different page shows the answer to a form, and the server gets the form one time. The state of the app and the part after `#` stay, also if a script changed the address before the client started.
+- [x] `TestPartAfterLinkToAll` in Chrome: after a link to `?`, a link to a part of the page keeps the page and its typed text, and sends no form.
+- [x] `TestBackBehindStoppedLoad` in Chrome: a kept page whose load a link stopped loads again. A page with an address of the app stays.
+- [x] `TestPrefetchBehindCacheHeader` in Chrome: a middleware lets the browser keep each answer, and the click still shows the page.
 - [x] `TestBackAfterSignOut` in the complete Chrome: a page that comes back from memory shows nothing of the user who signed out in this tab, with a form, or in a second tab.
 - [x] `TestLinkAfterAction` in Chrome: an action that runs at the click on a link goes on, also over HTTP and with a long text. After an action, the next page has its result.
 - [ ] In Firefox, a click opens the page. No computer of the work had Firefox.

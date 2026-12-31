@@ -25,14 +25,14 @@ const chromeImage = "chromedp/headless-shell@sha256:5bb2432d550896f4cb4266c367c4
 // remove each container with that prefix. The test removes only its own
 // container. Chrome reaches a server of the test at host.docker.internal.
 // docker run pulls the image when it is missing.
-func startChrome(t *testing.T) context.Context {
+func startChrome(t *testing.T, flags ...string) context.Context {
 	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
 		partner.Missing(t, "Docker")
 	}
 	name := fmt.Sprintf("inspect-e2e-chrome-%d-%d", os.Getpid(), time.Now().UnixNano())
 	// TestLargeList needs about 500 MB. At 512m, the kernel killed the tab, and the test waited until its limit.
-	out, err := exec.Command("docker", "run", "-d", "--rm",
+	out, err := exec.Command("docker", append([]string{"run", "-d", "--rm",
 		"--memory", "1g", "--shm-size", "256m",
 		"-p", "127.0.0.1::9222",
 		"--name", name,
@@ -43,7 +43,7 @@ func startChrome(t *testing.T) context.Context {
 		"--disable-renderer-backgrounding",
 		"--disable-backgrounding-occluded-windows",
 		"--disable-features=IntensiveWakeUpThrottling",
-	).CombinedOutput()
+	}, flags...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}

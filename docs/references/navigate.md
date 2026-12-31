@@ -41,13 +41,23 @@ The page keeps its scroll position. If the address has a part after `#`, the pag
 
 An app that is embedded in a different page (`embedded: true`) does nothing at Back.
 
+Back to a page that is the answer to a form does not send the form again. At its start, the client makes the entry in the history one of a GET. So the reload button there also loads the page with GET.
+
+**A script of your page can work against Back.** If it adds a query with `history.pushState` at each load, Back never leaves the page. If it writes a different query at each load and then changes the part after `#`, the page loads without end. To prevent both, use `history.replaceState` with a fixed value.
+
 ### A link to a different path
 
 The browser loads the page at the click, so its scripts run. Back shows the old page with the typed text and the scroll position, if the browser kept it.
 
+A page without LiveTemplate can come back this way with the data of the user before, after a sign-in or a sign-out. To prevent this, send `Cache-Control: no-store` with each private page.
+
 If a save still waits for its answer, the client holds the link for at most 1 second. The next page then has the saved text. It does the same for an action over HTTP.
 
 **A browser or a script of your app can load a page before the user opens it,** and perhaps nobody opens it. For example, a speculation rule of your app does this. Such a request has the header `Sec-Purpose: prefetch`. Core answers it with the status 503 before `Mount` runs, and the browser then loads the page when the user opens it. In a log, this 503 is no error. So such a rule does not make a LiveTemplate page faster.
+
+The answer has `Cache-Control: no-store` and `Vary: Sec-Purpose`. So the browser asks again at the click, also if a middleware writes a different `Cache-Control` after core.
+
+If a proxy removes the headers `Sec-Purpose` or `Sec-Fetch-Dest`, LiveTemplate cannot see that a request is early. The same is true for a prerendered page over plain HTTP, but not on `localhost`. The page can then show the user from before for a moment, until it connects. To prevent this, let the proxy pass both headers, and use HTTPS.
 
 Older browsers send a different header or none, so a link must not change data. Use a form with `method="post"`.
 

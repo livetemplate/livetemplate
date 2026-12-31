@@ -65,10 +65,12 @@ func (c backCtrl) Buy(s backState, _ *lt.Context) (backState, error) {
 const backPage = `<!DOCTYPE html><html><head><title>B</title></head><body style="margin:0">
 <h1>{{.lvt.Flash "done"}}</h1><p id="shown">[{{.Q}}] {{.Who}} {{.Opened}}</p>
 <div><a id="q1" href="?q=1">1</a></div><div><a id="q2" href="?q=2">2</a></div><div><a id="q3" href="?q=3">3</a></div><div><a id="part" href="#sec">part</a></div>
+<div><a id="all" href="?">all</a></div><div><a id="nothing" href="/nothing">n</a></div>
 <div><a id="private" href="/private">p</a></div><div><a id="other" href="/other">o</a></div>
 <button name="open">Open</button><form><input id="note" name="note"></form>
 <form id="buy" method="post" lvt-form:no-intercept><button name="buy">Buy</button></form>
-<div style="height:3000px"></div><p id="sec">sec</p><div style="height:3000px"></div><script src="/client.js"></script></body></html>`
+<div style="height:3000px"></div><p id="sec">sec</p><div style="height:3000px"></div><script>const before=new URLSearchParams(location.search).get("before");if(before)history[before]({n:1},"","/page?q=1#sec")</script>
+<script src="/client.js"></script></body></html>`
 
 func startBack(t *testing.T, c backCtrl, opts ...lt.Option) *linkApp {
 	t.Helper()
@@ -78,6 +80,7 @@ func startBack(t *testing.T, c backCtrl, opts ...lt.Option) *linkApp {
 	mux := http.NewServeMux()
 	serveClient(mux, clientBundle(t))
 	mux.HandleFunc("/favicon.ico", http.NotFound)
+	mux.HandleFunc("/nothing", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.Header.Get("Accept"), "text/html") {
 			c.log.add(strings.TrimSpace("load " + r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Sec-Purpose")))
@@ -229,6 +232,112 @@ func TestBackSendsNoForm(t *testing.T) {
 			if strings.HasPrefix(line, "load POST") {
 				t.Errorf("Back sent the form again: %s", line)
 			}
+		}
+	})
+}
+
+// buy sends the form at an address, as the browser does it, and waits for the page with the answer.
+func (a *linkApp) buy(address string) {
+	a.Helper()
+	a.open("/page")
+	a.js(`window.old=true;document.querySelector("#buy").action="` + address + `";document.querySelector("#buy button").click()`)
+	waitFor(a.T, a.ctx, "the answer to the form", `!window.old&&`+linkReady)
+	time.Sleep(200 * time.Millisecond)
+}
+
+// wantOneForm looks if the browser sent the form more than one time since buy.
+func (a *linkApp) wantOneForm() {
+	a.Helper()
+	posts := 0
+	lines := a.log.take()
+	for _, line := range lines {
+		if strings.HasPrefix(line, "load POST") {
+			posts++
+		}
+	}
+	if posts != 1 {
+		a.Errorf("the server got the form %d times: %q", posts, lines)
+	}
+}
+
+// TestBackToFormAnswer: the page is the answer to a form that the browser sent. Back from a different
+// page shows it, without a question of the browser, and the server gets the form one time.
+func TestBackToFormAnswer(t *testing.T) {
+	eachBack(t, backCtrl{}, func(t *testing.T, a *linkApp, _ func(string)) {
+		for _, tc := range []struct{ name, address, want, state string }{
+			{"as it is", "/page", "/page", "null"},
+			{"a script replaced the address", "/page?before=replaceState", "/page?q=1#sec", `{"n":1}`},
+			{"a script added an address", "/page?before=pushState", "/page?q=1#sec", `{"n":1}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a := *a
+				a.T = t
+				a.buy(tc.address)
+				const at = `location.pathname+location.search+location.hash+" "+JSON.stringify(history.state)`
+				want := tc.want + " " + tc.state
+				if got := eval[string](t, a.ctx, at); got != want {
+					t.Errorf("the entry is %q, want %q", got, want)
+				}
+				a.js(`document.querySelector("#other").click()`)
+				waitFor(t, a.ctx, "the other page", `location.pathname==="/other"&&`+linkReady)
+				a.js(`history.back()`)
+				waitFor(t, a.ctx, "the page before", `location.pathname==="/page"&&`+linkReady)
+				if got := eval[string](t, a.ctx, at); got != want {
+					t.Errorf("Back shows the entry %q, want %q", got, want)
+				}
+				if tc.address == "/page?before=pushState" { // the answer is one step more back
+					a.js(`history.back()`)
+					time.Sleep(time.Second)
+				}
+				a.wantOneForm()
+			})
+		}
+	})
+}
+
+// TestPartAfterLinkToAll: a link to "?" can leave the address as it is. A link to a part of the page
+// then loads nothing, so the typed text stays, and the browser sends no form again.
+func TestPartAfterLinkToAll(t *testing.T) {
+	c := backCtrl{log: &requestLog{}, buys: new(atomic.Int64)}
+	a := startBack(t, c)
+	for name, open := range map[string]func(){
+		"a page":               func() { a.open("/page") },
+		"the answer to a form": func() { a.buy("/page") },
+	} {
+		open()
+		a.log.take()
+		a.js(`window.same=true;document.querySelector("#all").click()`)
+		time.Sleep(200 * time.Millisecond)
+		a.js(`document.querySelector("#note").value="text";document.querySelector("#part").click()`)
+		time.Sleep(time.Second)
+		if got := eval[string](t, a.ctx, `[window.same,location.hash,document.querySelector("#note").value].join()`); got != "true,#sec,text" {
+			t.Errorf("%s: %s", name, got)
+		}
+		if got := a.log.take(); len(got) > 0 && got[0] != "saved" {
+			t.Errorf("%s: the server got %q", name, got)
+		}
+	}
+}
+
+// TestBackBehindStoppedLoad: Back waits for a save, and a link stops its load. So the page has the
+// address of a different state. If the browser shows this page again later, it loads. headless-shell
+// keeps no page, so the test sends the event.
+func TestBackBehindStoppedLoad(t *testing.T) {
+	const shown = `window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}))`
+	eachBack(t, backCtrl{}, func(t *testing.T, a *linkApp, toQuery func(string)) {
+		a.open("/page?q=1")
+		toQuery("2")
+		a.run(chromedp.SendKeys("#note", "text"))
+		a.js(`history.back();setTimeout(()=>document.querySelector("#nothing").click(),50)`)
+		a.wantPage("/page?q=1", "[2] ann")
+		a.js(shown)
+		a.wantPage("/page?q=1", "[1] ann")
+
+		// A script of the app can write its own address. This page is no old one.
+		a.js(`window.same=true;history.pushState(null,"","?q=1&box=1");` + shown)
+		a.wantPage("/page?q=1&box=1", "[1] ann")
+		if !eval[bool](t, a.ctx, `window.same===true`) {
+			t.Error("the page loaded again")
 		}
 	})
 }

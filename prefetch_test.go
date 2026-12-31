@@ -3,6 +3,7 @@ package livetemplate
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,8 +45,9 @@ func TestEarlyLoad(t *testing.T) {
 			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "anon-1"})
 			req.AddCookie(&http.Cookie{Name: flashCookieName, Value: "done=Saved"})
 			res := httptest.NewRecorder()
+			res.Header().Set("Vary", "Accept-Language") // of a middleware
 			h.ServeHTTP(res, req)
-			if tc.isLoaded != (res.Code == http.StatusOK) || !tc.isLoaded && (res.Code != http.StatusServiceUnavailable || mounts != 0 || res.Header().Get("Cache-Control") != "no-store") {
+			if tc.isLoaded != (res.Code == http.StatusOK) || !tc.isLoaded && (res.Code != http.StatusServiceUnavailable || mounts != 0 || res.Header().Get("Cache-Control") != "no-store" || !slices.Equal(res.Header().Values("Vary"), []string{"Accept-Language", "Sec-Purpose"})) {
 				t.Errorf("status %d after %d Mounts: %v", res.Code, mounts, res.Header())
 			}
 			if used := strings.Contains(strings.Join(res.Header().Values("Set-Cookie"), " "), flashCookieName); used != tc.usesFlash {
