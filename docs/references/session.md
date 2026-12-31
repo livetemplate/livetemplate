@@ -213,7 +213,7 @@ The page belongs to the new session and can stay open. If its `Mount` runs again
 
 **The user ID decides.** So two people who share one user ID are one person for the library, also at one browser. If you have two `Authenticator`s, for example one for customers and one for staff, give each person a different ID in both. A handler without an `Authenticator` sees each visitor as a guest, also if your own middleware checks the login. After each sign-in with `EndSession`, its open tabs start fresh. Give each handler behind a login the same `Authenticator`.
 
-**Middleware.** The question of a tab is a `HEAD` request to the address of the page. Let it through as a `GET` request. If middleware answers it, for example with a redirect to the login page, the tab asks again for one second. Then it loads again. After an answer 401, it asks again for 15 seconds, because the login can have a fault.
+**Middleware.** The question of a tab is a `HEAD` request to the address of the page. Let it through as a `GET` request. If middleware answers it, for example with a redirect to the login page, the tab asks again for one second. Then it loads again. After an answer 401, it asks again for 15 seconds, because the login can have a fault. So if your `Authenticator` gives an error for guests, the other tabs are hidden for 15 seconds after a sign-out. Return an empty user ID for a guest, and they load at once.
 
 **Several servers.** With a `PubSubBroadcaster`, the tabs on the other servers close too. Without one, the tabs of the browser tell each other when one of them shows a page of the new session.
 

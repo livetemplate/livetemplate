@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -79,6 +81,9 @@ func (b *jarBrowser) login(h *liveHandler, user string) (arrive func()) {
 	http.SetCookie(w, &http.Cookie{Name: "me", Value: user, Path: "/", MaxAge: map[bool]int{true: -1}[user == ""]})
 	h.process.endByApp(w, r)
 	cancel() // the handler returned
+	for end := time.Now().Add(5 * time.Second); b.session() != "" && !h.process.isOver(sessionKey(b.session())) && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	return func() {
 		address, _ := url.Parse(b.srv.URL)
 		b.jar.SetCookies(address, w.Result().Cookies())
@@ -166,16 +171,17 @@ func TestSamePerson_LoginRanOut(t *testing.T) {
 						t.Fatalf("a click of nobody gives %d", res.StatusCode)
 					}
 				}
-				if c.then == "loses all cookies" { // and loads a page
+				if c.then == "loses all cookies" { // and gets the next first name later, see isRaced
 					b = newJarBrowser(b.srv)
-					b.do(t, http.MethodGet, "", "")
+					address, _ := url.Parse(b.srv.URL)
+					b.jar.SetCookies(address, []*http.Cookie{{Name: plainSessionCookie, Value: "next." + strconv.FormatInt(time.Now().Add(raceTime).UnixMilli(), 36)}})
 				}
 				if c.then == "signs out" {
 					b.login(h, "")()
 					answersAreLost(h.process)
 				}
 				if server == "new" && c.then != "signs out" {
-					(&process{}).add(h)
+					forgetEnds(h.process)
 				}
 				if c.next != "" {
 					b.extra = "me=" + c.next
@@ -185,6 +191,29 @@ func TestSamePerson_LoginRanOut(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Two first tabs have two names, and the browser keeps one of them. The login of a user runs out, and
+// the tab with the other name asks.
+func TestSamePerson_LoginRanOutInTheOtherFirstTab(t *testing.T) {
+	b, h := ownLoginServer(t, ownLogin{})
+	fast := newJarBrowser(b.srv)
+	b.extra, fast.extra = "me=alice", "me=alice"
+	_, html := fast.do(t, http.MethodGet, "", "")
+	_, token := fast.open(t)
+	b.do(t, http.MethodGet, "", "")
+	b.extra = ""
+	if got := newJarBrowser(b.srv).ask(t, nameInHTML(html)); got != "no" {
+		t.Errorf("without all cookies, the page gets %s", got)
+	}
+	if got := b.ask(t, token); got != "yes" {
+		t.Errorf("the page gets %s after the login ran out", got)
+	}
+	b.login(h, "")()
+	answersAreLost(h.process)
+	if got := b.ask(t, token); got != "no" {
+		t.Errorf("the page gets %s after the sign-out", got)
 	}
 }
 
@@ -283,6 +312,18 @@ func TestSamePerson_FirstTabsEndTogether(t *testing.T) {
 		own.wantClosed(t, "the tab of the guest")
 		other.wantOpen(t, "a different guest with the same cookie")
 	})
+	t.Run("the user has a different device", func(t *testing.T) {
+		srv, h := loginServer(t)
+		b, phone := newJarBrowser(srv), newJarBrowser(srv)
+		b.extra, phone.extra = "login=alice", "login=alice"
+		b.open(t)
+		tb, token := phone.open(t)
+		b.login(h, "")()
+		tb.wantClosed(t, "the tab on the phone")
+		if got := phone.ask(t, token); got != "yes" {
+			t.Errorf("the page on the phone gets %s", got)
+		}
+	})
 	for _, way := range []string{"hook", "SignOut"} {
 		t.Run(way, func(t *testing.T) {
 			srv, h := loginServer(t)
@@ -296,6 +337,7 @@ func TestSamePerson_FirstTabsEndTogether(t *testing.T) {
 			two, _ := tabOf("login=alice")
 			bob, _ := tabOf("login=bob")
 			guest, _ := tabOf("")
+			b.extra += "; theme=dark" // after the tabs opened
 			if way == "hook" {
 				b.login(h, "")
 			} else {
@@ -311,7 +353,7 @@ func TestSamePerson_FirstTabsEndTogether(t *testing.T) {
 
 // An end leaves nothing in the memory if there was nothing.
 func TestSamePerson_EndOfNothing(t *testing.T) {
-	srv, _, live := setupTopicServerH(t, loginController{}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`)
+	srv, _, live := setupTopicServerH(t, endHereController{}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`)
 	h := live.(*liveHandler)
 	(&process{}).add(h)
 	store := h.config.SessionStore.(*MemorySessionStore)
@@ -330,6 +372,14 @@ func TestSamePerson_EndOfNothing(t *testing.T) {
 	b.login(h, "")
 	if n := len(store.sessions); n != 1 {
 		t.Errorf("the store has %d sessions after the end of one with a field", n)
+	}
+	for range 5 { // a browser that did not have the group before
+		if res, _ := newJarBrowser(srv).do(t, http.MethodPost, "", "lvt-action=end"); res.StatusCode >= 400 {
+			t.Fatalf("the action gives %d", res.StatusCode)
+		}
+	}
+	if n := len(store.sessions); n != 1 {
+		t.Errorf("the store has %d sessions after actions that end a new one", n)
 	}
 }
 

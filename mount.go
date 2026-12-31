@@ -2392,9 +2392,9 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
 	if msg.Topic == changedTopic && msg.Action == actionEndSession {
 		key, _ := msg.Data["session"].(string)
-		login, _ := msg.Data["login"].(string)
+		users, _ := msg.Data["users"].(string)
 		hasAnswer, _ := msg.Data["answer"].(bool)
-		h.process.endSession(key, login, false, hasAnswer, nil)
+		h.process.endSession(key, users, false, hasAnswer, nil)
 		return nil
 	}
 	if msg.Topic == changedTopic {

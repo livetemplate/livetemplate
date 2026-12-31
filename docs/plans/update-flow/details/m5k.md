@@ -35,14 +35,15 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
     - alternative: compare the time of the page with the time of the mark, as today | because: this needs the store, and M5i Phase F removes the store
 3. A page belongs to the last person that core made it for, and it stays until a different person comes or the session ends (`visitor.owns`). A user is the same person if the `Authenticator` gives the same ID. Then the page moves to the session that the browser has now, and keeps the typed text, the cursor and the scroll position.
     - If nobody is signed in now, only the session decides. A login that ran out ends no session, so the page works for nobody and keeps the hash of its last user. `Mount` and the actions then run without a user, as before M5k. If this user comes again, the page is his. If a different one comes, it goes
-    - If the session cookie went away too, the page goes, for example after a logout that deletes all cookies (ran, `TestSamePerson_LoginRanOut`)
+    - If the session cookie went away too, the page goes, for example after a logout that deletes all cookies (ran, `TestSamePerson_LoginRanOut`). In the first 30 seconds of the browser it stays, because core cannot tell this from several first tabs
     - alternative: the page becomes one of a guest, as in Phase F | because: it then went away at the next sign-in, with the text (ran, attack)
     - The hash of the user has no session in it | because: the page can move to a different session while nobody is signed in
     - A page of a different handler at the same address keeps its stamp too, for example for a different kind of login (ran, `TestSamePerson_OtherHandler`)
     - alternative: the page goes when the session changes, as in Phases A to D | because: a user whose login ran out, and who signed in again, lost the text in his other tabs (ran, attack)
     - alternative: `SignIn` and the hook decide who stays | because: the hook does not know who signs in, and a sign-out can come before the tab asks. So the tab asks when it comes back
     - A page of a guest has only its session. If only the user is new and nobody ended the session, core accepts it. An app with its own login that does not call the hook at the sign-in then keeps the open tabs
-    - Several first tabs of a browser get one name each, and the last one wins. No session ended there. So a guest keeps a page if its first name is at most 30 seconds older or newer than the first name of now. That session must not be over. A sign-out in one of these tabs also ends the first names of the others, if they are of a user and came with the same cookies (ran, `TestSamePerson_FirstTabsEndTogether`)
+    - Several first tabs of a browser get one name each, and the last one wins. No session ended there. So if nobody is signed in, a page stays if its first name is at most 30 seconds older or newer than the first name of now. That session must not be over. A sign-out also ends the other first names of the same user from these 30 seconds (ran, `TestSamePerson_FirstTabsEndTogether`)
+    - If such a name is of a different device of the user, its tab connects again and keeps the typed text (ran)
     - The first page of a new browser gets a stamp too, because it comes together with the cookie. If the browser refuses the cookie, core does not refuse this page (ran)
     - A refused WebSocket closes with the code 4001, and a request gets the status 410 with `X-Lvt-Ended`
 4. Core remembers in memory that a session is over. A request with the old cookie gets a new name.
@@ -59,7 +60,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
     - A request can arrive before the tab knows that it must ask. If no method of the app ran, core answers it with 410 and `X-Lvt-Ended: ~`, also if the session ended while the body arrived. The client then sends it again after the question, for the same person only (ran, `TestSamePerson_BodyArrivesLate`)
     - If the WebSocket closes in the middle of a file, the client sends the whole file again over HTTP. It does so after a break of the network too (ran, Chrome)
     - alternative: a second place in the client that sends clicks again | because: the parts for the answers over HTTP and for the new connection build it. They have the exact contract
-    - An answer 401 can be a fault of the login. The tab asks again for 15 seconds, and only then it goes. Another answer that is not of core must stay for one second (ran, `tests/session-ended.test.ts`)
+    - An answer 401 can be a fault of the login. The tab asks again until 15 seconds after its first question, and only then it goes. Another answer that is not of core must stay for one second (ran, `tests/session-ended.test.ts`)
     - The page that called `EndSession` always loads again. So no code of core has to make a page empty and go on
     - A move is like a short break of the network. `Async` and `Stream` of the old connection stop, `Mount` runs again, and `TriggerAction` of an old `Session` gives an error. An action that runs at this moment stores nothing. The form of an action that ran at this moment opens again with its text. Without a WebSocket, the next answer has the full page
 
@@ -116,7 +117,7 @@ Words: the **session** is one person at one browser, from one sign-in or sign-ou
 
 15. M5k keeps the mark in the session store for stored fields only. It writes and reads the mark as today. The pages do not use it any more.
     - because: an app can give two persons the same group, and the fields have the group as their key
-    - `MemorySessionStore` gets no mark for a guest without a stored field, because nobody gets his group again. So requests of a stranger do not fill the memory (ran, `TestSamePerson_EndOfNothing`)
+    - `MemorySessionStore` gets no mark for a guest without a stored field, or for a group that core made for the same request, because nobody gets this group again. So requests of a stranger do not fill the memory (ran, `TestSamePerson_EndOfNothing`)
     - alternative: look for the groups that stay, as in the first trial | because: it leaked after an error of the `Authenticator`, and after a slow save (ran)
     - The hook has one more step, `removeFields`: it asks the open tabs and the `Authenticator` for the groups | because: without it, `TestSessionName_Hook` fails
     - If an open tab gave a group, the hook does not take a group that the `Authenticator` gives for nobody | because: the login is gone already, and this group can have the fields of all guests (ran)
@@ -261,11 +262,11 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 
 - Audit: `visitor.owns`, `parsePageToken` and `hasNewUser`. In the client, `askWho` and `post`. In v0.39.12, a page whose login ran out works for nobody and keeps its text. If `Mount` sends a guest away, the page stays as it is (ran, Chrome).
 - Implementation: decisions 2, 3, 5, 11 and 15.
-- [x] `TestSamePerson_*` passes. Each of thirteen planted faults makes one of its tests fail.
+- [x] `TestSamePerson_*` passes. Each of 17 planted faults makes one of its tests fail.
 - [x] `TestPerson` has two new steps: the login runs out (in the store, by time, in the browser), and all tabs connect again. It passes with 80 seeds, and finds five planted faults.
 - [x] The client tests fail without each of its three repairs.
 - [x] A page load, a click and a connect cost the same as before this phase. The differences are as large as those between two runs of the same code.
-- [x] 581,000 calls of the hook with invented names need 35 MB. Before this phase, they needed 309 MB.
+- [x] 581,000 calls of the hook with invented names need 35 MB. Before this phase, they needed 309 MB. As many actions that call `ctx.EndSession` need 46 MB, and before 178 MB.
 
 ## Constraints
 
@@ -292,7 +293,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - The action that ends the session cannot show its own last page, because this page loads again. A `Mount` can.
 - A user who signs in again keeps the text in his open tabs. A tab is hidden while it asks. After a slow sign-in, this can take as long as the answer.
 - If several tabs of a new browser open at the same moment, some of them connect again one time, and keep their text.
-- Middleware must let a `HEAD` request to a page through, as it does a `GET` request. If it answers the question of a tab itself for one second, the tab loads again. For an answer 401, this takes 15 seconds.
+- Middleware must let a `HEAD` request to a page through, as it does a `GET` request. If it answers the question of a tab itself for one second, the tab loads again. For an answer 401, this takes 15 seconds. So if the `Authenticator` gives an error for guests, the other tabs are hidden for 15 seconds after a sign-out.
 - An app that calls `EndSession` after it wrote the answer gives the browser no new cookie. Its next page is then hidden for up to 15 seconds, and core writes one warning into the log.
 - If a login runs out, the open pages work for nobody, as before M5k. If the same user signs in again, they are his again, with the typed text.
 - An `Authenticator` that gives a new user for each request loads its page one more time. Its clicks without a WebSocket get the status 410.
@@ -310,12 +311,11 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - **Several people with one user ID.** They are one person for core, also at one browser. This is also so for two `Authenticator`s at one address that give the same ID to two people. The docs say it.
 - **Values that are not stored start again in the other tabs of a user who signs in again.** The tab connects again, as after a break of the network. Typed text and fields with `lvt:"persist"` stay.
 - **A click in the few milliseconds before the WebSocket closes.** The browser can drop it, as at each other close. The part for the new connection repairs it.
-- **Two first tabs of a guest.** If he signs out in one, the other one stays. Core cannot tell him from a different guest of the same moment.
 - **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap, also after the Back button. The page shows its old text until then, or until the next click (ran). The docs say it.
 - **The same sign-out, if its answer needs more than 15 seconds.** Tab 2 then stays signed in until the next page of core loads. An app that deletes the login in its store first does not have this gap (read).
 - **A WebSocket at a different host than the page.** It gets no session cookie, so core finds the tab only by its login cookie. With it, the tab closes (ran). Without it, the tab stays open until a page of the new session opens (read). The docs say it.
 - **One tab at `http` and one at `https`.** These are two sessions, and a sign-out ends only one of them (ran). The docs say it.
-- **A logout that deletes all cookies and does not call the hook, in a browser without `localStorage`.** The open tab stays (ran without a browser). With `localStorage`, it loads again (ran, Chrome).
+- **A logout that deletes all cookies and does not call the hook, in a browser without `localStorage`.** The open tab stays (ran without a browser). With `localStorage`, it loads again (ran, Chrome). In the first 30 seconds of the browser, it stays open there too, without the user (ran, Chrome).
 - **A flash that comes late, with two servers that share neither a store nor a message channel.** An action that ends after the sign-out shows its flash to the next person (ran).
 - **A session that core forgot.** No page was open here, and the browser never got the answer of the sign-out. After 10 minutes, a request with the old name then works again. The login cookie then decides as always.
 - **A page of core in a shared cache.** It has the hash of the first browser, so it connects one second later at each visit (ran). No text of a different person comes. The docs say that a page of core does not go into a shared cache.

@@ -162,6 +162,7 @@ func TestEndSession_LateNewsForAnotherDevice(t *testing.T) {
 			first := loadPageOf(t, s[0], "/", "g1")
 			old := first.connect(t, "/")
 			key := sessionKey(strings.TrimPrefix(browserOf(t, "g1").cookie, plainSessionCookie+"="))
+			browserOf(t, "g2").cookie = plainSessionCookie + "=of-last-week" // else it is a first tab too, see isRaced
 			device := loadPageOf(t, s[count-1], "/", "g2").connect(t, "/")
 			old.send(t, "slow", nil)
 			receive(t, "the slow action", c.entered)

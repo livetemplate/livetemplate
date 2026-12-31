@@ -59,7 +59,12 @@ func (p *process) endByApp(w http.ResponseWriter, r *http.Request) {
 				"A POST from a different site brings no cookie: redirect to an own address first, and call it there.", slog.String("path", r.URL.Path))
 		})
 	}
-	keys, login := p.removeFields(w, r, name), loginKey(r.Header["Cookie"])
+	keys, users := p.removeFields(w, r, name), ""
+	for key := range keys {
+		if strings.HasPrefix(key, withoutCookie) {
+			users += key
+		}
+	}
 	go func() {
 		// After the answer: a tab that loads before the browser has it is still signed in. An app
 		// can give a request a context that never ends.
@@ -68,7 +73,7 @@ func (p *process) endByApp(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(maxEndTime):
 		}
 		for key := range keys {
-			p.endSession(key, login, true, true, nil)
+			p.endSession(key, users, true, true, nil)
 		}
 	}()
 }
@@ -104,7 +109,7 @@ func (h *liveHandler) endByPage(w http.ResponseWriter, r *http.Request, token pa
 	}
 	w.Header().Set(endedHeader, renewSession(w, r))
 	if slices.ContainsFunc(h.process.all(), func(h *liveHandler) bool { return len(h.registry.GetBySession(sessionKey(name))) > 0 }) {
-		h.process.endSession(sessionKey(name), loginKey(r.Header["Cookie"]), true, true, nil)
+		h.process.endSession(sessionKey(name), "", true, true, nil)
 	}
 }
 
@@ -250,13 +255,13 @@ func (e *sessionEnd) run(c *Context) error {
 func (e *sessionEnd) removeFields(ctx context.Context, c *Context) error {
 	var failed []error
 	if c.userID == "" || c.userID != e.h.signsIn(c.w, c.r) {
-		failed = append(failed, e.h.endInStores(ctx, c.groupID))
+		failed = append(failed, e.h.endInStores(ctx, c.groupID, c.r))
 	}
 	if page, ok := c.flashSetter.(*connState); ok {
 		for _, h := range e.h.process.all() {
 			for groupID := range h.groupsOfTabs(page.by.session.key, h.signsIn(c.w, c.r)) {
 				if groupID != c.groupID {
-					failed = append(failed, h.endInStore(ctx, groupID))
+					failed = append(failed, h.endInStore(ctx, groupID, nil))
 				}
 			}
 		}
@@ -313,9 +318,8 @@ func (h *liveHandler) endAfter(end **sessionEnd, of visitor, own *session.Connec
 	if own != nil && !(*end).hasCookie {
 		closeEnded(own, sessionEnded)
 	}
-	login := loginKey(of.cookies)
-	h.process.endSession(of.session.key, login, true, (*end).hasCookie, own)
-	h.process.endSession(of.sharedKey(), login, true, (*end).hasCookie, own)
+	h.process.endSession(of.session.key, of.sharedKey(), true, (*end).hasCookie, own)
+	h.process.endSession(of.sharedKey(), "", true, (*end).hasCookie, own)
 }
 
 // removeFields removes the stored fields of the browser that sent r. The Authenticator can give an
@@ -348,7 +352,7 @@ func (p *process) removeFields(w http.ResponseWriter, r *http.Request, name stri
 			continue
 		}
 		for groupID := range groups {
-			_ = h.endInStore(ctx, groupID) // it has a log line
+			_ = h.endInStore(ctx, groupID, nil) // it has a log line
 		}
 		if !isFound {
 			logFailed(slog.LevelWarn, "EndSession did not find the session group, so its stored fields stay", err)
@@ -418,7 +422,7 @@ func (h *liveHandler) visitorOf(r *http.Request) (v visitor, err error) {
 }
 
 // endInStores removes the stored fields of a group for each handler that the session uses.
-func (h *liveHandler) endInStores(ctx context.Context, groupID string) error {
+func (h *liveHandler) endInStores(ctx context.Context, groupID string, r *http.Request) error {
 	var failed []error
 	ended := []*liveHandler{h} // one for each store
 	for _, other := range h.process.all() {
@@ -431,17 +435,26 @@ func (h *liveHandler) endInStores(ctx context.Context, groupID string) error {
 		}
 	}
 	for _, h := range ended {
-		failed = append(failed, h.endInStore(ctx, groupID))
+		failed = append(failed, h.endInStore(ctx, groupID, r))
 	}
 	return errors.Join(failed...)
 }
 
-func (h *liveHandler) endInStore(ctx context.Context, groupID string) error {
+// endInStore leaves a mark in the store, see coreStore.end. It leaves none if nobody can get the group
+// again, because the mark would stay for a day and anybody can make many: the browser that sent r did
+// not have the group, or the group has no record.
+func (h *liveHandler) endInStore(ctx context.Context, groupID string, r *http.Request) error {
 	store := coreStore{h.config.SessionStore}
-	if memory, ok := store.store.(*MemorySessionStore); ok && strings.HasPrefix(groupID, anonGroupPrefix) && !memory.has(store.session(groupID)) {
-		return nil // nobody gets this group again. Anybody can invent one, and its mark would stay for a day
+	end := store.end
+	if strings.HasPrefix(groupID, anonGroupPrefix) {
+		if memory, ok := store.store.(*MemorySessionStore); ok && !memory.has(store.session(groupID)) {
+			return nil
+		}
+		if r != nil && !slices.ContainsFunc(r.CookiesNamed(sessionCookieName), func(c *http.Cookie) bool { return c.Value == groupID }) {
+			end = store.delete
+		}
 	}
-	if err := store.end(ctx, store.session(groupID)); err != nil {
+	if err := end(ctx, store.session(groupID)); err != nil {
 		slog.Error("EndSession could not remove the stored fields",
 			slog.String("component", "live_handler"), slog.String("group_id", groupID), slog.Any("error", err))
 		return err
@@ -518,7 +531,6 @@ type visitor struct {
 	person          string // see personOf. If nobody is signed in, it is the last one of the page
 	session         browserSession
 	name            string // of the session, or "" if the browser did not bring one that works
-	cookies         []string
 	hasCookie       bool   // it can be of a session that is over
 	inPage          string // the session key for the page: also a new one, if the answer is a page
 	isEnded         bool   // the page of the request is of a different person, or waits
@@ -576,11 +588,12 @@ func personOf(userID string) string {
 
 // owns says if a page stays. The page of a user goes to nobody else, and it stays his in each
 // session. If nobody is signed in, or if it is the page of a guest, only the session can tell who is
-// there: a login that ran out does not end it, and a sign-out does.
+// there: a login that ran out does not end it, and a sign-out does. Several first tabs of one browser
+// have one name each, see isRaced.
 //
-// Several first tabs of a guest get one name each, see isRaced. The first page of a browser without
-// the cookie has a session too, and nobody knows if the browser takes it. A page with an id brought
-// the cookie once.
+// The first page of a guest without the cookie has a session too, and nobody knows if the browser
+// takes it. A page with an id brought the cookie once. And if a user has no cookie any more, the app
+// maybe deleted all of them at a logout.
 func (v visitor) owns(page pageToken) bool {
 	key, person := page.session(), page.person()
 	if v.userID != "" && person != guest {
@@ -591,10 +604,8 @@ func (v visitor) owns(page pageToken) bool {
 		return person == guest || !v.session.of.isOver(withoutCookie+person)
 	case key == v.session.key:
 		return true
-	case person != guest: // the session cookie went away too, for example at a logout that deletes all cookies
-		return false
 	case !v.hasCookie:
-		return page.id == ""
+		return person == guest && page.id == ""
 	}
 	return isRaced(key, v.session.key) && !v.session.of.isOver(key)
 }
@@ -634,7 +645,7 @@ func (h *liveHandler) answerAsk(w http.ResponseWriter, r *http.Request, token pa
 // session that is over. It returns false if it answered the request.
 func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request, token pageToken) (_ *http.Request, v visitor, ok bool) {
 	v.name = sessionNameOf(r)
-	v.hasCookie, v.cookies = v.name != "", r.Header["Cookie"]
+	v.hasCookie = v.name != ""
 	brought, sent := "", r
 	if v.hasCookie {
 		brought = sessionKey(v.name)
@@ -879,9 +890,17 @@ func (e *endedSessions) has(key string) (isOver, isNew, hasAnswer bool) {
 
 // add notes the end of a session. It returns false if the session was over before.
 func (e *endedSessions) add(key string, hadPage, hasAnswer bool) bool {
+	return e.addAt(time.Now(), key, hadPage, hasAnswer)
+}
+
+// addOld is for a name that no answer takes away, because the browser does not have it any more.
+func (e *endedSessions) addOld(key string) {
+	e.addAt(time.Now().Add(-answerTime), key, true, false)
+}
+
+func (e *endedSessions) addAt(now time.Time, key string, hadPage, hasAnswer bool) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	now := time.Now()
 	e.opened = e.forget(e.opened, now, keepOpened, maxOpened)
 	e.others = e.forget(e.others, now, keepOthers, maxOthers)
 	if _, isOver := e.at[key]; isOver && !strings.HasPrefix(key, withoutCookie) {
@@ -912,23 +931,14 @@ func (e *endedSessions) forget(list []endedSession, now time.Time, keep time.Dur
 	return list
 }
 
-// loginKey is a hash of the cookies of the app, see loginOf. It is "" without one.
-func loginKey(cookies []string) string {
-	login := loginOfCookies(cookies)
-	if login == "" {
-		return ""
-	}
-	return hashKey(login)
-}
-
 // endSession closes the tabs of a session in all handlers, and those of the same user without the
-// cookie. If the session has a first name, it also ends the other first names of this browser. These
-// are of a user with the same cookies, because a stranger can come at the same moment too, and all
-// guests can have the same cookie of a banner. login is a loginKey.
+// cookie. If the session has a first name, it also ends the other first names of its users, because
+// they can be of this browser, see isRaced. If one is of a different device, its page asks and stays.
+// users has the sharedKeys of the users that the caller knows.
 // tells is false for a message of a different server. For hasAnswer, see endedAt. The page
 // own runs nothing more, but it gets time for the answer to its request, which can lead to a
 // different page.
-func (p *process) endSession(key, login string, tells, hasAnswer bool, own *session.Connection) {
+func (p *process) endSession(key, users string, tells, hasAnswer bool, own *session.Connection) {
 	if key == "" {
 		return
 	}
@@ -940,13 +950,8 @@ func (p *process) endSession(key, login string, tells, hasAnswer bool, own *sess
 	for _, h := range handlers {
 		for _, conn := range h.registry.GetBySession(key) {
 			keys[sharedKeyOf(conn.UserID, conn.GroupID)] = true
-		}
-		if login == "" || len(key) <= stampHash {
-			continue
-		}
-		for _, conn := range h.registry.GetAll() {
-			if conn.UserID != "" && isRaced(conn.Session, key) && loginKey(conn.Cookies) == login {
-				keys[conn.Session] = true
+			if conn.Person != guest {
+				users += withoutCookie + conn.Person
 			}
 		}
 	}
@@ -955,28 +960,40 @@ func (p *process) endSession(key, login string, tells, hasAnswer bool, own *sess
 		if other != key {
 			p.ended.add(other, false, hasAnswer)
 		}
-		for _, h := range handlers {
-			for _, conn := range h.registry.GetBySession(other) {
-				p.ended.add(conn.Session, true, hasAnswer)
-				if conn == own {
-					own.ClosedByApp.Store(true)
-					time.AfterFunc(maxEndTime, func() { closeEnded(own, otherSession) })
-					continue
-				}
-				closeEnded(conn, otherSession)
-			}
-		}
+		p.closeTabsOf(other, hasAnswer, own)
 		if tells {
-			p.tellEnd(other, login, hasAnswer)
+			p.tellEnd(other, users, hasAnswer)
+		}
+	}
+	for _, h := range handlers {
+		for _, conn := range h.registry.GetAll() {
+			if conn.Session != key && isRaced(conn.Session, key) && conn.Person != guest && strings.Contains(users, conn.Person) {
+				p.ended.addOld(conn.Session)
+				p.closeTabsOf(conn.Session, false, own)
+			}
 		}
 	}
 }
 
-func (p *process) tellEnd(key, login string, hasAnswer bool) {
+func (p *process) closeTabsOf(key string, hasAnswer bool, own *session.Connection) {
+	for _, h := range p.all() {
+		for _, conn := range h.registry.GetBySession(key) {
+			p.ended.add(conn.Session, true, hasAnswer)
+			if conn == own {
+				own.ClosedByApp.Store(true)
+				time.AfterFunc(maxEndTime, func() { closeEnded(own, otherSession) })
+				continue
+			}
+			closeEnded(conn, otherSession)
+		}
+	}
+}
+
+func (p *process) tellEnd(key, users string, hasAnswer bool) {
 	eachBroadcaster(func(_ *liveHandler, tab pubsub.TopicActionBroadcaster) {
 		go func() {
 			err := called(pubSubCall, func() error {
-				return tab.PublishToTopic(changedTopic, actionEndSession, map[string]interface{}{"session": key, "login": login, "answer": hasAnswer})
+				return tab.PublishToTopic(changedTopic, actionEndSession, map[string]interface{}{"session": key, "users": users, "answer": hasAnswer})
 			})
 			logFailed(slog.LevelWarn, "Failed to tell the other servers that a session ended", err)
 		}()

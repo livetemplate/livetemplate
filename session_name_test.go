@@ -584,6 +584,13 @@ func TestSessionName_HookBeforeThePage(t *testing.T) {
 	}
 }
 
+// forgetEnds makes p as after a restart.
+func forgetEnds(p *process) {
+	p.ended.mu.Lock()
+	defer p.ended.mu.Unlock()
+	p.ended.at, p.ended.opened, p.ended.others = nil, nil, nil
+}
+
 // answersAreLost lets the time pass in which the answer of a sign-in or a sign-out can arrive.
 func answersAreLost(p *process) {
 	p.ended.mu.Lock()
