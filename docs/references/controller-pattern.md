@@ -152,6 +152,8 @@ func (c *TodoController) Mount(state TodoState, ctx *livetemplate.Context) (Todo
 
 **Checking a right:** if `Mount` returns an error, core refuses the request: a page load does not render, and an action over HTTP does not run. This is also so for a form with a file on an open page. This `Mount` gets the stored fields, and only its error counts: its data do not come to the page, and its `Async` does not run. A click over a WebSocket runs no `Mount`. So if a person can lose the right while the page is open, check it in [`WithActionGuard`](#checking-every-action-with-one-guard) too.
 
+**Change the state that you get, and return it.** Core can run `Mount` again after an action, so a `Mount` that returns a new state drops the fields that only the action set.
+
 **Slow data:** the browser waits for `Mount`, so a slow call there keeps the page empty. Put this call into [`Async`](api-reference.md#async-in-mount). The browser then shows the page at once, and the data comes as an update.
 
 **Guarding side effects per connect kind:** Mount runs on HTTP GET, HTTP POST actions, WebSocket new-connect, and WebSocket reconnect. Use `ctx.IsInitialMount()` to limit one-time setup (e.g. starting a background goroutine) to initial page loads, and `ctx.IsReconnect()` to detect a WebSocket reconnect that restored persisted state:
@@ -241,7 +243,7 @@ func (s *Store) AddTask(ctx context.Context, list, title string) error {
 - Without rows, or with more than 100, `Changed` concerns each page that reads the set.
 - A row without a filtered field concerns each page that filters by that field.
 - Call `Changed` after the commit. A change that `Mount` cannot read yet gets lost.
-- `Reads` counts only in `Mount` and in the work that `Mount` starts with `Async`. A read in an action does not make the page wait for changes.
+- `Reads` counts only in `Mount` and in the work that `Mount` starts with `Async`. A read in an action does not make the page wait for changes. `Reads` returns `true` if it counts for this `ctx`. A store that keeps something for each page that waits can use this.
 
 **What `Mount` must do:** set each field that it owns at each run. A field that `Mount` sets only when it is empty, such as a list, stays old. A refresh also writes over text in a field that `Mount` sets, except in the field that has the cursor. During a refresh, `ctx.Action()` is empty and `IsNewConnect` answers as at the connect. So count a visit behind `IsInitialMount` or in `OnConnect`.
 

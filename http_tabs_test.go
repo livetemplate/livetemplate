@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -192,6 +194,7 @@ type plainApp struct {
 	note   string
 	rows   []stepRow
 	closed bool
+	mounts int
 	busy   chan struct{}
 	free   chan struct{}
 }
@@ -209,6 +212,7 @@ func (a *plainApp) set(do func()) { a.mu.Lock(); defer a.mu.Unlock(); do() }
 func (a *plainApp) Mount(s noteState, _ *Context) (noteState, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.mounts++
 	if a.closed {
 		return s, ErrNotFound
 	}
@@ -331,6 +335,149 @@ func TestSlowAndFastActionOverHTTP(t *testing.T) {
 	p.wants("after the slow action", "new", "own-mine")
 	p.act("look", nil)
 	p.wants("after one more click", "new", "own-mine")
+}
+
+// aheadServer is a server whose clock is ahead of the one of this process. All numbers that go
+// in or out differ by this time.
+func aheadServer(t *testing.T, h http.Handler, ahead time.Duration) http.Handler {
+	by := uint64(ahead.Microseconds())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if shows, _ := strconv.ParseUint(r.Header.Get(showsHeader), 10, 64); shows > by {
+			r.Header.Set(showsHeader, strconv.FormatUint(shows-by, 10))
+		}
+		answer := httptest.NewRecorder()
+		h.ServeHTTP(answer, r)
+		maps.Copy(w.Header(), answer.Header())
+		w.WriteHeader(answer.Code)
+		body := regexp.MustCompile(`"order":\d+`).ReplaceAllStringFunc(answer.Body.String(), func(text string) string {
+			order, err := strconv.ParseUint(strings.TrimPrefix(text, `"order":`), 10, 64)
+			if err != nil {
+				t.Error(err)
+			}
+			return fmt.Sprint(`"order":`, order+by)
+		})
+		_, _ = w.Write([]byte(body))
+	})
+}
+
+// A page shows each answer, also if the clocks of two servers differ, or if a server starts again
+// with a clock that is behind.
+func TestServersWithDifferentClocks(t *testing.T) {
+	app := &plainApp{note: "old", busy: make(chan struct{}), free: make(chan struct{})}
+	ahead := aheadServer(t, newPlainApp(t, app, AsState(&noteState{}), plainPage), time.Hour)
+	behind := newPlainApp(t, app, AsState(&noteState{}), plainPage)
+	p := openPlainTab(t, ahead, "g1")
+	click := func(where http.Handler, note string) (message map[string]any) {
+		t.Helper()
+		p.h = where
+		before := p.shows
+		message = p.act("write", map[string]any{"note": note})
+		p.wants("after the click", "<h1>"+note+"</h1>")
+		if p.shows <= before {
+			t.Errorf("the tab shows the number %d after %d", p.shows, before)
+		}
+		return message
+	}
+	for i := range 20 { // two servers in turns
+		click([]http.Handler{ahead, behind}[i%2], fmt.Sprint("turn ", i))
+	}
+	click(behind, "after a restart")
+	app.set(func() { app.mounts = 0 })
+	for i := range 20 {
+		if isFullPage(click(behind, fmt.Sprint("again ", i))) {
+			t.Error("the server that has the page sends all of it")
+		}
+	}
+
+	app.set(func() {
+		if app.mounts != 20 {
+			t.Errorf("Mount ran %d times for 20 clicks", app.mounts)
+		}
+	})
+
+	// A slow answer that a fast one overtook does not take the page back.
+	shown, slow := p.shows, make(chan *httptest.ResponseRecorder)
+	request := p.request("slow", nil)
+	go func() { slow <- p.second().do(request, "application/json") }()
+	<-app.busy
+	click(behind, "fast")
+	app.free <- struct{}{}
+	p.take(p.read(<-slow), shown)
+	p.wants("after the slow answer", "<h1>fast</h1>")
+	if p.asked != 0 {
+		t.Errorf("the tab asked for the page %d times", p.asked)
+	}
+}
+
+// Two servers whose clocks are behind the number of a tab answer two clicks at the same time. The
+// page shows one of the two answers, and only the server that sent it has a copy with its number.
+func TestTwoServersNeverGiveOneNumber(t *testing.T) {
+	servers := []*httpTabs{newHTTPTabs(maxTabBytes, maxBrowserBytes), newHTTPTabs(maxTabBytes, maxBrowserBytes)}
+	key := tabKey{owner: browserKey{groupID: "g1"}, name: "page", id: "tab"}
+	shows := uint64(time.Now().Add(time.Hour).UnixMicro())
+	var numbers []uint64
+	for _, s := range servers {
+		_, number, _ := s.take(key, shows, 0)
+		s.put(key, &Page{template: bigPage20.template, copy: bigPage20.copy}, number)
+		numbers = append(numbers, number)
+		time.Sleep(time.Millisecond)
+	}
+	if numbers[0] == numbers[1] || min(numbers[0], numbers[1]) <= shows {
+		t.Errorf("after %d, the servers give %d", shows, numbers)
+	}
+	if page, _, _ := servers[1].take(key, numbers[0], servers[1].now()); page != nil {
+		t.Error("the second server makes changes from a page that the browser does not show")
+	}
+}
+
+// Core can forget a tab while it builds an answer. A request with older data must still know that
+// this answer went out.
+func TestForgottenTabKnowsItsNewestAnswer(t *testing.T) {
+	s, key := newHTTPTabs(maxTabBytes, maxBrowserBytes), tabKey{owner: browserKey{groupID: "g1"}, name: "page", id: "tab"}
+	since := s.now()
+	_, number, _ := s.take(key, 0, since)
+	s.dropPage(key)
+	s.put(key, &Page{template: bigPage20.template, copy: bigPage20.copy}, number)
+	if _, _, took := s.take(key, 0, since); took {
+		t.Error("an answer with older data goes out")
+	}
+}
+
+// A browser can send any number. It changes nothing for the other tabs. The tab itself also goes
+// on, although somebody sent the number with its id.
+func TestWrongNumberOfABrowser(t *testing.T) {
+	const javaScript = 1<<53 - 1 // the highest number that is exact there
+	now := uint64(time.Now().UnixMicro())
+	for _, wrong := range []uint64{math.MaxUint64, math.MaxUint64 - 1, 1 << 63, javaScript + 1, javaScript, now + maxAhead + 1<<40, now + maxAhead, now + 1<<40} {
+		t.Run(fmt.Sprint(wrong), func(t *testing.T) {
+			app := &plainApp{note: "old"}
+			h := newPlainApp(t, app, AsState(&noteState{}), plainPage)
+			p, other := openPlainTab(t, h, "g1"), openPlainTab(t, h, "g1")
+			p.act("look", nil)
+			other.act("look", nil)
+			for range 2 {
+				r := p.request("look", nil)
+				r.Header.Set(showsHeader, strconv.FormatUint(wrong, 10))
+				p.do(r, "application/json")
+			}
+			for i := range 5 {
+				note, full := fmt.Sprint("click ", i), false
+				for _, tab := range []*plainTab{p, other} {
+					full = isFullPage(tab.act("write", map[string]any{"note": note}))
+					tab.wants("after the wrong number", "<h1>"+note+"</h1>")
+					if full && (tab == other || i > 0) {
+						t.Errorf("click %d gets the full page", i)
+					}
+				}
+			}
+			if p.shows > javaScript {
+				t.Errorf("the tab has the number %d, which JavaScript cannot count", p.shows)
+			}
+			if limit := uint64(time.Now().Add(time.Minute).UnixMicro()); other.shows > limit || tabsOfProcess.now() > limit {
+				t.Errorf("the other tab has the number %d, and core %d", other.shows, tabsOfProcess.now())
+			}
+		})
+	}
 }
 
 // A client that does not say what it shows gets the full page each time, and core keeps nothing.

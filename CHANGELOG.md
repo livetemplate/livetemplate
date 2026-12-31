@@ -131,7 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A state can have a method `BeforeMount(ctx *livetemplate.Context) error`.** It runs before each `Mount`, on the same state, and its error is an error of `Mount`. A library puts it on a type that your state embeds.
 - A POST to a path that ends like a file, such as `/docs/a.json`, now runs `Mount` before the action, as on each other path. So a check in `Mount` also protects it.
 - A test of two people at one browser, in `internal/twopeople`. It has a table of what each way to change the person leaves behind.
-- **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
+- **`livetemplate.Reads` and `livetemplate.Changed` keep open pages current.** A store calls `Reads` before a query and `Changed` after a commit. Each page that read this data then runs `Mount` again and gets the difference. An action that writes gets the new data in its answer. `Reads` reports whether it counts for the `ctx`: it does in `Mount` and in the work that `Mount` starts, and not in an action. `docs/references/controller-pattern.md` has a new part, "Run Mount again when data changes".
   - An app without these calls works as before.
   - With `WithPubSubBroadcaster`, a change also reaches the other servers. The message has no value of a row, only its hash.
   - `Changed` does not wait for the other servers. While Redis is away, the server tries again, and `Shutdown` sends what waits.
@@ -229,6 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A form opens when the user clicks too frequently.** The answer of the rate limit had `"tree": null`, which stopped the client. It now has an empty tree.
 - **The answer to an upload says if it failed.** `lvt:success` fired when the action of an upload returned an error, or when a file did not arrive complete. The answer now has the action, the errors and `success: false`, and the page can show the errors. The errors of a form that the user submitted with the file stay on the page.
 - **Without a WebSocket, a page does not miss a change.** Two tabs of one browser shared one copy of the page on the server. So after a change in one tab, the other tab could keep the old text. A lost answer had the same effect. Now each tab has its own copy, and each request says which answer the tab shows. If the copy does not fit, the answer has the full page.
+  - This also works with several servers whose clocks differ, and after a restart with a clock that is behind.
   - A client before this version does not say what it shows. Then each answer to an action has the full page.
   - If a fast action of a tab ends while a slow one runs, `Mount` runs one more time for the answer of the slow one. So this answer has the change of the fast one too.
   - All copies of a process need at most 64 MB, for example for 26,000 tabs with 20 rows. Then the oldest one goes, and the next answer to this tab has the full page.

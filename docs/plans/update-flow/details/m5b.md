@@ -314,11 +314,15 @@ Decisions 10 and 11 are true until M5i. Then no field is stored, and both go awa
       - A page from before a sign-out gets its refusal there too
       - The cost: a form with files runs `Mount` two times, also without a WebSocket
     - A request says in the header `X-Lvt-Shows` which number its page shows, and each answer has its own number (`order`, built). If the copy has this number, the answer has only the changes. If not, or without a copy, it is the full page. This repairs an answer that got lost
+      - The number is the time in microseconds, so it goes up also after a restart. If the number of the page is higher than that, the next answer gets an even higher one | because: the clock of a second server can be behind, or the clock after a restart. The page showed no answer then, in 10 of 20 clicks (ran, 2026-12-31)
+      - A higher number of the browser counts only for its own tab. More than 142 years ahead, core does not use it | because: nobody can then push the numbers of other tabs, or go past what JavaScript can count
+      - Two servers that answer the same number give two different ones | because: else a server could make changes from a page that the browser does not show
       - An answer with only the changes starts from the number of its own request. So the answer needs no second number
       - The client keeps the rule for a page that shows a different number now. [Contract](#contract) has it
     - A request takes the copy out of the store, and puts it back after the build. Nobody waits for a copy: a second request at the same moment finds none, and gets the full page
       - alternative: a lock around the build and the answer, as this plan said before | because: middleware can hold a lock of a database that the template or `Mount` of the other request needs. Then both stop. A slow browser also held the lock
     - If a different answer of the tab went out after `Mount` ran for a request, `Mount` runs again on its state before the build | because: a slow action started from the data before the fast one. Its answer comes last, and showed the old value again. This is the code that `Changed` uses
+      - A `Mount` that returns a new state then drops the fields without a tag that only the action set. The page does not show the result of the slow action. A `Mount` that changes the state that it gets keeps them. The docs of `Mount` say so (decided 2026-12-31)
     - The key of the copy is the name and the id of the page, the group, the user and the session of [M5k](m5k.md) | because: two tabs with the same address have the same name. Only the id is of one tab. One function makes the key (`tabOf`)
       - Without an id or without `X-Lvt-Shows`, as from an older client, the answer is the full page and core keeps no copy | because: a wrong small answer is worse than a large one
     - All copies of the process together use at most 64 MB, with the kept answers of the next point. This is about 26,000 tabs with 20 rows, or 1,500 tabs with 1,000 rows (ran). Above it, the oldest tab goes, and it gets a full page one time. The time limit and `WithEphemeralSweepTTL` stay as today
@@ -755,6 +759,8 @@ This phase has two parts, so that core does not wait for the client:
 - [x] `TestRepeatedAction` (new) and the other tests in `kept_answers_test.go`, on both transports: an action with an error, a panic, a redirect, a cookie and a file. A repeat gets the same answer, waits for a slow method, and runs again after one minute. `TestSlowActionAfterTheWriteLimit` (new), with HTTP/1.1 and HTTP/2: the answer arrives after a method that is longer than the `WriteTimeout`.
 - [x] `TestStateAfterBody` (new), without a WebSocket: a click changes a value in the database during the upload. The action with the file then sees the new value, because `Mount` ran after the body. `TestMountRefusesBeforeTheBody` (new): `OnUpload` never runs for a person whom `Mount` refuses.
 - [x] With 1,000 rows and one changed row, the answer over HTTP has the same tree as the answer over the WebSocket (`TestOneRowOverHTTPAndWebSocket`).
+- [x] `TestServersWithDifferentClocks` (new): a tab shows each answer of two servers whose clocks differ by one hour, and after a restart with a clock that is behind. `Mount` runs one time for each click.
+- [x] `TestTwoServersNeverGiveOneNumber`, `TestWrongNumberOfABrowser` and `TestForgottenTabKnowsItsNewestAnswer` (new): no wrong number of a browser stops its tab or changes a different one.
 - [x] `TestCopiesHaveALimit` and `TestKeptAnswersHaveALimit` (new): 100,000 browsers without a cookie keep at most 64 MB of copies and answers. One browser with many page names does not push out the others. A tab without a copy gets a full page, and then small answers again.
 - [x] A person who loses the rights in `Mount` gets no more data with the next action (`TestLostRightOverHTTP`).
 - [ ] The trial for plain `http`: what Firefox, the engine of Safari and known robots send with a page load. If a known robot then gets "Loading" in place of the data, core stays as it is. If not, `TestSlowPageOnPlainHTTP` (new) in Chrome: the page shows at once, and the work runs one time. The page then also has `Upgrade-Insecure-Requests` in `Vary`.
@@ -977,7 +983,7 @@ Numbers of a page without a WebSocket:
 |---|---|---|
 | `X-Lvt-Shows` | the client, in each POST without a WebSocket | the `order` of the last answer that the page shows. It is 0 after a load, a link, the JSON request for the first tree, or a message of a WebSocket. With it, `X-Lvt-N` does not say "answer on my WebSocket" |
 | `X-Lvt-N` | the client, in each POST that runs an action | the number of the action. One page id never uses a number again. A repeat of the browser has the same one. The start of an upload has no number |
-| `order` | core, in each answer with an update | the number of this answer. It goes up. After an answer without it, such as an error or a redirect, the page shows the same number as before |
+| `order` | core, in each answer with an update | the number of this answer. It goes up for each tab, also if a different server answers. After an answer without it, such as an error or a redirect, the page shows the same number as before |
 
 What the client does with an answer:
 

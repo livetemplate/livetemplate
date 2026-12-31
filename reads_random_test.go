@@ -295,8 +295,9 @@ func randomReads(t *testing.T, seed uint64) {
 		p.send(actionPing, nil)
 	}
 
-	// Quiet: no Mount and no work for some time. A retry can still wait for its pause.
-	end := time.Now().Add(20 * time.Second)
+	// Quiet: no Mount and no work for some time. After many errors in a row, a page can still
+	// wait maxRetryPause for its next try.
+	end := time.Now().Add(maxRetryPause + 15*time.Second)
 	for i, p := range pages {
 		for {
 			before := d.mounts.Load()

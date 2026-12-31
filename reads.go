@@ -27,10 +27,12 @@ import (
 //
 // where must have an even number of strings, else the page reads the whole set.
 // Only equal values filter. For each other filter, leave the field out.
-func Reads(ctx context.Context, set string, where ...string) {
-	if m, ok := ctx.Value(readerKey{}).(*reader); ok && m.mounts.Load() {
-		m.of.read(newReadKey(set, where))
-	}
+//
+// Reads reports whether it counts for ctx. If not, the store can do without what it keeps
+// for a page that waits.
+func Reads(ctx context.Context, set string, where ...string) bool {
+	m, ok := ctx.Value(readerKey{}).(*reader)
+	return ok && m.mounts.Load() && m.of.read(newReadKey(set, where))
 }
 
 // Changed says that rows of set changed. A store calls it after the commit, with each row as
@@ -298,11 +300,12 @@ type pageReads struct {
 	timer *time.Timer   // until the pause ends
 }
 
-func (r *pageReads) read(k readKey) {
+// read reports whether the page is still open.
+func (r *pageReads) read(k readKey) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return
+		return false
 	}
 	if r.keys == nil {
 		r.keys = map[readKey]bool{}
@@ -311,6 +314,7 @@ func (r *pageReads) read(k readKey) {
 		everyRead.add(k, r)
 	}
 	r.keys[k] = true
+	return true
 }
 
 // reading reports whether c concerns what the page reads.
