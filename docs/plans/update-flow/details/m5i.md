@@ -15,7 +15,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Done too: the steps 1 to 4 of [Phase C](#phase-c-pocketbase), and the repairs after an attack on them. Next: its step 5.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Done too: the steps 1 to 4 of [Phase C](#phase-c-pocketbase), and the repairs after two attacks on them. The second one ended with two causes, in decisions 26 and 27. Next: its step 5.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -91,6 +91,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
      - After a failed try, or with more than 1,000 waiting changes, the other servers wake all their pages (ran)
      - `Shutdown` waits for this goroutine. It tries one last time and then gives up (ran)
    - `Reads` counts in `Mount` and in the work that `Mount` starts with `Async`. In an action and in `OnConnect` it does nothing, because a refresh runs only `Mount`.
+     - It reports if it counts | because: lvtpb must know it before it keeps a list. Its own guess was wrong for a `ctx` that an action wrapped, and for `OnConnect` (ran, second attack)
    - alternative: `Subscribe` and `Remount`, which exist | because: a store then uses topics, and the check of the app can refuse them. A row that moves also needs two topics that only the reader knows
 9. The signal is the only way. Core has no refresh after each action | because: with 1,000 open pages of one user, a click that opens a row made 1,000 queries with this refresh, and none with the signal (ran).
    - alternative: `Mount` of this page after each action | because: it wrote the full list over the result of a search, and a click waited for a service of 300 ms (ran)
@@ -130,7 +131,12 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
       - because: a search box made a live list for each text, and each click waited for the lists of all visitors (ran, attack)
     - Two pages share a list only if the same SQL runs with the same values.
       - because: two values that print the same shared one list, and a person got the rows of a different person (ran, attack)
-    - If a rule or a filter reads a second collection, a change in that collection checks the full list | because: without this, a person who left a team kept the rows (ran). The `.Live` lists of today have this fault, and they get the same repair
+    - If a rule or a filter reads a second collection, a change in that collection checks the full list | because: without this, a person who left a team kept the rows (ran). The `.Live` lists of today have this fault, and they get the same repair. Decisions 26 and 27 say how lvtpb knows what a rule reads and what a write changed
+    - If a rule or a field of any collection changes, each open list reads its rows again. lvtpb does not ask which lists this concerns | because: PocketBase adds the list rule of each collection that a filter reaches, and a page kept rows after such a rule changed (ran, second attack)
+      - alternative: find the lists that this rule concerns | because: such a change is rare, and each mistake shows rows to a person without the right
+    - Each `Filter` goes to PocketBase as an expression of its own | because: a comment in the text of one filter took the end of a second one away (ran, second attack)
+    - "Show more" wakes the page and not the list | because: two pages can have the same list under two names, and the click then showed nothing (ran, second attack)
+    - A manage rule that reads the headers, the query or the body of a request counts as not true | because: an open page has no request. The rule `@request.headers.x_app != 'page'` then showed hidden emails (ran, second attack)
     - A rule with the time, for example `@now`, checks the full list at each read | because: a row that is too old otherwise stays (ran)
     - `store.Find` goes to new apps, because it is as fast as a `.Live` list. The test had 100 users with 500 rows each. One change took 277 to 331 ms of the processor with `Find`, and 345 to 388 ms with `.Live` (ran)
     - A sorted list with more than 50 rows checks the changed rows first. It reads all rows only if a row can have a different place. At most 15 lists read at the same time, because a new connection to SQLite cost more than the read of a row (ran). Both kinds of lists have this
@@ -165,6 +171,27 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
     - The first line of `start.go` has a hash of the rest. If the developer changed the file, the command shows the new lines and changes nothing (open)
     - PocketBase runs on one server. Its docs for v0.43.3 say that it is "NOT recommended for production critical applications yet" (read, 2026-12-27)
     - If an app moves from PocketBase to SQL, its actions call `Publish`. Queries, rules and users do not move by themselves
+
+**What a write changed, and what a rule reads (Phase C)**
+
+Two kinds of faults came back in each attack. In both, lvtpb guessed something that the database knows. So the repair asks the database.
+
+26. lvtpb reads the row before and after each write that can concern a list, in the same transaction as the write. The difference is what the write changed.
+    - The cause: PocketBase compares a record with the copy that somebody loaded, and this copy can be old. If a second write came between, the difference is wrong, and a page kept rows that its user could not see any more (ran, both attacks)
+    - SQLite lets only one transaction write at a time. In the last hook before the `UPDATE`, lvtpb starts a transaction and takes the right to write. Then it reads the row, so nothing can come between (ran, also with a second connection that writes)
+    - In a transaction of the app, lvtpb uses this one (ran, also for one in one)
+    - The result travels in the event of PocketBase. So nothing stays in memory after a rollback or a panic (ran)
+    - If a second process holds the right to write for a long time, PocketBase tries again as before. This write then counts for each field
+    - The extra work is only for a collection that a rule or a filter of an open list reads. Such a write takes 0.18 to 0.38 ms of the processor, and 0.16 ms with the old read. For each other collection it takes 0.06 ms, as before (ran)
+    - alternative: note which writes run at the same time, as after the first attack | because: a write in an open transaction was not in the note, and a panic left a note for ever (ran, second attack)
+    - alternative: the hook of SQLite that gives the old row | because: it depends on the driver, and an app can use a different one (read)
+27. SQLite names the tables that a list reads. lvtpb runs `EXPLAIN` on the query that PocketBase made, and SQLite answers with each table and index that it opens.
+    - The cause: lvtpb had a second reader of the rule language. It did not know each case of PocketBase, for example the list rule of a collection behind a filter. Each attack found a new case (ran)
+    - The text of the same query then says which columns count, only to save work. If the text and SQLite do not agree, or if a view is in the query, each column counts
+    - Three rows need no signal of the rule: the row itself, the row of the user, and a related row of which only the id counts. Each has its own signal
+    - `EXPLAIN` alone does not see that a different connection changed the tables. So lvtpb first reads one row in the same transaction (ran, with a `VACUUM` between)
+    - `EXPLAIN` runs when a list opens, and after a change of a collection or of the user. It takes 0.2 to 0.7 ms (ran). A rule without a second table needs none
+    - alternative: also take the columns from `EXPLAIN` | because: it does not say which of two names of one table a column has (ran)
 
 **SQL (goes out of M5)**
 
@@ -234,13 +261,14 @@ An existing app takes these steps:
 | client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
 | lvt | `lvtpb/ownstate.go` (new), `lvtpb/store.go` (new), `lvtpb/mountlist.go` (new), `lvtpb/hooks.go`, `lvtpb/livelist.go`, `lvtpb/liveclients.go`, `lvtpb/live.go`, `lvtpb/query.go`, `lvtpb/records.go`, `lvtpb/register.go` | 12, 13, 25 |
+| lvt | `lvtpb/savedfields.go` (new), `lvtpb/rulereads.go` (new) | 26, 27 |
 | lvt | `lvtpb/gen_store.go` (new), `lvtpb/pagecmd.go`, `internal/starters/pocketbase/files/` | 14, 15, 20 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs, `examples/form-steps/` (new) | 1, 7, 18, 19, 21 |
 
 ## Assumptions to verify before building
 
 - An older client works with the new core (open). It never says that it is hidden, so its page refreshes also while hidden (read). The client of today needs up to 20 seconds in Chrome to connect again (ran), and M5d makes this fast.
-- `EXPLAIN` names each collection that a list rule reads (ran for a relation, open for `@collection` and for a relation of the user).
+- `EXPLAIN` names each collection that a list rule reads. This is so for a relation, for `@collection`, for a relation of the user and for a view (ran).
 
 ## Phases
 
@@ -328,6 +356,20 @@ Repair after the attack on steps 2 to 4:
   - After a failed read, the first page that reads the list again can be a different one. The list must then tell all its pages. Only the random test with 300 steps found this, in 2 of 20 runs.
   - The answer of PocketBase to a write in a transaction comes only at its end. So lvtpb takes the saved record from the hook.
 
+Repair after the second attack on steps 2 to 4, with the causes in decisions 26 and 27:
+
+- [x] The tests in `openpages_test.go`. Each fails on the code before its repair, or with its repair taken out.
+- [x] `TestUpdate_SavedFields`: a save, an older copy, a transaction, one in one, a rollback, a hook that fails, a panic, and a second connection that writes.
+- [x] `TestRowReads_Random` compares with the rows that the real query gives, for 50 random texts. It finds the fault with the list rule behind a filter in 12 of 12 runs.
+- [x] `TestRights` (new): random rules and writes, with transactions, older copies and new fields. After each change, each open page equals a new page.
+  - It finds an old rule (4 of 4 runs), a forgotten list rule (4 of 4) and a forgotten view rule (3 of 4). It finds the older copy only in some runs, so `TestOpenPage_OlderCopyWaits` tests this case alone
+- [x] `TestReadsSaysIfItCounts` in core.
+- [x] The speed is not worse than on the commit before, in turns with it and with v0.18.1. The tests are a page load with 500 rows, one change for 100 pages and for 100 boards, a busy room, and the sign-up of a person.
+  - 1,000 pages of 200 lists got 50 writes each second, and each tenth write was of a record that their rule reads. A write takes 10 to 13 ms of the processor, on the commit before 13 ms, and on v0.18.1 3 to 4 ms. v0.18.1 does not follow such a rule, so its pages stay old (ran)
+- Learn:
+  - A list that reads its new user can also find a change whose signal comes later. It then had no page to name as the cause, and told no page. This was so before the repair too, and only a test with a renamed collection found it (`TestOpenPage_ReadForTheUser`).
+  - PocketBase gives a new object for each collection after a change of any collection. So a compare of the object finds each change.
+
 ### Phase F: the tags go away
 - Audit: count the fields again with the script, and read each one. Decide for each plain field if it opens a row with a form, because such a field needs the address. Before the store goes, two things must be in: the sealed text for direct uploads ([M5f](m5f.md), first commit of Phase D), and `Mount` after the body of a request with a file ([M5b](m5b.md), Phase E).
 - Implementation: decisions 7, 18, 19, 21 and 22, and the examples.
@@ -368,7 +410,6 @@ Repair after the attack on steps 2 to 4:
 - An app can call `IgnoreUnchangedFields(true)` on a record. Two such saves at the same time can hide a new row from a list with a path value until its next read (read).
 - Two customers can buy the last cup, if an action reads the stock and then writes it outside a transaction. The design for a safe change of a number waits for the owner.
 - lvtpb does not see a transaction in a goroutine that the transaction started, or in `Transactional` of dbx. A write there waits without end if it has no `InTransaction`.
-- An action that wraps its `ctx`, for example with `context.WithTimeout`, still gets a live list from `Find`. The same is true for `OnConnect`. lvtpb cannot tell these from the work of `Mount`, until `Reads` of core says if it did something.
 - If a `Stream` of `Mount` calls `Find`, it gets an error, because core gives the stream no `ctx` of the page.
 - PocketBase drops the message for a `.Live` list if its own check of the row fails at that moment. The row then shows at the next load or full read, as in v0.18.1 (ran).
 - While the database does not answer, a new page gets the status 401, because core has no other answer for an `Authenticator` that fails.
@@ -428,7 +469,8 @@ What a page shows after a refresh, a link or a `Remount`:
 // value. A store calls it before its query. In a ctx that is of no page, it does nothing.
 // where must have an even number of strings, else the page reads the whole set.
 // Only equal values filter. For each other filter, leave the field out.
-func Reads(ctx context.Context, set string, where ...string)
+// Reads reports whether it counts for ctx: in Mount and in its work, and not in an action.
+func Reads(ctx context.Context, set string, where ...string) bool
 
 // Changed says that rows of set changed. A store calls it after the commit, with each row as
 // it was and as it is. Without rows, it concerns each page that reads set.

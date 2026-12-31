@@ -242,7 +242,7 @@ func (s *Store) AddTask(ctx context.Context, list, title string) error {
 - Without rows, or with more than 100, `Changed` concerns each page that reads the set.
 - A row without a filtered field concerns each page that filters by that field.
 - Call `Changed` after the commit. A change that `Mount` cannot read yet gets lost.
-- `Reads` counts only in `Mount` and in the work that `Mount` starts with `Async`. A read in an action does not make the page wait for changes.
+- `Reads` counts only in `Mount` and in the work that `Mount` starts with `Async`. A read in an action does not make the page wait for changes. `Reads` returns `true` if it counts for this `ctx`. A store that keeps something for each page that waits can use this.
 
 **What `Mount` must do:** set each field that it owns at each run. A field that `Mount` sets only when it is empty, such as a list, stays old. A refresh also writes over text in a field that `Mount` sets, except in the field that has the cursor. During a refresh, `ctx.Action()` is empty and `IsNewConnect` answers as at the connect. So count a visit behind `IsInitialMount` or in `OnConnect`.
 

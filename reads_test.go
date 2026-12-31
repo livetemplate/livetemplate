@@ -480,6 +480,81 @@ func TestReadsOnlyInMount(t *testing.T) {
 	}
 }
 
+// countsApp notes what Reads says in each method, also in a ctx that wraps the one of the method.
+type countsApp struct {
+	said chan string
+	late chan struct{} // closed when the page is gone
+}
+
+func (a *countsApp) ask(where string, ctx context.Context) {
+	wrapped, stop := context.WithTimeout(ctx, time.Minute)
+	defer stop()
+	a.said <- fmt.Sprint(where, " ", Reads(ctx, "counts"), " ", Reads(wrapped, "counts"))
+}
+
+func (a *countsApp) Mount(s tasksState, ctx *Context) (tasksState, error) {
+	if ctx.IsInitialMount() {
+		return s, nil
+	}
+	a.ask("Mount", ctx)
+	Async(ctx, func(ctx context.Context) (int, error) {
+		a.ask("work", ctx)
+		<-a.late
+		a.ask("work of a closed page", context.WithoutCancel(ctx))
+		return 0, nil
+	}, func(s tasksState, _ int, err error) (tasksState, error) { return s, err })
+	return s, nil
+}
+
+func (a *countsApp) OnConnect(s tasksState, ctx *Context) (tasksState, error) {
+	a.ask("OnConnect", ctx)
+	return s, nil
+}
+
+func (a *countsApp) Note(s tasksState, ctx *Context) (tasksState, error) {
+	a.ask("an action", ctx)
+	return s, nil
+}
+
+// TestReadsSaysIfItCounts: a store that keeps something for a page which waits needs to know
+// if this page waits.
+func TestReadsSaysIfItCounts(t *testing.T) {
+	t.Parallel()
+	if Reads(context.Background(), "counts") {
+		t.Error("Reads counts without a page")
+	}
+	app := &countsApp{said: make(chan string, 8), late: make(chan struct{})}
+	address, _ := serveTasks(t, app, AsState(&tasksState{}), tasksPage)
+	want := func(lines ...string) {
+		t.Helper()
+		var got []string
+		for range lines {
+			select {
+			case line := <-app.said:
+				got = append(got, line)
+			case <-time.After(5 * time.Second):
+				t.Fatalf("got %q, want %q", got, lines)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, lines) {
+			t.Errorf("got %q, want %q", got, lines)
+		}
+	}
+	p := openTestPage(t, address)
+	want("Mount true true", "OnConnect false false", "work true true")
+	p.send("note", nil)
+	want("an action false false")
+	_ = p.ws.Close()
+	waitFor(t, "the end of the page", func() bool {
+		everyRead.mu.RLock()
+		defer everyRead.mu.RUnlock()
+		return everyRead.sets["counts"] == nil
+	})
+	close(app.late)
+	want("work of a closed page false false")
+}
+
 // pageFields has one field for each line of the table of a refresh in the plan.
 type pageFields struct {
 	Always, Sometimes, IfEmpty, Tab string
