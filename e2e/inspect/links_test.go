@@ -116,7 +116,7 @@ func startLinks(t *testing.T, opts ...lt.Option) *linkApp {
 		}
 		if strings.Contains(r.Header.Get("Accept"), "text/html") {
 			how := ""
-			if r.Header.Get("Sec-Purpose") != "" {
+			if r.Header.Get("Sec-Purpose") == "prefetch" && r.Header.Get("Sec-Speculation-Tags") == `"lvt"` { // analytics of lvtpb count these
 				how = " early"
 			}
 			a.log.add("load " + r.Method + " " + r.URL.RequestURI() + how)

@@ -341,6 +341,8 @@ What this phase showed (2026-12-31):
 - **Back from memory kept the page of the old user without a WebSocket.** The exchange fetched the page at Back, so this occurred only with full loads. The client now asks the server at each return from memory. For about one round trip, the browser still shows the old page.
 - **The browser stops an open request with its page.** With the exchange, an action over HTTP went on. Now the request has `keepalive` if it is short. A longer one holds the link for at most 1 second.
 - **A form with a file stops if it is on its way at a click on a link to a different path,** as on each other website. With the exchange its request went on (read).
+- **A server that counts page views missed each click on a link.** The analytics of lvtpb leave out `Sec-Purpose: prefetch`, and at the click no more requests come. The rule now has the tag `lvt`, and the browser sends it as `Sec-Speculation-Tags: "lvt"`. The analytics count a fetch with this tag, so a press without a click counts too. Back between two queries does not count any more, as a click between them.
+- **A browser test can find the script of the rule.** `chromedp.WaitVisible("ul")` without `ByQuery` also searches text, so it found `speculationrules` and waited until its limit (`TestContract`). The client adds no rule on plain http, where the browser does not fetch early. On https and localhost, such a test needs `ByQuery`. The changelog says it.
 - **Back during the wait for a save goes one page too far.** A browser alone stays on the page if the user goes back while a link loads (ran). The wait is at most 1 second, and only with a save that has no answer. The page cannot stop Back to a different page, so this stays.
 
 ### Phase B: modules without a page
