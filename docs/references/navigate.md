@@ -68,7 +68,7 @@ Sec-Purpose: prefetch
 Sec-Speculation-Tags: "lvt"
 ```
 
-The number is then a little too high, because some users press a link and do not open it.
+The second header comes from version 136 of Chrome and Edge on. The number is a little too high, because some users press a link and do not open it.
 
 **With a Content Security Policy**, the rule needs the nonce of your scripts. The client copies it. Without a nonce, the browser refuses the rule, writes this to the console, and loads the page at the click. The policy can also permit the rule with `script-src 'self' 'inline-speculation-rules'`.
 
