@@ -182,6 +182,25 @@ func TestSamePerson_LoadBeforeTheSignIn(t *testing.T) {
 	}
 }
 
+// An app that calls EndSession after it wrote the answer gives the browser no new cookie.
+func TestSamePerson_EndIsTooLate(t *testing.T) {
+	logs := captureWarnings(t)
+	b, h := ownLoginServer(t, ownLogin{})
+	b.login(h, "alice")()
+	b.do(t, http.MethodGet, "", "")
+	b.login(h, "") // the answer never arrives
+	was := b.session()
+	b.do(t, http.MethodGet, "", "")
+	if strings.Contains(logs.String(), "too late") {
+		t.Error("core warns while the answer can still arrive")
+	}
+	answersAreLost(h.process)
+	b.do(t, http.MethodGet, "", "")
+	if b.session() == was || !strings.Contains(logs.String(), "too late") {
+		t.Errorf("the name is new: %v, the log: %s", b.session() != was, logs)
+	}
+}
+
 // A different server learns this from the message.
 func TestSamePerson_OtherServerWaitsToo(t *testing.T) {
 	a, b := endServers(t, true)

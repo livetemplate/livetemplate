@@ -130,7 +130,7 @@ I took away each rule alone, and each time the named test failed (ran). Only the
 | The user is in the stamp | `TestSessionName_NobodyCalls`, `TestPerson` (Chrome) | stays |
 | The same user keeps the page | `TestSamePerson`, `TestPerson` (Chrome) | stays |
 | Several first names of one browser | `TestSamePerson_Raced`, `TestPageOfAnotherUser`, `TestPerson` (Chrome) | stays |
-| Core waits for the answer of a sign-in or a sign-out | `TestSamePerson_LoadBeforeTheAnswer`, `_LoadBeforeTheSignIn`, `TestPerson` (Chrome) | stays |
+| Core waits for the answer of a sign-in or a sign-out | `TestSamePerson_LoadBeforeTheAnswer`, `_LoadBeforeTheSignIn`, `_EndIsTooLate`, `TestPerson` (Chrome) | stays |
 | The client hides the page, holds the clicks and asks | `tests/session-ended.test.ts`, `TestPerson` (Chrome) | stays |
 | The first page has a stamp | `TestSessionName_FirstPage` | stays |
 | Names that are over | `TestEndSession_NextClick` | stays |
@@ -269,6 +269,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - A user who signs in again keeps the text in his open tabs. A tab is hidden while it asks. After a slow sign-in, this can take as long as the answer.
 - If several tabs of a new browser open at the same moment, some of them connect again one time, and keep their text.
 - Middleware must let a `HEAD` request to a page through, as it does a `GET` request. If it answers the question of a tab two times, the tab loads again.
+- An app that calls `EndSession` after it wrote the answer gives the browser no new cookie. Its next page is then hidden for up to 15 seconds, and core writes one warning into the log.
 - After `Close(UserTopic(id), reason)`, an open page of a user whose login is gone loads again. Before, it connected again and changed its text.
 - An `Authenticator` that gives a new user for each request loads its page one more time. Its clicks without a WebSocket get the status 410.
 - An `Authenticator` that cannot answer gives 503 in place of 401.
@@ -284,7 +285,7 @@ M5k comes first, and M5i Phase F comes later. M5i Phase F then deletes the last 
 - **Several people with one user ID.** They are one person for core, also at one browser. The docs say it.
 - **A sign-out that ends on a page without the client.** Tab 2 at a second server without a message channel stays open until the next page of core loads (ran). An app without a WebSocket has the same gap, also after the Back button. The page shows its old text until then, or until the next click (ran). The docs say it.
 - **The same sign-out, if its answer needs more than 15 seconds.** Tab 2 then stays signed in until the next page of core loads. An app that deletes the login in its store first does not have this gap (read).
-- **A WebSocket at a different host than the page.** It gets no session cookie, so the tab stays open after a sign-out (ran). The docs say it.
+- **A WebSocket at a different host than the page.** It gets no session cookie, so core finds the tab only by its login cookie. With it, the tab closes (ran). Without it, the tab stays open until a page of the new session opens (read). The docs say it.
 - **One tab at `http` and one at `https`.** These are two sessions, and a sign-out ends only one of them (ran). The docs say it.
 - **A logout that deletes all cookies and does not call the hook, in a browser without `localStorage`.** The open tab stays (ran without a browser). With `localStorage`, it loads again (ran, Chrome).
 - **A flash that comes late, with two servers that share neither a store nor a message channel.** An action that ends after the sign-out shows its flash to the next person (ran).

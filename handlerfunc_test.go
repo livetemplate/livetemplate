@@ -45,11 +45,15 @@ func newStdlibHandler(t *testing.T, opts ...Option) LiveHandler {
 // assertion can read what the handler logged. It mutates global state, so tests
 // using it must not run in parallel — consistent with this package, which has
 // no parallel tests.
-func captureErrorLogs(t *testing.T) *syncBuf {
+func captureErrorLogs(t *testing.T) *syncBuf { return captureLogs(t, slog.LevelError) }
+
+func captureWarnings(t *testing.T) *syncBuf { return captureLogs(t, slog.LevelWarn) }
+
+func captureLogs(t *testing.T, level slog.Level) *syncBuf {
 	t.Helper()
 	var logs syncBuf
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: level})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return &logs
 }

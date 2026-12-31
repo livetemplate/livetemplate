@@ -650,6 +650,12 @@ func (h *liveHandler) identify(w http.ResponseWriter, r *http.Request, token pag
 		// The answer can sign the user in or out. Its name comes first, so this page asks when it connects.
 		key = brought
 	case isOver:
+		if hasAnswer {
+			h.process.warnNoAnswer.Do(func() {
+				slog.Warn("A browser did not get the new cookie of a session that ended, so its page waited. If this occurs after each sign-in or sign-out, "+
+					"the app calls livetemplate.EndSession too late: call it before you write the answer.", slog.String("path", r.URL.Path))
+			})
+		}
 		key = renewSession(w, sent)
 	case r.Method != http.MethodHead:
 		key = setSession(w, r, !v.hasCookie)
@@ -793,6 +799,7 @@ type process struct {
 	handlers []weak.Pointer[liveHandler]
 
 	warnNoSession sync.Once
+	warnNoAnswer  sync.Once
 	ended         endedSessions
 }
 

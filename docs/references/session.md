@@ -219,7 +219,7 @@ The page belongs to the new session and can stay open. If its `Mount` runs again
 - An app with its own login that calls nothing of this keeps the old pages open. The library closes them only if an open page would now show a different user. If the cookie of an open tab goes away, the library writes one line into the log.
 - If your app deletes the login first, no tab is open, and your `Authenticator` gives several people one group, `livetemplate.EndSession` cannot find the stored fields. In such an app, remove them with `store.Delete`.
 - If a browser refuses all cookies, the library cannot know that two tabs belong together. If they have a user ID, they still close together.
-- If the WebSocket has a different host than the page, it does not get the session cookie. The tab then hears of a sign-out only from the other tabs or at its next load.
+- If the WebSocket has a different host than the page, it does not get the session cookie. The library then finds the tab only by its login cookie, so set this cookie for both hosts. Without it, the tab hears of a sign-out only from the other tabs or at its next load.
 - A page at `http` and a page at `https` have two sessions. A sign-out in one does not close the other.
 - In an app without a WebSocket, a tab hears of a sign-out from a page of the new session in a different tab. Else it hears of it when it wakes, or at its next click. If the sign-out ends on a page without the client, no page tells it.
 - If a sign-out needs more than 15 seconds and ends on a page without the client, an open tab can stay signed in. It hears of the sign-out when a page of the new session opens. Delete the login in your database first, and this cannot occur.
