@@ -1022,7 +1022,7 @@ Rules 4 and 6 start 500 ms later (`scheduleVisibilityReconnect`), and only when 
 6. When the path is the same and the state is `live`: send `__navigate__` with the query as its data (`changeQuery`). If the query differs, push the address to the history.
 7. Otherwise: the browser loads the page (`leave`). A save or a request that waits for its answer holds the link for up to 1 second, so that the next page has the text. The client then opens the address itself.
 
-Back and forward between two addresses of one document (`popstate`) take rule 6. If that is not possible, the client loads the page (`wentBack`).
+Back and forward between two addresses of one document (`popstate`): when the path or the query changes, the client waits as in rule 7 and then calls `location.reload()` (`wentBack`). A new fragment alone loads nothing.
 
 *Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 

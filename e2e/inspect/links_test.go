@@ -92,8 +92,6 @@ type linkApp struct {
 	items *atomic.Int64
 }
 
-// startLinks has a server with TLS, because the browser says only to such an address that the user
-// clicked, and it loads a page early only from there.
 func startLinks(t *testing.T, opts ...lt.Option) *linkApp {
 	t.Helper()
 	a := &linkApp{T: t, log: &requestLog{}, items: new(atomic.Int64)}
@@ -115,19 +113,32 @@ func startLinks(t *testing.T, opts ...lt.Option) *linkApp {
 		}
 		page.ServeHTTP(w, r)
 	})
+	a.start(mux)
+	return a
+}
+
+// start serves the app and opens a tab.
+func (a *linkApp) start(mux http.Handler) {
+	a.Helper()
+	a.base = serveTLS(a.T, mux)
+	a.ctx, _ = startTab(a.T, a.log.String)
+	a.run(security.SetIgnoreCertificateErrors(true))
+}
+
+// serveTLS runs h until the test ends. The browser says only to an address with TLS that the user
+// clicked, and it loads a page early only from there.
+func serveTLS(t *testing.T, h http.Handler) (url string) {
+	t.Helper()
 	ln, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewUnstartedServer(mux)
+	srv := httptest.NewUnstartedServer(h)
 	_ = srv.Listener.Close()
 	srv.Listener = ln
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	a.ctx, _ = startTab(t, a.log.String)
-	a.run(security.SetIgnoreCertificateErrors(true))
-	a.base = fmt.Sprintf("https://host.docker.internal:%d", ln.Addr().(*net.TCPAddr).Port)
-	return a
+	return fmt.Sprintf("https://host.docker.internal:%d", ln.Addr().(*net.TCPAddr).Port)
 }
 
 func (a *linkApp) run(actions ...chromedp.Action) {
@@ -260,8 +271,8 @@ func TestLinkToOtherPath(t *testing.T) {
 	})
 }
 
-// TestLinkToOtherQuery: with a WebSocket, a link that changes only the query keeps the page, and
-// so do Back and Forward.
+// TestLinkToOtherQuery: with a WebSocket, a link that changes only the query keeps the page. Back
+// and Forward load it.
 func TestLinkToOtherQuery(t *testing.T) {
 	eachWay(t, func(t *testing.T, a *linkApp, hasSocket bool) {
 		a.open("/a")
@@ -286,14 +297,15 @@ func TestLinkToOtherQuery(t *testing.T) {
 		note("2")
 		a.click("#q3")
 		note("3")
-		a.js(`history.back()`)
-		note("2")
-		a.js(`history.back()`)
-		note("")
-		a.js(`history.forward()`)
-		note("2")
 		if hasSocket {
 			a.wantLog(want...)
+		}
+		for _, step := range []struct{ js, q string }{{`history.back()`, "2"}, {`history.back()`, ""}, {`history.forward()`, "2"}} {
+			a.js(step.js)
+			showsQuery(step.q)
+			if hasSocket && !eval[bool](t, a.ctx, `window.same===undefined`) {
+				t.Errorf("%s did not load the page", step.js)
+			}
 		}
 	})
 }
@@ -451,45 +463,6 @@ func (a *linkApp) holdTouch(selector string) {
 	a.touch(input.TouchStart, a.finger(selector))
 	time.Sleep(700 * time.Millisecond)
 	a.touch(input.TouchCancel)
-}
-
-// TestPrefetchOfApp: an app can tell the browser to load pages early, with a rule of its own. A page
-// that waits for a flash loads at the click, so the flash shows one time and on the opened page.
-func TestPrefetchOfApp(t *testing.T) {
-	for _, kind := range []string{"prefetch", "prerender"} {
-		t.Run(kind, func(t *testing.T) {
-			a := startLinks(t, lt.WithWebSocketDisabled())
-			early := map[string]string{"prefetch": "prefetch", "prerender": "prefetch;prerender"}[kind]
-			load := func(path string) {
-				t.Helper()
-				a.js(`{const s=document.createElement("script");s.type="speculationrules";s.textContent=JSON.stringify({` + kind + `:[{urls:["` + path + `"],eagerness:"immediate"}]});document.head.append(s)}`)
-				time.Sleep(700 * time.Millisecond)
-				if got := a.log.take(); !slices.Contains(got, "load GET "+path+" "+early) {
-					t.Fatalf("the browser did not load %s early: %q", path, got)
-				}
-			}
-			a.open("/a")
-			a.js(`document.cookie="lvt-flash=done=Deleted;path=/"`)
-			load("/b")
-			a.click("#b")
-			a.shows("/b")
-			if got := a.text("output"); got != "Deleted" {
-				t.Errorf("the flash is %q: %q", got, a.log.take())
-			}
-			a.open("/a")
-			if got := a.text("output"); got != "" {
-				t.Errorf("the flash shows again: %q", got)
-			}
-			load("/b")
-			a.click("#b")
-			a.shows("/b")
-			for _, line := range a.log.take() {
-				if strings.HasPrefix(line, "load ") {
-					t.Errorf("the browser does not use the page that it has: %q", line)
-				}
-			}
-		})
-	}
 }
 
 // TestBackAfterSignOut: a page that the browser kept shows nothing of the person who signed out.

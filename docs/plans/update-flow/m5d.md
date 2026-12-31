@@ -76,7 +76,8 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - If the server refuses the page after a break, for example after a sign-out, the page loads again. If text is not sent, the page waits and shows a third note: "This page is not available any more. Copy your text, and then open the new page." You decided this wait in question 2 of [M5c](m5c.md).
 - If the record of a page goes away during a break, the page loads again and shows 404. Today it stays open with the old record.
 - The server closes a page after about 3 minutes without a sign of its browser, for example after a laptop closes. Today it keeps the page for up to 16 minutes, or longer. When the user comes back, the page starts again. A tab in the background is not closed for this reason. I decided this on 2026-12-30.
-- A browser can fetch a page before the click by itself, or by a rule of your app (`<script type="speculationrules">`). `Mount` then runs, also if nobody opens the page. If a flash waits or the page has stored fields (`lvt:"persist"`), core refuses this fetch. The browser then loads the page at the click.
+- A browser can fetch a page before the click by itself, or by a rule of your app (`<script type="speculationrules">`). Core refuses this fetch, and `Mount` does not run. The browser then loads the page at the click, so such a rule does not make a LiveTemplate page faster.
+- After a link with a new query, Back loads the page again. An open dialog and typed text go away, as today. The lead decided this on 2026-12-31.
 - A form with a file stops, if it is on its way when the user clicks a link to a different path. Today its request goes on (read).
 - The last column of questions 2 to 5 shows more changes.
 

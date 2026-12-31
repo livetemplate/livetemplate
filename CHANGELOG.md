@@ -267,7 +267,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A page that the browser loads early uses up no flash.** A rule of the browser or of your app can load a page before the user opens it, with the header `Sec-Purpose: prefetch`. If a flash waits, or if the state has a field with `lvt:"persist"`, core answers such a request with the status 503. The browser then loads the page when the user opens it. In a log, this 503 is no error. The answer to each other such request is as before.
+- **A page that the browser loads early does not run `Mount`.** A rule of the browser or of your app can load a page before the user opens it, with the header `Sec-Purpose: prefetch`. Core now answers each such request for a page with the status 503. The browser then loads the page when the user opens it, with the newest data and its flash. In a log, this 503 is no error.
+  - A speculation rule of your app does not make a LiveTemplate page faster any more. For your pages without LiveTemplate it works as before.
+  - If the browser prerenders a page without LiveTemplate, a LiveTemplate page in an `<iframe>` of it still loads.
 - **A click on a link to the address of the page shows "Loading" at once,** if `Mount` calls `Async`. Core knows the click by the header `Sec-Fetch-User`. A browser that does not send it shows the page when the work is done, as before.
 - **With several servers, a restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the other servers in the same second. An app with `WithPubSubBroadcaster` has other servers. There, `Shutdown` now closes 100 pages or more over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages, the most `Mount` calls in one second went from 1,000 to 215.
   - In such an app, `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.

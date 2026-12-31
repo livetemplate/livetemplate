@@ -557,17 +557,14 @@ func (c *connState) getErrorsOnly() map[string]string {
 	return result
 }
 
-// waitsForUser reports whether the browser must load this page when the user opens it, and not
-// before. A browser, or a script of the app, can load a page early, and perhaps nobody opens it.
-// Such a request must not use up a flash. It also must not count as a visit, because a visit to a
-// different page removes the stored fields of the last one, see openedRecord.
-func (h *liveHandler) waitsForUser(r *http.Request) bool {
-	// A page that the browser prerenders also marks its own requests so. They are for the page.
-	if r.Method != http.MethodGet || !strings.HasPrefix(r.Header.Get("Sec-Purpose"), "prefetch") || wantsJSON(r) || WSIsUpgrade(r) {
-		return false
-	}
-	flash, err := r.Cookie(flashCookieName)
-	return h.persistable != nil || err == nil && flash.Value != ""
+// isEarlyLoad reports whether the browser loads this page before the user opens it. A rule of the
+// app or the browser itself can ask for it, and perhaps nobody opens the page. So it must not run
+// Mount. If the browser prerenders a page, it marks also the requests of that page, for example of
+// an iframe. They get their answer, because the browser does not ask for them again.
+func isEarlyLoad(r *http.Request) bool {
+	purpose := r.Header.Get("Sec-Purpose")
+	return r.Method == http.MethodGet && strings.HasPrefix(purpose, "prefetch") &&
+		(!strings.Contains(purpose, "prerender") || r.Header.Get("Sec-Fetch-Dest") == "document")
 }
 
 func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -578,7 +575,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
-	if h.waitsForUser(r) { // the browser drops this answer, and asks again when the user opens the page
+	if isEarlyLoad(r) { // the browser drops this answer, and asks again when the user opens the page
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

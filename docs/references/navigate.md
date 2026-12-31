@@ -27,13 +27,19 @@ The TypeScript client emits `__navigate__` from `client/dom/link-interceptor.ts`
 |---|---|---|
 | A click on a link | The same path, a different query, and an open WebSocket | `{action: "__navigate__", data: <new query params>}`. Then the client adds the address to the history |
 | A click on a link | The address that the page shows, without `#`, and an open WebSocket | The same message, so `Mount` runs again. The history gets no new entry |
-| Back or Forward | The same path as before, a different query, and an open WebSocket | The same message |
+| Back or Forward | A different query | Nothing. The client loads the page again. If only the part after `#` changes, the page stays |
 | A link to a different path, or no open WebSocket | Any | Nothing. The browser loads the page |
 | Any link, clicked with Ctrl, Cmd, Shift or Alt, or not with the first button | Any | Nothing. The browser opens a tab or a window |
 | A click that a script of the page cancelled | Any | Nothing |
 | A link to a different origin, or with `target="_blank"`, `download` or `lvt-nav:no-intercept` | Any | Nothing. The browser follows the link |
 
-The popstate path matters: when a user hits Back, the browser updates `window.location` first and then fires the event. The link interceptor stores the previous URL on each push so the popstate handler can compare against the right "before" URL.
+### Back and Forward
+
+Back to a different query of the same path loads the page with `location.reload()`, with and without a WebSocket. The state of the open page can have more than the new address says. For example, a `Mount` that sets `Filter` only if the address has it would keep the old filter. The open page can also be of a user who signed out in a different tab.
+
+The page keeps its scroll position. Typed text and open dialogs go away, and `IsInitialMount()` is true. If a save waits for its answer, the client first waits for it, for at most 1 second.
+
+An app that is embedded in a different page (`embedded: true`) does nothing at Back.
 
 ### A link to a different path
 
@@ -41,12 +47,13 @@ The browser loads the page at the click, so its scripts run. Back shows the old 
 
 If a save still waits for its answer, the client holds the link for at most 1 second. The next page then has the saved text. It does the same for an action over HTTP.
 
-**A browser or a script of your app can load a page before the user opens it,** and perhaps nobody opens it. For example, a speculation rule of your app does this. `Mount` runs for such a request, so a link must not change data. Use a form with `method="post"`.
+**A browser or a script of your app can load a page before the user opens it,** and perhaps nobody opens it. For example, a speculation rule of your app does this. Such a request has the header `Sec-Purpose: prefetch`. Core answers it with the status 503 before `Mount` runs, and the browser then loads the page when the user opens it. In a log, this 503 is no error. So such a rule does not make a LiveTemplate page faster.
 
-The request has the header `Sec-Purpose: prefetch`. Core answers it with the status 503 in two cases, and the browser then loads the page when the user opens it. In a log, this 503 is no error:
+Older browsers send a different header or none, so a link must not change data. Use a form with `method="post"`.
 
-- A flash waits, and this request would use it up.
-- The state has a field with `lvt:"persist"`. A visit to a different page can clear these fields, and this request is no visit.
+A page of your app without LiveTemplate can still load early. If your own speculation rule loads it before a sign-in, the browser can show this old page after the sign-in. To prevent this, leave pages with user data out of the rule, or answer `Sec-Purpose: prefetch` with 503 there too.
+
+If the browser prerenders a page without LiveTemplate, a LiveTemplate page in an `<iframe>` of it still loads, and its `Mount` runs.
 
 ---
 

@@ -76,9 +76,14 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 **Links (Phase A)**
 
-1. The browser loads a link to a different path in the usual way. A link that changes only the query still changes the page without a load, and Back between two such addresses too.
+1. The browser loads a link to a different path in the usual way. A link that changes only the query still changes the page without a load. Back and Forward between two such addresses load the page.
    - alternative: repair the exchange of the page in the client | because: scripts of the new page do not run (ran), and Back loses the typed text and the scroll position (ran). The exchange needs 534 lines, and two faults of the connection exist only there
    - Without an open WebSocket, the browser also loads a link that changes the query. With one, the client changes this page itself
+   - At Back and Forward to a different query or path of the same document, the client calls `location.reload()`, over a WebSocket and over HTTP. Decided by the lead (2026-12-31)
+     - alternative: `__navigate__`, as a click does | because: a `Mount` that sets a field only if its parameter is there keeps the old value (ran, three examples of docs did it). The released client loads the page here too
+     - The price: an open dialog and typed text go away, as in the released version. The scroll position stays
+     - The reload comes after the next frame, because the browser scrolls to the old place there. Without this wait, the place was lost in some runs (ran)
+     - A second step back during the load loads again, so the address and the page always agree
    - Without a WebSocket, a link loads the new page one time, and "Loading" shows at once. The lead decided it and told the owner (2026-12-30)
      - because: today the client gets the page of the link, then connects again and gets it a second time. So the slow work of `Mount` runs two times (ran). The old page also stays until this work ends. The request of the client over HTTP does not say that it can show "Loading" (read)
      - The load by the browser repairs both, so no new code is necessary
@@ -91,11 +96,13 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
    - The browser fetches nothing before the click, and no option changes this. Decided by the lead, as a promise to the owner (2026-12-31)
      - alternative: a fetch when the mouse button goes down. This branch had it, and links were faster on a slow network | because: two rounds of attack tests found cases in which such a page was not the newest one for this user. Each repair brought a new rule, for example a list of words in addresses
      - The cost: a small page shows 3 to 35 ms later than in the released version, see "What this phase showed" in Phase A
-   - A browser can prefetch a page by itself, or by a speculation rule of the app. The request then has `Sec-Purpose: prefetch`. Core answers with 503 in two cases, and the browser loads the page at the click. Decided by the agent
-     - The cookie `lvt-flash` waits | because: a page that nobody opens otherwise uses up the message
-     - The state has stored fields | because: `Mount` for a different page clears them, and the user did not leave the page
+   - A browser can prefetch a page by itself, or by a speculation rule of the app. The request then has `Sec-Purpose: prefetch`. Core answers each of them with 503 before `Mount`, and the browser loads the page at the click. Decided by the lead (2026-12-31)
+     - because: a page that nobody opens otherwise uses up a flash, sets one, or clears stored fields. A page that waits for its user can also be old
+     - alternative: 503 only if a flash waits or the state has stored fields | because: a `Mount` that sets a flash and redirects still left it for the next page (ran)
+     - The cost: a speculation rule of the app does not make a LiveTemplate page faster
+     - With `prefetch;prerender`, only the page itself gets 503 (`Sec-Fetch-Dest: document`). Decided by the agent | because: the browser marks the requests of a prerendered page in the same way, and does not send them again. With 503, a LiveTemplate page in an `<iframe>` stayed empty (ran, Chromium 147)
      - alternative: status 204 | because: the click then does nothing
-     - In each other case `Mount` runs, as in the released version. An app that writes in `Mount` must know this, and `navigate.md` says it
+     - For a page without LiveTemplate, a rule of the app can show a page from before a sign-in. `navigate.md` says how to prevent it
    - New apps of lvt sign out with a form with POST | because: an address that changes data by GET is not safe for any prefetch. The route keeps GET for the apps of today. Decided by the agent
 
 **One state (Phases B and C)**
@@ -304,12 +311,13 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 ### Phase A: links
 
 - [x] `/simplify` on the diff, in one pass without other agents.
-- [x] `TestLinkToOtherPath` and `TestLinkToOtherQuery` in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text. The text after Back needs the complete Chrome (ran, 159), because headless-shell keeps no page in memory.
+- [x] `TestLinkToOtherPath` and `TestLinkToOtherQuery` in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text, and Back loads the page. The text after Back needs the complete Chrome (ran, 159), because headless-shell keeps no page in memory.
 - [x] `git grep handleNavigationResponse` in the client finds nothing.
 - [x] The time from the click until the page shows, in turns with the released pair and a second copy of it as a control. "What this phase showed" has the times.
 - [x] `TestLinkLoadsAtClick` in Chrome, with and without a WebSocket: a press that ends beside the link, a scroll and a long touch send no request. A change of the data or of the user during the press shows on the page. A click on a slow page runs `Mount` one time over HTTP. With the first form of this phase the test fails.
-- [x] `TestPrefetchOfApp` in Chrome, and `TestPrefetchKeepsFlash` in Go: a speculation rule of the app, with `prefetch` and with `prerender`, uses up no flash.
-- [x] `TestPrefetchIsNoVisit` in Go: a prefetch clears no stored field.
+- [x] `TestBackToOtherQuery` in Chrome, with and without a WebSocket: after Back, the page has only the query of its address and the user of now. The part after `#` and the scroll position stay. Two steps in 20, 60 or 250 ms end at the right page.
+- [x] `TestBackSendsNoForm`, `TestBackInOpenPage` and `TestBackAfterSave` in Chrome: Back sends no form again. A step that changes only the part after `#`, or an entry of the app with the same address, keeps the page. Back waits for a save.
+- [x] `TestPrefetchOfApp` in Chrome, and `TestEarlyLoad` in Go: a speculation rule of the app, with `prefetch` and with `prerender`, runs no `Mount`, uses up no flash and leaves none.
 - [x] A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).
 - [x] `TestLinkToOwnAddress` in Chrome, with and without a WebSocket: a click on a link to the address of the page runs `Mount` one time more. Back then opens the page before it. A link that differs only in the part after `#` runs no `Mount`.
 - [x] `TestSlowPage` in `docs/examples/slow-page` passes without the number `try`, and with 0 for `again`. So without a WebSocket, a link shows "Loading" at once, and the report loads one time. `slow-page.md` does not say any more that it can load two times.
@@ -322,7 +330,7 @@ What this phase showed (2026-12-31):
 - **Back from memory kept the page of the old user without a WebSocket.** The exchange fetched the page at Back, so this occurred only with full loads. The client now asks the server at each return from memory. For about one round trip, the browser still shows the old page.
 - **The browser stops an open request with its page.** With the exchange, an action over HTTP went on. Now the request has `keepalive` if it is short. A longer one holds the link for at most 1 second.
 - **A form with a file stops if it is on its way at a click on a link to a different path,** as on each other website. With the exchange its request went on (read).
-- **Back between two queries counts no page view** in the analytics of lvtpb, as a click between them.
+- **Back between two queries counts a page view** in the analytics of lvtpb, because the page loads. A click between them counts none.
 - **A small page shows later than in the released version** (medians from the click until the page shows, in turns, 2026-12-31). The control is a second copy of the released pair. The first three numbers are from Chrome 159 on a rented computer, the others from Chromium 147 on a different one.
 
   | Page | Released | Control | Now | Released | Control | Now | Clicks |
