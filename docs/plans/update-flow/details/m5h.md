@@ -274,6 +274,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Implementation: decisions 19, 20 and 28.
 - [x] `/simplify` on the diff of core.
 - [x] `/simplify` on the diff of lvt. One pass in one session, not the usual four reviews side by side (2026-12-31).
+- [ ] `/simplify` for decision 28. One session read the diff of the code for it and changed nothing (2026-12-31). The tests are not checked.
 - [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep. Without a broadcaster, all 1,000 pages are told at once.
 - [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
 - [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
