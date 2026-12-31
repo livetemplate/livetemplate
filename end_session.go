@@ -531,6 +531,7 @@ type process struct {
 	name     string // random, for the messages between servers
 	mu       sync.Mutex
 	handlers []weak.Pointer[liveHandler]
+	closing  atomic.Int32 // how many calls of Shutdown run
 }
 
 var thisProcess = &process{name: rand.Text()}

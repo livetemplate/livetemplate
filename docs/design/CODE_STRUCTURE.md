@@ -28,7 +28,7 @@ These files are the package `livetemplate`, which an app imports.
 | `mount.go` | The handler: an HTTP request and its action, and the actions of the server |
 | `http_page.go` | The answer to an action over HTTP |
 | `http_tabs.go` | What the server keeps of each tab without a WebSocket, so that its answers have only the changes, and the limit for all of them |
-| `shutdown.go` | `Shutdown`: how the handler ends its connections |
+| `shutdown.go` | `Shutdown`: how a handler, or all handlers of the program, end their connections |
 | `connection.go` | One WebSocket: how it opens, its loop, and how it closes |
 | `run.go` | The table of the causes of an update, and the one function that runs each cause on both transports |
 | `page_id.go` | The name and the id of a page, and how core reads them from a request |

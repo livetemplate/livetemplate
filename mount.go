@@ -92,7 +92,7 @@ type LiveHandler interface {
 	// After the timeout, remaining connections are forcefully closed.
 	//
 	// Call it before Shutdown of the http.Server, which does not wait for WebSockets.
-	// With several handlers, call it for all of them at the same time.
+	// The function [Shutdown] does this for all handlers of the program at the same time.
 	//
 	// Example usage with http.Server:
 	//   ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -671,10 +671,18 @@ Returned by `Template.Handle()`. Serves both HTTP and WebSocket requests.
 | Method | Description |
 |--------|-------------|
 | `ServeHTTP` | Handles HTTP requests and WebSocket upgrades |
-| `Shutdown` | Closes the open pages and waits for actions that run. With a PubSub broadcaster, it closes 100 or more in groups. Call it before `Shutdown` of the `http.Server` ([details](CONFIGURATION.md#graceful-shutdown)) |
+| `Shutdown` | Closes the open pages of this handler and waits for actions that run. At a restart, call the function [`livetemplate.Shutdown`](#shutdown-of-all-handlers) |
 | `MetricsHandler` | Returns Prometheus metrics endpoint handler |
 | `Publish` | Fans a topic action out to subscribers from outside an action handler ([PubSub](pubsub.md)) |
 | `Func` | Returns `ServeHTTP` as an `http.HandlerFunc` |
+
+### Shutdown of all handlers
+
+```go
+func Shutdown(ctx context.Context) error
+```
+
+Closes the open pages of all handlers of the program, and waits until no action runs on them. With a PubSub broadcaster, it closes 100 pages or more in groups. Call it before `Shutdown` of the `http.Server` ([details](CONFIGURATION.md#close-the-pages-at-a-restart)).
 
 ### Standard library integration
 

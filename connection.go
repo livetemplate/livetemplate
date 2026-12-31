@@ -147,11 +147,11 @@ func (s *socket) end() {
 }
 
 // enter counts one more WebSocket for Shutdown to wait for. It returns false after
-// Shutdown started.
+// Shutdown started, also for a handler that was made later.
 func (h *liveHandler) enter() bool {
 	h.shutdownMu.Lock()
 	defer h.shutdownMu.Unlock()
-	if h.isShutdown.Load() {
+	if h.isShutdown.Load() || h.process.closing.Load() > 0 {
 		return false
 	}
 	h.shutdownWg.Add(1)

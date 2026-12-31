@@ -2,7 +2,9 @@ package livetemplate
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
@@ -23,6 +25,53 @@ const (
 	minForGroups = 100                    // with fewer pages, one group
 )
 
+// Shutdown closes the pages of all handlers of the program at the same time, and waits until
+// no action runs on them. It finds each handler that Handle made, also behind middleware, in a
+// type of the app or in a library. Call it before Shutdown of the http.Server, which waits for
+// the actions over HTTP but not for WebSockets:
+//
+//	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+//	defer cancel()
+//	err := errors.Join(livetemplate.Shutdown(ctx), server.Shutdown(ctx))
+//
+// Each handler closes as with [LiveHandler], and has its own WithShutdownTimeout. For the
+// groups, the pages of all handlers with a PubSub broadcaster count together. If a time limit
+// ends before the actions, errors.Is finds context.DeadlineExceeded in the error.
+//
+// While it runs, a new handler refuses WebSockets too. A handler that the app makes after it
+// works as usual, for example in the next test.
+//
+// An action on a WebSocket must not wait for Shutdown, because Shutdown waits for the action.
+func Shutdown(ctx context.Context) error { return thisProcess.shutdown(ctx) }
+
+func (p *process) shutdown(ctx context.Context) error {
+	p.closing.Add(1) // before all, so that no new handler is missing in both
+	defer p.closing.Add(-1)
+	handlers := p.all()
+	total, before := 0, make([]int, len(handlers)) // pages
+	for i, h := range handlers {
+		before[i] = total
+		if h.config.PubSubBroadcaster != nil {
+			total += h.registry.Count()
+		}
+	}
+	var all sync.WaitGroup
+	var mu sync.Mutex
+	var failed error
+	for i, h := range handlers {
+		all.Go(func() {
+			err := h.shutdown(ctx, total, before[i])
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil && !errors.Is(failed, err) { // else one line for each handler
+				failed = errors.Join(failed, err)
+			}
+		})
+	}
+	all.Wait()
+	return failed
+}
+
 // Shutdown gracefully shuts down the LiveHandler.
 //
 // It refuses new WebSocket connections and sends a close message to the open ones. With a
@@ -32,18 +81,27 @@ const (
 //
 // Each call waits until the shutdown is complete or its own ctx ends.
 func (h *liveHandler) Shutdown(ctx context.Context) error {
+	err := h.shutdown(ctx, h.registry.Count(), 0)
+	if err == nil {
+		slog.Info("Shutdown complete",
+			slog.String("component", "live_handler"))
+	}
+	return err
+}
+
+// shutdown closes the pages of h. total is how many pages close in this call, and before is
+// how many of them are in the handlers before h.
+func (h *liveHandler) shutdown(ctx context.Context, total, before int) error {
 	if h.shutdownTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, h.shutdownTimeout)
 		defer cancel()
 	}
 
-	h.startShutdown(ctx)
+	h.startShutdown(ctx, total, before)
 
 	select {
 	case <-h.shutdownDone:
-		slog.Info("Shutdown complete",
-			slog.String("component", "live_handler"))
 		return nil
 	case <-ctx.Done():
 		slog.Warn("Shutdown timeout reached, forcing close of remaining connections",
@@ -55,7 +113,7 @@ func (h *liveHandler) Shutdown(ctx context.Context) error {
 
 // startShutdown refuses new connections and closes the open ones. A later call can only make
 // this faster.
-func (h *liveHandler) startShutdown(ctx context.Context) {
+func (h *liveHandler) startShutdown(ctx context.Context, total, before int) {
 	limit := maxClosing
 	if end, ok := ctx.Deadline(); ok {
 		limit = min(limit, time.Until(end)/2)
@@ -71,7 +129,7 @@ func (h *liveHandler) startShutdown(ctx context.Context) {
 	if h.isShutdown.Swap(true) {
 		return
 	}
-	go h.closePages(time.Now())
+	go h.closePages(time.Now(), total, before)
 	go func() {
 		h.shutdownWg.Wait()
 		close(h.shutdownChan)
@@ -82,12 +140,14 @@ func (h *liveHandler) startShutdown(ctx context.Context) {
 }
 
 // closePages tells the open connections to close, all at once or group after group.
-func (h *liveHandler) closePages(start time.Time) {
+func (h *liveHandler) closePages(start time.Time, total, before int) {
 	pages := h.registry.GetAll()
-	inGroups := h.config.PubSubBroadcaster != nil && len(pages) >= minForGroups
-	slog.Info("Starting graceful shutdown",
-		slog.String("component", "live_handler"),
-		slog.Int("count", len(pages)))
+	inGroups := h.config.PubSubBroadcaster != nil && total >= minForGroups
+	if len(pages) > 0 { // a program can have thousands of handlers
+		slog.Info("Starting graceful shutdown",
+			slog.String("component", "live_handler"),
+			slog.Int("count", len(pages)))
+	}
 	for told := 0; told < len(pages); {
 		h.shutdownMu.Lock()
 		limit := h.closeBy.Sub(start)
@@ -95,7 +155,9 @@ func (h *liveHandler) closePages(start time.Time) {
 
 		due := len(pages)
 		if past := time.Since(start) + closingPause; inGroups && past < limit {
-			due = max(told, int(float64(due)*past.Seconds()/limit.Seconds()))
+			// Many handlers with one page each must not close it at the same moment.
+			ahead := float64(before) / float64(total)
+			due = max(told, int(float64(due)*past.Seconds()/limit.Seconds()+ahead))
 		}
 		group := pages[told:due]
 		told = due
