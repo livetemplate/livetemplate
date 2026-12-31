@@ -37,7 +37,7 @@ The TypeScript client emits `__navigate__` from `client/dom/link-interceptor.ts`
 
 Back to a different query of the same path loads the page with `location.reload()`, with and without a WebSocket. The state of the open page can have more than the new address says. For example, a `Mount` that sets `Filter` only if the address has it would keep the old filter. The open page can also be of a user who signed out in a different tab.
 
-The page keeps its scroll position. Typed text and open dialogs go away, and `IsInitialMount()` is true. If a save waits for its answer, the client first waits for it, for at most 1 second.
+The page keeps its scroll position. If the address has a part after `#`, the page shows this part. Typed text and open dialogs go away, and `IsInitialMount()` is true. If a save waits for its answer, the client first waits for it, for at most 1 second.
 
 An app that is embedded in a different page (`embedded: true`) does nothing at Back.
 

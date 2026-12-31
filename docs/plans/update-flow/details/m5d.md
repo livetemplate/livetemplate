@@ -81,7 +81,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
    - Without an open WebSocket, the browser also loads a link that changes the query. With one, the client changes this page itself
    - At Back and Forward to a different query or path of the same document, the client calls `location.reload()`, over a WebSocket and over HTTP. Decided by the lead (2026-12-31)
      - alternative: `__navigate__`, as a click does | because: a `Mount` that sets a field only if its parameter is there keeps the old value (ran, three examples of docs did it). The released client loads the page here too
-     - The price: an open dialog and typed text go away, as in the released version. The scroll position stays
+     - The price: an open dialog and typed text go away, as in the released version. The scroll position stays. An address with a part after `#` shows this part (ran)
      - The reload comes after the next frame, because the browser scrolls to the old place there. Without this wait, the place was lost in some runs (ran)
      - A second step back during the load loads again, so the address and the page always agree
    - Without a WebSocket, a link loads the new page one time, and "Loading" shows at once. The lead decided it and told the owner (2026-12-30)
@@ -315,7 +315,7 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [x] `git grep handleNavigationResponse` in the client finds nothing.
 - [x] The time from the click until the page shows, in turns with the released pair and a second copy of it as a control. "What this phase showed" has the times.
 - [x] `TestLinkLoadsAtClick` in Chrome, with and without a WebSocket: a press that ends beside the link, a scroll and a long touch send no request. A change of the data or of the user during the press shows on the page. A click on a slow page runs `Mount` one time over HTTP. With the first form of this phase the test fails.
-- [x] `TestBackToOtherQuery` in Chrome, with and without a WebSocket: after Back, the page has only the query of its address and the user of now. The part after `#` and the scroll position stay. Two steps in 20, 60 or 250 ms end at the right page.
+- [x] `TestBackToOtherQuery` in Chrome, with and without a WebSocket: after Back, the page has only the query of its address and the user of now. The scroll position stays. An address with a part after `#` keeps it, and the page shows this part. Two steps in 20, 60 or 250 ms end at the right page.
 - [x] `TestBackSendsNoForm`, `TestBackInOpenPage` and `TestBackAfterSave` in Chrome: Back sends no form again. A step that changes only the part after `#`, or an entry of the app with the same address, keeps the page. Back waits for a save.
 - [x] `TestPrefetchOfApp` in Chrome, and `TestEarlyLoad` in Go: a speculation rule of the app, with `prefetch` and with `prerender`, runs no `Mount`, uses up no flash and leaves none.
 - [x] A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).

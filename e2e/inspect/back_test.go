@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,8 +50,9 @@ func (backCtrl) Open(s backState, _ *lt.Context) (backState, error) {
 	return s, nil
 }
 
-func (backCtrl) Change(s backState, ctx *lt.Context) (backState, error) {
+func (c backCtrl) Change(s backState, _ *lt.Context) (backState, error) {
 	time.Sleep(300 * time.Millisecond)
+	c.log.add("saved")
 	return s, nil
 }
 
@@ -262,8 +264,12 @@ func TestBackAfterSave(t *testing.T) {
 	eachBack(t, backCtrl{}, func(t *testing.T, a *linkApp, toQuery func(string)) {
 		a.open("/page")
 		toQuery("1")
+		a.log.take()
 		a.run(chromedp.SendKeys("#note", "text"))
 		a.js(`history.back()`)
 		a.wantPage("/page", "[] ann")
+		if got := a.log.take(); !slices.Equal(got, []string{"saved", "load GET /page"}) {
+			t.Errorf("the server got %q", got)
+		}
 	})
 }
