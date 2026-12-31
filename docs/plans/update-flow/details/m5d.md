@@ -90,7 +90,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
    - `lvt-nav:no-intercept` stays, for a link that changes the query
    - The browser fetches nothing before the click, and no option changes this. Decided by the lead, as a promise to the owner (2026-12-31)
      - alternative: a fetch when the mouse button goes down. This branch had it, and links were faster on a slow network | because: two rounds of attack tests found cases in which such a page was not the newest one for this user. Each repair brought a new rule, for example a list of words in addresses
-     - The cost: the next page shows later than in the released version, see "What this phase showed" in Phase A
+     - The cost: a small page shows 3 to 35 ms later than in the released version, see "What this phase showed" in Phase A
    - A browser can prefetch a page by itself, or by a speculation rule of the app. The request then has `Sec-Purpose: prefetch`. Core answers with 503 in two cases, and the browser loads the page at the click. Decided by the agent
      - The cookie `lvt-flash` waits | because: a page that nobody opens otherwise uses up the message
      - The state has stored fields | because: `Mount` for a different page clears them, and the user did not leave the page
@@ -323,14 +323,16 @@ What this phase showed (2026-12-31):
 - **The browser stops an open request with its page.** With the exchange, an action over HTTP went on. Now the request has `keepalive` if it is short. A longer one holds the link for at most 1 second.
 - **A form with a file stops if it is on its way at a click on a link to a different path,** as on each other website. With the exchange its request went on (read).
 - **Back between two queries counts no page view** in the analytics of lvtpb, as a click between them.
-- **A link is a little slower than in the released version** (medians from the click until the page shows, Chrome 159, in turns, 2026-12-31). The control is a second copy of the released pair.
+- **A small page shows later than in the released version** (medians from the click until the page shows, in turns, 2026-12-31). The control is a second copy of the released pair. The first three numbers are from Chrome 159 on a rented computer, the others from Chromium 147 on a different one.
 
-  | Page | Released | Control | Now | Clicks |
-  |---|---|---|---|---|
-  | Small, 50 ms delay in each direction | 120 ms | 120 ms | 125 ms | 24 |
-  | Small, no delay | 23 ms | 22 ms | 25 ms | 24 |
-  | 1,530 links, no delay | 137 ms | 130 ms | 154 ms | 24 |
-  | 2 seconds on the server | 2,021 ms | 2,020 ms | 2,030 ms | 8 |
+  | Page | Released | Control | Now | Released | Control | Now | Clicks |
+  |---|---|---|---|---|---|---|---|
+  | Small, 50 ms delay in each direction | 120 ms | 120 ms | 125 ms | 128 ms | 128 ms | 158 ms | 24 |
+  | Small, no delay | 23 ms | 22 ms | 25 ms | 26 ms | 27 ms | 61 ms | 24 |
+  | 1,530 links, no delay | 137 ms | 130 ms | 154 ms | 355 ms | 360 ms | 257 ms | 24 |
+  | 2 seconds on the server | 2,021 ms | 2,020 ms | 2,030 ms | 2,029 ms | 2,028 ms | 2,059 ms | 8 |
+
+  A second round on the rented computer gave the same differences within 4 ms.
 
   The browser starts each page from zero and runs its scripts. The exchange did not do this. The lead decided that no new design repairs it.
 - **A page without LiveTemplate can come back from memory with the data of the user before.** This is normal in browsers. With `Cache-Control: no-store`, Chrome loaded the page again in 10 of 10 runs, because the login cookie had changed. Without it, the old page came in 4 of 10. After only a change of the data, a page with `no-store` can still come from memory (1 of 3). `navigate.md` in docs says it.

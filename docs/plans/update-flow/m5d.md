@@ -86,7 +86,7 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 |---|---|---|---|
 | 1 | A user clicks Delete in a train tunnel. What shows: a note with two texts, with one text, or only an event for the app? | A note with two texts. With an event, most apps show nothing. After "No answer" to a payment, a second click can pay two times. | An app in a different language translates two texts. |
 | 2 | A user selects a row, reads a mail in a different tab, and comes back. If the connection is good, does the page stay as it is? | Yes. Today the page starts again after 3 seconds away, and the selection can go away. It still does this after a break, or if the server is silent for 2 seconds. | `Mount` does not run at each return. A change of data without `Publish` shows only after the next action. |
-| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. The next page also shows [a little later than today](#the-speed-of-links). |
+| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. A small page also shows [up to 35 ms later than today](#the-speed-of-links). |
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Not in M5. You said yes, and moved it to [the release after M5](roadmap.md#the-release-after-m5) on 2026-12-30. In M5, one answer comes with the report. | The filter waits 20 seconds, and "Loading" does not show. Today the filter works at once, but the report never comes. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
 | 6 | The server is away for 30 seconds, and the user only reads. Does the page say that its data can be old? | No, only after a click. The note for a database that does not answer stays: "New data did not arrive. This page can show old data." You decided it in [M5i](m5i.md). | During a break, a user can read old data and not know it. |
@@ -101,18 +101,18 @@ No trial used a phone or Safari.
 
 ## The speed of links
 
-**The browser loads a page at the click, and it fetches nothing before it.** So a link is a normal link, as on each other website. The next page shows a little later than today.
+**The browser loads a page at the click, and it fetches nothing before it.** So a link is a normal link, as on each other website. Most pages show later than today: 3 to 9 ms on one computer, and about 30 ms on a second one.
 
 The table shows the time from the click until the page shows. After the slash, it shows the time until the page has its connection. All times are in milliseconds (ms).
 
-| Page | Network delay | Today | After M5d |
-|---|---|---|---|
-| Small | none | 23 / 11 | 25 / 24 |
-| Small | 50 ms | 120 / 414 | 125 / 424 |
-| 1,530 links | none | 137 / 177 | 154 / 169 |
-| The server needs 2 seconds | none | 2,021 / 2,015 | 2,030 / 2,028 |
+| Page | Network delay | Chrome 159: today | After M5d | Chromium 147: today | After M5d |
+|---|---|---|---|---|---|
+| Small | none | 23 / 11 | 25 / 24 | 26 / 24 | 61 / 52 |
+| Small | 50 ms | 120 / 414 | 125 / 424 | 128 / 426 | 158 / 450 |
+| 1,530 links | none | 137 / 177 | 154 / 169 | 355 / 459 | 257 / 503 |
+| The server needs 2 seconds | none | 2,021 / 2,015 | 2,030 / 2,028 | 2,029 / 2,028 | 2,059 / 2,060 |
 
-The delay is for each direction. A second copy of the version of today differs from the first one by at most 7 ms.
+The delay is for each direction. The two browsers ran on two different computers. A second copy of the version of today differs from the first one by at most 7 ms. The large page shows 17 ms later on the first computer, and 97 ms earlier on the second one.
 
 - **Why it is later:** the browser starts the new page from zero and runs its scripts. Today, the client does not run the scripts of the new page.
 - **A page with many files can lose more.** In the trial of 2026-12-26, a page with 5 style sheets and 5 scripts showed about 50 ms later. I did not measure it again.
