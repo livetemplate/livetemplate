@@ -343,6 +343,14 @@ What this phase showed (2026-12-31):
   A second round on the rented computer gave the same differences within 4 ms.
 
   The browser starts each page from zero and runs its scripts. The exchange did not do this. The lead decided that no new design repairs it.
+- **Back between two queries over a WebSocket also shows later than in the released version** (medians, 14 steps each in turns, Chromium 147, 2026-12-31). The reason is the same, and the client also waits for one frame.
+
+  | Page | Released | Control | Now |
+  |---|---|---|---|
+  | Small, 50 ms delay in each direction | 121 ms | 121 ms | 148 ms |
+  | Small, no delay | 20 ms | 21 ms | 51 ms |
+
+  Without a WebSocket, Back is faster than before, because the browser keeps the page: 13 ms and not 122 ms with the delay.
 - **A page without LiveTemplate can come back from memory with the data of the user before.** This is normal in browsers. With `Cache-Control: no-store`, Chrome loaded the page again in 10 of 10 runs, because the login cookie had changed. Without it, the old page came in 4 of 10. After only a change of the data, a page with `no-store` can still come from memory (1 of 3). `navigate.md` in docs says it.
 - **Ctrl and a click right after typing can open a page without the last text.** The browser opens the new tab by itself, and the save is still on its way. This was so before this phase.
 - **Back during the wait for a save goes one page too far.** A browser alone stays on the page if the user goes back while a link loads (ran). The wait is at most 1 second, and only with a save that has no answer. The page cannot stop Back to a different page, so this stays.

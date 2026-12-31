@@ -383,7 +383,7 @@ func TestSlowPage(t *testing.T) {
 		time.Sleep(1500 * time.Millisecond)
 		open(t, ctx, base+"/slow?name=p")
 		waitFor(t, ctx, "the result", says("p: report of p"))
-		works(t, log, 2) // one for the page that the browser fetched, which it does not use
+		works(t, log, 1) // none for the page that the browser fetched
 		if !strings.Contains(log.String(), `purpose="prefetch"`) {
 			t.Errorf("requests:\n%s", log)
 		}
