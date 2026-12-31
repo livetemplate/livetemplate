@@ -126,9 +126,9 @@ Forms that should NOT be auto-intercepted (external URLs, downloads):
 </form>
 ```
 
-A link that changes only the query updates the page over the open WebSocket. The browser loads every other link, and can fetch its page when the mouse button goes down. See [Navigate Action Reference](navigate.md#when-the-client-emits-it) for the rules.
+A link that changes only the query updates the page over the open WebSocket. The browser loads every other link at the click. See [Navigate Action Reference](navigate.md#when-the-client-emits-it) for the rules.
 
-With `lvt-nav:no-intercept`, the browser loads the page also if only the query changes, and it does not fetch the page before the click:
+With `lvt-nav:no-intercept`, the browser loads the page also if only the query changes:
 
 ```html
 <a href="?format=print" lvt-nav:no-intercept>Print view</a>
@@ -1184,7 +1184,7 @@ A reset on `success`, `done` or `error` keeps the text that the user typed after
 | `lvt-form:preserve` | Keep form values after submit | `<form lvt-form:preserve>` |
 | `lvt-form:disable-with` | Button text during submit | `lvt-form:disable-with="Saving..."` |
 | `lvt-form:no-intercept` | Opt-out of form interception | `<form lvt-form:no-intercept>` |
-| `lvt-nav:no-intercept` | The browser follows the link, also if only the query changes. It does not fetch the page before the click | `<a lvt-nav:no-intercept>` |
+| `lvt-nav:no-intercept` | The browser follows the link, also if only the query changes | `<a lvt-nav:no-intercept>` |
 | `data-confirm` | Ask with the `confirm` dialog of the browser before a click or a submit. After No, nothing is sent | `<button name="delete" data-confirm="Delete this item?">` |
 
 ### Directive Attributes (`lvt-fx:`)

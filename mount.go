@@ -495,9 +495,7 @@ func (c *connState) getFlashValues() url.Values {
 // by flash key, as Context.SetFlash before Context.Redirect does. It is for
 // a plain http.Handler that redirects to a page, such as the return route
 // of a sign-in with another site. Call it before the response header is
-// written. One call sets all the messages: a second call replaces them. A
-// link to such a handler needs rel="nofollow", because the browser can fetch
-// it before the click.
+// written. One call sets all the messages: a second call replaces them.
 func SetFlashCookie(w http.ResponseWriter, messages map[string]string) {
 	vals := url.Values{}
 	for key, message := range messages {
@@ -559,6 +557,19 @@ func (c *connState) getErrorsOnly() map[string]string {
 	return result
 }
 
+// waitsForUser reports whether the browser must load this page when the user opens it, and not
+// before. A browser, or a script of the app, can load a page early, and perhaps nobody opens it.
+// Such a request must not use up a flash. It also must not count as a visit, because a visit to a
+// different page removes the stored fields of the last one, see openedRecord.
+func (h *liveHandler) waitsForUser(r *http.Request) bool {
+	// A page that the browser prerenders also marks its own requests so. They are for the page.
+	if r.Method != http.MethodGet || !strings.HasPrefix(r.Header.Get("Sec-Purpose"), "prefetch") || wantsJSON(r) || WSIsUpgrade(r) {
+		return false
+	}
+	flash, err := r.Cookie(flashCookieName)
+	return h.persistable != nil || err == nil && flash.Value != ""
+}
+
 func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Add header to indicate WebSocket availability
 	if h.config.WebSocketDisabled {
@@ -567,12 +578,10 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
-	if isEarlyFetch(r) {
-		if h.leavesWithoutMount(r) {
-			refuseEarly(w)
-			return
-		}
-		w = &earlyWriter{ResponseWriter: w, cookies: len(w.Header()["Set-Cookie"])}
+	if h.waitsForUser(r) { // the browser drops this answer, and asks again when the user opens the page
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	}
 
 	r, token, sent := h.takePageToken(r)

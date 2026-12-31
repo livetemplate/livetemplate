@@ -210,7 +210,7 @@ Use links as in any page:
 </nav>
 ```
 
-The browser loads the page of a link to a different path. Chrome and Edge fetch it when the mouse button goes down, so it shows sooner.
+The browser loads the page of a link to a different path.
 
 A link that changes only the query updates the page over the open WebSocket, and the typed text stays:
 
@@ -218,7 +218,7 @@ A link that changes only the query updates the page over the open WebSocket, and
 <a href="?filter=done">Done</a>
 ```
 
-A link must not change data, because the browser can load its page before the click. Use a form with `method="post"`. See [Navigate Action Reference](../references/navigate.md#a-link-to-a-different-path).
+A link must not change data, because a browser can load its page when nobody clicks. Use a form with `method="post"`. See [Navigate Action Reference](../references/navigate.md#a-link-to-a-different-path).
 
 ---
 

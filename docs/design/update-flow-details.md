@@ -910,7 +910,7 @@ Connection carries every message between the browser and the server, in both dir
 
 **Takes** in the browser: the wrapper (`Element`) with the attributes the server wrote, outgoing messages from the Events stage (`{action, data}`, typed `any` today) and events. The events are socket open, close and message, timers, `visibilitychange`, `pageshow`, `online`, link clicks and `popstate`. On the server it takes an `*http.Request`: a probe (the HEAD request that asks if the handler takes WebSocket), a page load, an action or a WebSocket upgrade. **Returns** in the browser: message text for [Decode](#8-decode) from either transport, each outgoing message to the server once, and one Decision for each change of state. On the server it returns the first page as HTML, or a registered `*session.Connection` whose first tree is in the queue of [Send](#7-send). Today no single value holds the state, and no Decision exists.
 
-**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: LinkInterceptor` and `dom/early-links.ts :: EarlyLinks`. On the server, `mount.go :: liveHandler.ServeHTTP` and `handleHTTP`, `connection.go :: liveHandler.handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
+**Where today:** in the browser, `livetemplate-client.ts :: autoInit`, `connect`, `send`, `performVisibilityReconnect` and `disconnect`; `transport/websocket.ts :: WebSocketManager.connect`; `dom/link-interceptor.ts :: LinkInterceptor`. On the server, `mount.go :: liveHandler.ServeHTTP` and `handleHTTP`, `connection.go :: liveHandler.handleWebSocket`; `internal/session/registry.go :: ConnectionRegistry.Register`. Files that end in `.ts` are in the client, and files that end in `.go` are in core.
 
 | Part | Kind | What it does | Where |
 |---|---|---|---|
@@ -926,7 +926,6 @@ Connection carries every message between the browser and the server, in both dir
 | Return triggers | Rule | Decide when a tab or a network that comes back starts a reconnect. | `setupVisibilityReconnect`, `scheduleVisibilityReconnect`, `teardownVisibilityReconnect` |
 | Reconnect | Rule | Closes the socket, forgets the client tree, chooses a transport again and counts the failures. | `performVisibilityReconnect`, `resetSessionState`, `markWSLost`, `clearWSLost` |
 | Link rules | Rule | Decide what a click on a link does: leave it to the browser, or send `__navigate__`. | `dom/link-interceptor.ts :: setup`, `shouldSkip`, `changeQuery`, `leave`; `livetemplate-client.ts :: sendNavigate` |
-| Early links | Rule | Let the browser fetch the page of a link when the button goes down, and open an address without a page that is too old. | `dom/early-links.ts :: EarlyLinks`; `livetemplate-client.ts :: loadPage` |
 | Upload path | Rule | Picks a transport for each file from the upload mode the server names: socket chunks, a multipart POST or a PUT to a signed URL. This page goes no further into uploads. | `upload/upload-handler.ts :: dispatchUpload` |
 | Loading bar | State | The bar of the first-load lock. When the page sets `data-lvt-loading-debounce-ms`, the bar also shows while an action waits: it counts `lvt:pending` up and `lvt:updated` down. | `dom/loading-indicator.ts :: show`, `hide`, `enablePerActionIndicator` |
 | Teardown | Rule | Undoes what connect set up and returns to `idle`. | `livetemplate-client.ts :: disconnect` |
@@ -1024,16 +1023,6 @@ Rules 4 and 6 start 500 ms later (`scheduleVisibilityReconnect`), and only when 
 7. Otherwise: the browser loads the page (`leave`). A save or a request that waits for its answer holds the link for up to 1 second, so that the next page has the text. The client then opens the address itself.
 
 Back and forward between two addresses of one document (`popstate`) take rule 6. If that is not possible, the client loads the page (`wentBack`).
-
-*Early links: which pages the browser fetches before the click* (`dom/early-links.ts`). `connect` adds one speculation rule to the page as its last step, so Chrome fetches the page of a link when the button goes down. A fetched page serves one press.
-
-1. Not for a link to the own path, because rule 6 changes this page.
-2. Not for a link that can change data or that asks first (`NOT_EARLY`).
-3. When the press ends and no navigation follows within 0.1 seconds (`released`), or when the page leaves: remove the rule (`end`). Chrome then drops the pages that it fetched.
-4. When the user opens the link and no action ran since the press (`leaves`): use the fetched page. For each other navigation, remove the rule. If it goes to the pressed address, stop it and open the address in a later task (`open`). In the same task, Chrome still shows the fetched page.
-5. Add the first rule at once. After each removal, add a new one after the next frame (`addLater`). In the same task, a new rule brings the old pages back.
-6. When a policy refuses the rule, or it throws: add no other rule in this page.
-7. On the server, a prefetch gets the status 503 if a flash waits, if the state has stored fields, or if the answer sets a cookie (`early_fetch.go :: liveHandler.leavesWithoutMount`, `earlyWriter`). The browser then loads the page at the click.
 
 *Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 

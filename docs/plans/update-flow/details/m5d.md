@@ -10,11 +10,11 @@ Each statement about the code has a mark. (ran): a test shows it. (read): only t
 
 The owner answered questions 1 to 5 on 2026-12-26, each as recommended, and question 6 on 2026-12-30. The owner's short page is [m5d.md](../m5d.md).
 
-Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. The new files of Phase B came on the same day. A second audit on 2026-12-30 compared this plan with core `e1756c75` and with the client branches of that day. It answered the four points of links with trials in Chrome, and it added decisions 20 to 22. The modules of Phase B know the messages of that day (client `3aa1cdf`). Phase A is built on 2026-12-31. Its attack found that a fetched page can show the wrong user, and the repair is in decision 1. Next: the note as a new file.
+Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. The new files of Phase B came on the same day. A second audit on 2026-12-30 compared this plan with core `e1756c75` and with the client branches of that day. It answered the four points of links with trials in Chrome, and it added decisions 20 to 22. The modules of Phase B know the messages of that day (client `3aa1cdf`). Phase A is built on 2026-12-31. Its first form fetched a page before the click. The lead took this out on the same day (decision 1). Next: the note as a new file.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
-| A | The browser loads links to other paths | client, lvt, docs | 0 | Phase C of [M5e](m5e.md), because it is built and changes the same files | Built, attacked and repaired on 2026-12-31. Open: the sign-out of a generated app with a second tab, and Firefox |
+| A | The browser loads links to other paths | client, lvt, docs | 0 | Phase C of [M5e](m5e.md), because it is built and changes the same files | Built on 2026-12-31. Open: Firefox |
 | B | Modules that the client and core do not use yet: the states, the line of requests, the parts | client, core | 0 | Nothing. Only new files | Built on 2026-12-26, the additions on 2026-12-30. Open: `/simplify` |
 | C | The new connection in the client. Each listener has its end | client, core | 0 | A, B, the core part of M5b Phase E, M5c Phase C | ☐ |
 | D | The note for lost clicks, a large page on a slow network, and a browser that is gone | client, core, lvt, docs | 0 | C, M5b Phase F. The note itself is a new file and can start now | ☐ |
@@ -32,11 +32,11 @@ The reports, the 43 tests and the patches are outside the repository. Use them a
 |---|---|---|
 | 1 | What does the user see after a lost click? | A note, without any work in the app |
 | 2 | The user comes back to the tab, and the connection is good. Does the page stay as it is? | Yes |
-| 3 | Does the browser load links to other paths in the usual way? | Yes. Asked again with the measured times: yes, and the browser fetches the page when the mouse button goes down |
+| 3 | Does the browser load links to other paths in the usual way? | Yes. The browser loads the page at the click, and not before it (decision 1, 2026-12-31) |
 | 4 | Without a WebSocket, can the user click on while a report runs? | Yes, with an answer in two pieces. Moved to the release after M5 on 2026-12-30. In M5, the click waits |
 | 5 | Does the client send a typed text again that the server never got? | No. The text stays on the page, and the note comes |
 | 6 | Does the page also show a note without a click, when the connection is away for more than 10 seconds? | No, only after a click (2026-12-30) |
-| 7 | An app has a sign-out link that works by GET. The browser fetches a link when the button goes down, also at the start of a scroll on a phone. Does the client leave out links that look like a sign-out? | Yes, as decision 1 says. The lead decided it and told the owner (2026-12-30) |
+| 7 | An app has a sign-out link that works by GET. The browser fetches a link when the button goes down, also at the start of a scroll on a phone. Does the client leave out links that look like a sign-out? | Not necessary any more. The browser fetches nothing before the click (2026-12-31) |
 
 The owner saw the picture of each state on a phone before the answer to question 6.
 
@@ -78,7 +78,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 1. The browser loads a link to a different path in the usual way. A link that changes only the query still changes the page without a load, and Back between two such addresses too.
    - alternative: repair the exchange of the page in the client | because: scripts of the new page do not run (ran), and Back loses the typed text and the scroll position (ran). The exchange needs 534 lines, and two faults of the connection exist only there
-   - Without an open WebSocket, the browser also loads a link that changes the query. With one, the rule below leaves out the own path, because the client changes this page itself
+   - Without an open WebSocket, the browser also loads a link that changes the query. With one, the client changes this page itself
    - Without a WebSocket, a link loads the new page one time, and "Loading" shows at once. The lead decided it and told the owner (2026-12-30)
      - because: today the client gets the page of the link, then connects again and gets it a second time. So the slow work of `Mount` runs two times (ran). The old page also stays until this work ends. The request of the client over HTTP does not say that it can show "Loading" (read)
      - The load by the browser repairs both, so no new code is necessary
@@ -87,40 +87,16 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
      - A link that differs only in the part after `#` stays as it is today
      - Without a WebSocket, the browser gives this address as `Referer`. Core knows a click by `Sec-Fetch-User: ?1`, and "Loading" shows. A page that loads itself again does not have this header (ran). A browser that does not send it waits for the work, as before
      - A link with `lvt-on:click` to this address runs only its action
-  - `lvt-nav:no-intercept` stays, for a link that changes the query
-   - The browser fetches the page when the mouse button goes down, with a speculation rule of the kind `prefetch` and the eagerness `conservative`. No option turns it off
-     - alternative: the usual way without it | because: a small page then shows 25 to 29 ms later than today (ran)
-     - alternative: `prerender` | because: it was not better on the small page without delay (ran), and it runs the scripts of a page that the user can leave unopened
-     - The cost: `Mount` also runs if the user moves away and does not open the link. A browser without speculation rules loads the page at the click
-   - A fetched page has four dangers. Each has one repair. All ran in Chrome on 2026-12-30, on a plain server, and the one for the flash with core:
-     - **A link that changes data by GET.** The browser fetched a sign-out link when the button went down, also if the user moved away. It also did so at the start of a scroll and after a long touch, with touch events of the developer tools. The rule leaves out a link with `rel="nofollow"`, `download` or `target`, a link in `lvt-nav:no-intercept`, and an address with `logout`, `signout`, `log-out` or `sign-out`
-       - because: the address of a sign-out frequently belongs to a different handler, so core cannot refuse the request
-       - lvt generates `<a href="/auth/logout">` today (read, `internal/generator/auth.go`). The new code uses a form with POST, and the route keeps GET for the pages of today
-       - It also leaves out `data-confirm` and `onclick`, because such a link asks a question before it changes data. The fetch does not wait for the answer. Decided by the agent of Phase A
-       - The rule is only for links in the wrapper of the app. The other links of the page are not of the client
-       - alternative: only `rel="nofollow"` | because: the apps of today do not have it, and a scroll then signs the user out
-       - The cost: an address with a different name, for example `/bye`, needs `rel="nofollow"`. The docs say so
-     - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs for each way to the address: a form with a redirect, a script, the keyboard, a new tab, and after Back. A page without LiveTemplate then stays wrong (ran). Decided by the agent of the repair: **a fetched page serves one press**
-       - The rule goes away when the press ends without a new page, and when the page leaves. The browser then drops its pages. The client does not look at the kind of the click
-       - The rule comes back after the next frame. In the same task as the end of the old rule, a new rule brings the old page back. In a later task it does not (ran, Chrome 128, 136, 145 and 159)
-       - alternative: the rule never comes back in this page | because: one scroll that starts on a link then makes all later links slow
-       - The navigation starts in a later task than the end of the rule. In the same task, Chrome showed the old page in 10 of 10 runs, and in 0 of 120 with this (ran, Chrome 159)
-       - An action after the press makes the page old too. The client keeps the number of the last action before the press. If it changed at the click, the client opens the page itself
-       - If the answer is a file or has the status 204, the browser stays and no event says so. The page then stays until the next press or the next navigation of this page, which drops it
-       - The answers of core to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have the header `Clear-Site-Data: "prefetchCache"`. The other tabs then drop their fetched pages too. A browser without this value ignores it
-       - A sign-in or a sign-out that does not call `EndSession` must send this header itself. The generated `HandleLogout` does not call it (read), so it gets the header. The docs name it for apps with their own handler
-       - alternative: no fetch after the first action of a page | because: links of a page with many clicks are then slow
-     - **An unopened page that leaves something behind.** If a request has `Sec-Purpose: prefetch`, core answers with 503 in three cases, and the browser loads the page at the click. Decided by the agent of the repair
-       - The cookie `lvt-flash` waits. Without this, the flash was gone (ran)
-       - The state has stored fields. The fetch made its page the last page of the session, so the page that the user saw lost its fields at the next load (ran, with three stores). The cost: such a page has no early fetch, and the server gets one short request more
-         - alternative: core keeps the fetch as "early" and counts the visit when its page connects | because: it needs one more state in the store. It can come later without a break
-       - The answer sets a cookie, for example a flash with a redirect, a sign-in or a new session. The user then saw "Please sign in" on the next page (ran). `Mount` runs again at the click
-         - A new session has no exception. The page with the link already has its cookie, so this is rare, and a page that nobody opened could replace it
-       - Core cannot take back what `Mount` itself does, such as `Publish` or a write to the database. It also cannot refuse a plain `http.Handler`. The docs say so
-       - alternative: status 204 | because: the click then does nothing
-       - alternative: build the page and keep the cookie | because: the opened page then shows the flash, and the next page shows it a second time
-     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`. After a refusal or an error, the client adds no other rule in this page, and `connect()` goes on
-       - alternative: the header `Speculation-Rules` from core. It passes each policy (ran) | because: the browser then loads one more file, and core has no address of its own for it. It can come later without a break
+   - `lvt-nav:no-intercept` stays, for a link that changes the query
+   - The browser fetches nothing before the click, and no option changes this. Decided by the lead, as a promise to the owner (2026-12-31)
+     - alternative: a fetch when the mouse button goes down. This branch had it, and links were faster on a slow network | because: two rounds of attack tests found cases in which such a page was not the newest one for this user. Each repair brought a new rule, for example a list of words in addresses
+     - The cost: the next page shows later than in the released version, see "What this phase showed" in Phase A
+   - A browser can prefetch a page by itself, or by a speculation rule of the app. The request then has `Sec-Purpose: prefetch`. Core answers with 503 in two cases, and the browser loads the page at the click. Decided by the agent
+     - The cookie `lvt-flash` waits | because: a page that nobody opens otherwise uses up the message
+     - The state has stored fields | because: `Mount` for a different page clears them, and the user did not leave the page
+     - alternative: status 204 | because: the click then does nothing
+     - In each other case `Mount` runs, as in the released version. An app that writes in `Mount` must know this, and `navigate.md` says it
+   - New apps of lvt sign out with a form with POST | because: an address that changes data by GET is not safe for any prefetch. The route keeps GET for the apps of today. Decided by the agent
 
 **One state (Phases B and C)**
 
@@ -285,7 +261,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 | client | `dom/form-disabler.ts` (goes), `dom/redact.ts` | 19 |
 | client | `tests/connection.test.ts` (new?, from the 43 tests), `tests/websocket.test.ts`, `tests/heartbeat.test.ts`, `tests/visibility-reconnect.test.ts` | 2 to 11 |
 | core | `internal/session/registry.go`, `internal/send/parts.go`, `connection.go` | 12, 23, 24 |
-| core | `template.go`, `http_page.go` (new? from M5b Phase E), `end_session.go` | 1, 5, 7 |
+| core | `template.go`, `http_page.go` (new? from M5b Phase E), `mount.go`, `prefetch_test.go` | 1, 5, 7 |
 | core | `page_id.go`, `connection.go`, `run.go`, `reads.go`, `internal/send/response.go`, `testdata/wire.ts` | 20, 22 |
 | core | `async.go`, `http_page.go` (new?), `run.go`, as a part of M5b Phase E | 17, 18 |
 | core | `inspect/stages.json`, `inspect/lines.go`, `inspect/browser.go`, `inspect/exampleapp/data/`, `e2e/inspect/connection_test.go` (new?) | [Contract](#contract) |
@@ -296,7 +272,7 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 
 ## Assumptions to verify before building
 
-- A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. With decision 7 and a prefetch at the press of the button, links are faster than today from 50 ms delay in each direction. Without delay they stay 14 to 42 ms slower. The owner accepted this on 2026-12-26.
+- A link that the browser loads is slower than the exchange of today (ran, 2026-12-26, Chromium 147). The heading of a small page comes 25 to 29 ms later, and of a page with 5 style sheets and 5 scripts 39 to 52 ms later. On a page of 360 KB the heading comes 114 to 126 ms earlier, but the first click works 78 to 248 ms later. Phase A has the times of the finished code.
 - If a page connects again while core still holds its old WebSocket, core gives the page id to the new one. `takeover.go` does this (read).
 - Chrome and Safari on a phone: a `pageshow` from the cache of the browser finds a closed WebSocket. No test had a real phone.
 - The 401, 403 and 404 of decision 5 come also from an app with its own sign-in in front of the handler.
@@ -330,19 +306,11 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [x] `/simplify` on the diff, in one pass without other agents.
 - [x] `TestLinkToOtherPath` and `TestLinkToOtherQuery` in Chrome, with and without a WebSocket: Back shows the typed text and the old scroll position. With a WebSocket, a link that changes the query keeps the typed text. The text after Back needs the complete Chrome (ran, 159), because headless-shell keeps no page in memory.
 - [x] `git grep handleNavigationResponse` in the client finds nothing.
-- [x] The time from the click until the page shows, in Chrome with 10 rounds in turns with the commit before (medians). With a delay of 50 ms in each direction it is not slower. Without delay it is at most 42 ms slower.
-  - Small page: 21 ms before and 37 ms now without delay, 123 ms and 98 ms with it
-  - Page with 1,530 rows: 154 ms and 170 ms without delay, 284 ms and 210 ms with it
-  - Back with 50 ms delay: 115 ms and 9 ms
-  - The first click on the large page works 76 ms later without delay, after 283 ms
-- [x] `TestLinkPrefetch` in Chrome: a press and a release on the link run `Mount` one time over HTTP. A press that ends beside the link leaves the page as it is. A page that the browser fetched before a sign-out does not show after it, in the same tab and in a second one. This is so with `EndSession`, and with a handler of the app that sends the header.
-- [ ] The same in a second tab, with the sign-out of a generated app of lvt. Its handler sends the header (`TestClearLiveTemplateSession`), but no test in Chrome has a generated app with two tabs.
-- [x] `TestPrefetchLeavesOut` in Chrome: a press, a scroll and a long touch on `/auth/logout`, on `rel="nofollow"` and on `download` send no request. A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).
-- [x] `TestPrefetchKeepsFlash` in Chrome: a flash, a press that ends beside the link, and then a page by its address. The flash shows one time.
-- [x] `TestFetchedPageServesOnePress` in the complete Chrome: a press, a scroll, a long touch, a stopped click, Ctrl and a click, or a click and Back. After it, a form with a redirect, a script or the keyboard shows a new page. `TestNewTabAfterPress` does the same for a new tab. Without the repair, both fail.
-- [x] `TestSlowPageLoadsOnce` in Chrome: a click on a page of 1.5 seconds runs `Mount` one time over HTTP.
-- [x] `TestPrefetchSetsNoFlash` in Chrome, and `TestEarlyFetch` and `TestEarlyFetchKeepsStoredFields` in Go: a page that nobody opens sets no cookie, uses no flash and clears no stored field.
-- [x] `TestPrefetchWithPolicy`: in Chrome with `script-src 'nonce-x'`, the link is fetched. With `default-src 'self'`, the click opens the page.
+- [x] The time from the click until the page shows, in turns with the released pair and a second copy of it as a control. "What this phase showed" has the times.
+- [x] `TestLinkLoadsAtClick` in Chrome, with and without a WebSocket: a press that ends beside the link, a scroll and a long touch send no request. A change of the data or of the user during the press shows on the page. A click on a slow page runs `Mount` one time over HTTP. With the first form of this phase the test fails.
+- [x] `TestPrefetchOfApp` in Chrome, and `TestPrefetchKeepsFlash` in Go: a speculation rule of the app, with `prefetch` and with `prerender`, uses up no flash.
+- [x] `TestPrefetchIsNoVisit` in Go: a prefetch clears no stored field.
+- [x] A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).
 - [x] `TestLinkToOwnAddress` in Chrome, with and without a WebSocket: a click on a link to the address of the page runs `Mount` one time more. Back then opens the page before it. A link that differs only in the part after `#` runs no `Mount`.
 - [x] `TestSlowPage` in `docs/examples/slow-page` passes without the number `try`, and with 0 for `again`. So without a WebSocket, a link shows "Loading" at once, and the report loads one time. `slow-page.md` does not say any more that it can load two times.
 - [x] `TestBackAfterSignOut` in the complete Chrome: a page that comes back from memory shows nothing of the user who signed out in this tab, with a form, or in a second tab.
@@ -354,11 +322,19 @@ What this phase showed (2026-12-31):
 - **Back from memory kept the page of the old user without a WebSocket.** The exchange fetched the page at Back, so this occurred only with full loads. The client now asks the server at each return from memory. For about one round trip, the browser still shows the old page.
 - **The browser stops an open request with its page.** With the exchange, an action over HTTP went on. Now the request has `keepalive` if it is short. A longer one holds the link for at most 1 second.
 - **A form with a file stops if it is on its way at a click on a link to a different path,** as on each other website. With the exchange its request went on (read).
-- **A server that counts page views missed each click on a link.** The analytics of lvtpb leave out `Sec-Purpose: prefetch`, and at the click no more requests come. The rule now has the tag `lvt`, and the browser sends it as `Sec-Speculation-Tags: "lvt"`. The analytics count a fetch with this tag, so a press without a click counts too. Back between two queries does not count any more, as a click between them.
-- **A browser test can find the script of the rule.** `chromedp.WaitVisible("ul")` without `ByQuery` also searches text, so it found `speculationrules` and waited until its limit (`TestContract`). The client adds no rule on plain http, where the browser does not fetch early. On https and localhost, such a test needs `ByQuery`. The changelog says it.
-- **The repair costs no time on a usual link** (medians of 42 clicks, 2026-12-31). With 50 ms delay in each direction, a small page shows 41 ms after the click, and 37 and 40 ms in two runs of the state before the repair. The exchange needs 120 ms. A page with 1,530 links and no delay shows after 138 ms, before and after the repair, and after 126 ms with the exchange. A page of 2 seconds shows after 1,945 ms.
-- **The first rule must come at once.** In the first version it came one frame after `connect`. In a tab in the background, it came only when the user opened the tab, so `TestTwoTabs` in docs saw a change. The large page showed one frame later too.
-- **A page with stored fields shows 145 ms after the click,** and not 41 ms, with 50 ms delay. The exchange needed 121 ms.
+- **Back between two queries counts no page view** in the analytics of lvtpb, as a click between them.
+- **A link is a little slower than in the released version** (medians from the click until the page shows, Chrome 159, in turns, 2026-12-31). The control is a second copy of the released pair.
+
+  | Page | Released | Control | Now | Clicks |
+  |---|---|---|---|---|
+  | Small, 50 ms delay in each direction | 120 ms | 120 ms | 125 ms | 24 |
+  | Small, no delay | 23 ms | 22 ms | 25 ms | 24 |
+  | 1,530 links, no delay | 137 ms | 130 ms | 154 ms | 24 |
+  | 2 seconds on the server | 2,021 ms | 2,020 ms | 2,030 ms | 8 |
+
+  The browser starts each page from zero and runs its scripts. The exchange did not do this. The lead decided that no new design repairs it.
+- **A page without LiveTemplate can come back from memory with the data of the user before.** This is normal in browsers. With `Cache-Control: no-store`, Chrome loaded the page again in 10 of 10 runs, because the login cookie had changed. Without it, the old page came in 4 of 10. After only a change of the data, a page with `no-store` can still come from memory (1 of 3). `navigate.md` in docs says it.
+- **Ctrl and a click right after typing can open a page without the last text.** The browser opens the new tab by itself, and the save is still on its way. This was so before this phase.
 - **Back during the wait for a save goes one page too far.** A browser alone stays on the page if the user goes back while a link loads (ran). The wait is at most 1 second, and only with a save that has no answer. The page cannot stop Back to a different page, so this stays.
 
 ### Phase B: modules without a page
@@ -438,8 +414,6 @@ What this phase showed (2026-12-31):
 
 ## Known gaps
 
-- If an answer was a file, had the status 204 or was stopped, the browser keeps it. A new tab that a script opens on the same address can then show it. The header `Clear-Site-Data` of the sign-in prevents this for a second user.
-- Core and lvtpb must send `Clear-Site-Data` also in the new sign-out of M5k: the function `EndSession` for a plain handler, and the sign-in of a guest. This is work for the join.
 - After each break, an opened row closes, and text in it that is not saved is lost ([M5i](m5i.md), decision 3). So a connection that counts as dead by mistake costs more than a new try.
 - Without a WebSocket, a click waits for slow work of the action before it. nginx ends a request after 60 seconds without data, so a longer report gives "No answer". The release after M5 repairs both.
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.
@@ -521,7 +495,6 @@ The states of the note:
 - **High: the client says "Not sent", but the server ran the action, and the user does it again.** Act: "Not sent" only comes if the message never went to `send` or `fetch`. The test of each state looks at the messages that the server got.
 - **High: a good connection counts as dead, and the page starts again.** Act: `TestLargePageSlowNetwork` and a slow action run together, with pings, in Phases C and D.
 - **Medium: M5b, M5c, M5d and M5e change `livetemplate-client.ts`.** Act: only one part at a time works on this file. The sequence is M5e Phase C, then Phases A here, M5c Phase C, and Phases C, E, D and F here.
-- **Medium: the addresses that decision 1 leaves out are a list of words.** Act: `TestPrefetchLeavesOut` has the words. If the owner refuses the list, only the attributes stay.
 
 ## For the release after M5
 

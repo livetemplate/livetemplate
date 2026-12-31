@@ -14,11 +14,8 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/input"
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/security"
-	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-	"github.com/chromedp/chromedp/kb"
 	lt "github.com/livetemplate/livetemplate"
 )
 
@@ -40,12 +37,8 @@ func (c linkCtrl) Mount(s linkState, ctx *lt.Context) (linkState, error) {
 	s.Path, s.Q, s.Items = r.URL.Path, ctx.GetString("q"), c.items.Load()
 	s.Who, s.Note = c.who.Load().(string), c.note.Load().(string)
 	c.log.add("mount " + s.Path + " q=" + s.Q)
-	switch s.Path {
-	case "/late":
+	if s.Path == "/late" {
 		time.Sleep(1500 * time.Millisecond)
-	case "/private":
-		ctx.SetFlash("done", "Please sign in")
-		return s, ctx.Redirect("/b", http.StatusSeeOther)
 	}
 	return s, nil
 }
@@ -83,30 +76,27 @@ const linkPage = `<!DOCTYPE html><html><head><title>L</title></head><body style=
 <div id="away" style="width:300px;height:40px">away</div>
 <div><a id="b" href="/b">b</a></div><div><a id="q2" href="?q=2">2</a></div><div><a id="q3" href="?q=3">3</a></div><div><a id="own" href="">again</a></div>
 <div><a id="part" href="#items">part</a></div><div><a id="button" href="#">button</a></div>
-<div><a id="logout" href="/auth/logout">out</a></div><div><a id="SignOut" href="/SignOut">out</a></div><div><a id="nofollow" rel="nofollow" href="/c">c</a></div>
-<div><a id="download" download href="/c">c</a></div><div><a id="asks" data-confirm="Sure?" href="/c">c</a></div><div><a id="script" onclick="return confirm('Sure?')" href="/c">c</a></div>
-<div><a id="stopped" href="/d">c</a> <a id="stops" href="/b">b</a> <a id="late" href="/late">l</a> <a id="private" href="/private">p</a></div><div><a id="slow" lvt-on:click="slowAdd" data-ms="400" href="/b">slow</a></div>
+<div><a id="stopped" href="/d">c</a> <a id="late" href="/late">l</a></div><div><a id="slow" lvt-on:click="slowAdd" data-ms="400" href="/b">slow</a></div>
 <button name="add">Add</button><button id="slowAdd" name="slowAdd" data-ms="400">Slow</button><button id="longAdd" name="slowAdd" data-ms="1500">Long</button><button id="leave" name="leave">Leave</button>
-<form id="out" method="post" lvt-form:no-intercept><button name="leave">Leave</button></form><form id="own-out" method="post" action="/auth/logout" lvt-form:no-intercept><button>Leave</button></form>
+<form id="out" method="post" lvt-form:no-intercept><button name="leave">Leave</button></form>
 <form><input id="typed"></form><form><input id="note" name="note" value="{{.Note}}"></form>
 <form id="login" method="post" action="/login" lvt-form:no-intercept><button>Log in</button></form>
-<div style="height:3000px"></div><script nonce="n1">window.first=who.textContent+" "+items.textContent</script><script nonce="n1" src="/client.js"></script></body></html>`
+<div style="height:3000px"></div><script>window.first=who.textContent+" "+items.textContent</script><script src="/client.js"></script></body></html>`
 
 // linkApp is the app of a test, and a tab that shows it.
 type linkApp struct {
 	*testing.T
-	ctx    context.Context
-	base   string
-	log    *requestLog
-	items  *atomic.Int64
-	policy atomic.Value
+	ctx   context.Context
+	base  string
+	log   *requestLog
+	items *atomic.Int64
 }
 
-// startLinks has a server with TLS, because the browser fetches a page early only from such an address.
+// startLinks has a server with TLS, because the browser says only to such an address that the user
+// clicked, and it loads a page early only from there.
 func startLinks(t *testing.T, opts ...lt.Option) *linkApp {
 	t.Helper()
 	a := &linkApp{T: t, log: &requestLog{}, items: new(atomic.Int64)}
-	a.policy.Store("")
 	tmpl := lt.Must(lt.New("links", append(opts, lt.WithParseText(linkPage))...))
 	app := linkCtrl{a.log, a.items, new(atomic.Value), new(atomic.Value)}
 	app.who.Store("ann")
@@ -115,25 +105,13 @@ func startLinks(t *testing.T, opts ...lt.Option) *linkApp {
 	mux := http.NewServeMux()
 	serveClient(mux, clientBundle(t))
 	mux.HandleFunc("/favicon.ico", http.NotFound)
-	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) { // of the app, without EndSession
-		app.who.Store("nobody")
-		w.Header().Set("Clear-Site-Data", `"prefetchCache"`)
-		http.Redirect(w, r, "/a", http.StatusSeeOther)
-	})
-	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) { // of the app, without Clear-Site-Data
+	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) { // of the app
 		app.who.Store("bob")
 		http.Redirect(w, r, "/b", http.StatusSeeOther)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if policy := a.policy.Load().(string); policy != "" {
-			w.Header().Set("Content-Security-Policy", policy)
-		}
 		if strings.Contains(r.Header.Get("Accept"), "text/html") {
-			how := ""
-			if r.Header.Get("Sec-Purpose") == "prefetch" && r.Header.Get("Sec-Speculation-Tags") == `"lvt"` { // analytics of lvtpb count these
-				how = " early"
-			}
-			a.log.add("load " + r.Method + " " + r.URL.RequestURI() + how)
+			a.log.add(strings.TrimSpace("load " + r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Sec-Purpose")))
 		}
 		page.ServeHTTP(w, r)
 	})
@@ -220,13 +198,6 @@ func (a *linkApp) inSecondTab(do func(b *linkApp)) {
 	b.run(security.SetIgnoreCertificateErrors(true))
 	b.open("/a")
 	do(&b)
-}
-
-// enter opens a link with the keyboard. The browser fetches nothing before.
-func (a *linkApp) enter(link string) {
-	a.Helper()
-	a.js(`document.querySelector(` + quote(link) + `).focus()`)
-	a.run(chromedp.KeyEvent(kb.Enter))
 }
 
 func (a *linkApp) click(selector string) {
@@ -327,185 +298,46 @@ func TestLinkToOtherQuery(t *testing.T) {
 	})
 }
 
-// TestLinkPrefetch: the browser fetches the page of a link when the button goes down.
-func TestLinkPrefetch(t *testing.T) {
-	t.Run("a click loads the page one time", func(t *testing.T) {
-		eachWay(t, func(t *testing.T, a *linkApp, _ bool) {
-			a.open("/a")
-			a.click("#b")
-			a.shows("/b")
-			a.wantLog("load GET /b early", "mount /b q=", "mount /b q=") // the client connects, or asks for the data
-		})
-	})
-	t.Run("a press that ends beside the link", func(t *testing.T) {
-		eachWay(t, func(t *testing.T, a *linkApp, _ bool) {
-			a.open("/a")
-			a.pressAway("#b")
-			a.wantLog("load GET /b early", "mount /b q=")
-			a.shows("/a")
-		})
-	})
-
-	for _, tc := range []struct {
-		name, want string
-		change     func(a *linkApp)
-	}{
-		{"after a sign-out in this tab", "nobody 0", func(a *linkApp) { a.click("#leave"); a.waitForText("#who", "nobody"); a.click("#b") }},
-		{"after a sign-out in this tab, and the client opens the page", "nobody 0", func(a *linkApp) {
-			a.click("#leave")
-			a.waitForText("#who", "nobody")
-			a.js(`liveTemplateClient.loadPage(new URL("/b",location).href)`)
-		}},
-		{"after a sign-out in a second tab", "nobody 0", func(a *linkApp) {
-			a.inSecondTab(func(b *linkApp) { b.click("#out button"); b.waitForText("#who", "nobody") })
-			time.Sleep(1500 * time.Millisecond) // with a WebSocket, the first tab loads again
-			a.shows("/a")
-			a.enter("#b")
-		}},
-		{"after a sign-out in a second tab, with a handler of the app", "nobody 0", func(a *linkApp) {
-			a.inSecondTab(func(b *linkApp) { b.click("#own-out button"); b.waitForText("#who", "nobody") })
-			a.enter("#b")
-		}},
-		{"after an action", "ann 1", func(a *linkApp) { a.click(`button[name=add]`); a.waitForText("#items", "1"); a.click("#b") }},
-		{"after an action, with the keyboard", "ann 1", func(a *linkApp) { a.click(`button[name=add]`); a.waitForText("#items", "1"); a.enter("#b") }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			eachWay(t, func(t *testing.T, a *linkApp, _ bool) {
-				a.open("/a")
-				a.pressAway("#b")
-				tc.change(a)
-				a.shows("/b")
-				if got := a.first(); got != tc.want {
-					t.Errorf("the page shows %q, want %q: %q", got, tc.want, a.log.take())
-				}
-			})
-		})
-	}
-}
-
-// TestFetchedPageServesOnePress: the browser keeps a fetched page for some minutes, for each way to
-// its address. So after a press that opened nothing, and after Back, the page must be new.
-func TestFetchedPageServesOnePress(t *testing.T) {
-	type step struct {
-		name string
-		do   func(a *linkApp)
-	}
-	presses := []step{
-		{"a press that ends beside the link", func(a *linkApp) { a.pressAway("#b") }},
-		{"a finger that scrolls", func(a *linkApp) { a.scrollFrom("#b") }},
-		{"a long touch", func(a *linkApp) { a.holdTouch("#b") }},
-		{"a click that the app stops", func(a *linkApp) { a.click("#stops") }},
-		{"Ctrl and a click", func(a *linkApp) { a.newTab("#b", input.ModifierCtrl) }},
-		{"a click, and Back", func(a *linkApp) {
-			a.click("#b")
-			a.shows("/b")
-			a.js(`history.back()`)
-			a.shows("/a")
-			time.Sleep(300 * time.Millisecond)
-		}},
-	}
-	ways := []step{
-		{"a form with a redirect", func(a *linkApp) { a.click("#login button") }},
-		{"a script", func(a *linkApp) { a.js(`setTimeout(()=>{location.href="/b"})`) }},
-		{"the keyboard", func(a *linkApp) { a.enter("#b") }},
-		{"a script while the button is down", func(a *linkApp) {
-			a.items.Store(3)
-			a.press("#b")
-			a.items.Store(7)
-			a.js(`setTimeout(()=>{location.href="/b"})`)
-		}},
-	}
-	try := func(press, way step) {
-		t.Run(press.name+", then "+way.name, func(t *testing.T) {
-			a := startLinks(t)
-			a.open("/a")
-			a.js(`document.addEventListener("click",e=>{if(e.target.id==="stops")e.preventDefault()})`)
-			press.do(a)
-			a.shows("/a")
-			if got := a.log.take(); !slices.Contains(got, "load GET /b early") {
-				t.Fatalf("the browser fetched nothing early: %q", got)
-			}
-			a.items.Store(7)
-			way.do(a)
-			a.shows("/b")
-			if got := a.first(); !strings.HasSuffix(got, " 7") || way.name == ways[0].name && got != "bob 7" {
-				t.Errorf("the page shows %q: %q", got, a.log.take())
-			}
-		})
-	}
-	for _, press := range presses {
-		try(press, ways[0])
-	}
-	for _, way := range ways[1:] {
-		try(presses[0], way)
-	}
-}
-
-// newTab clicks a link that opens a new tab, and gives what the tab showed first.
-func (a *linkApp) newTab(selector string, keys input.Modifier) (first string) {
-	a.Helper()
-	at := a.finger(selector)
-	a.run(chromedp.MouseClickXY(at.X, at.Y, chromedp.ButtonModifiers(keys)))
-	return a.inNewTab()
-}
-
-func (a *linkApp) inNewTab() (first string) {
-	a.Helper()
-	for range 100 {
-		time.Sleep(100 * time.Millisecond)
-		tabs, err := chromedp.Targets(a.ctx)
-		if err != nil {
-			a.Fatal(err)
-		}
-		i := slices.IndexFunc(tabs, func(tab *target.Info) bool { return tab.Type == "page" && strings.HasPrefix(tab.URL, a.base+"/b") })
-		if i < 0 {
-			continue
-		}
-		b := *a
-		var stop context.CancelFunc
-		b.ctx, stop = chromedp.NewContext(a.ctx, chromedp.WithTargetID(tabs[i].TargetID))
-		defer stop()
-		b.shows("/b")
-		return b.first()
-	}
-	a.Fatal("no new tab")
-	return ""
-}
-
-// TestNewTabAfterPress: a new tab shows no page from before an action.
-func TestNewTabAfterPress(t *testing.T) {
-	t.Run("after an action", func(t *testing.T) {
-		a := startLinks(t)
+// TestLinkLoadsAtClick: the browser asks for the page of a link at the click, and not before. So
+// the page is of the person who clicks, and has the newest data.
+func TestLinkLoadsAtClick(t *testing.T) {
+	eachWay(t, func(t *testing.T, a *linkApp, _ bool) {
 		a.open("/a")
-		a.pressAway("#b")
-		a.click(`button[name=add]`)
-		a.waitForText("#items", "1")
-		if got := a.newTab("#b", input.ModifierCtrl); got != "ann 1" {
-			t.Errorf("the new tab shows %q: %q", got, a.log.take())
+		for name, press := range map[string]func(string){"beside the link": a.pressAway, "a scroll": a.scrollFrom, "a long touch": a.holdTouch} {
+			press("#b")
+			a.shows("/a")
+			time.Sleep(200 * time.Millisecond)
+			if got := a.log.take(); len(got) > 0 {
+				t.Errorf("%s: the server got %q", name, got)
+			}
 		}
-	})
-	t.Run("after Back, from a script", func(t *testing.T) {
-		a := startLinks(t)
-		a.open("/a")
-		a.click("#b")
+		a.press("#b")
+		a.wantLog()
+		a.items.Store(7)
+		a.mouse(input.MouseReleased, "#b")
 		a.shows("/b")
+		if got := a.first(); got != "ann 7" {
+			t.Errorf("the page shows %q", got)
+		}
+		a.wantLog("load GET /b", "mount /b q=", "mount /b q=") // the client connects, or asks for the data
+
 		a.js(`history.back()`)
 		a.shows("/a")
-		a.items.Store(7)
-		a.run(chromedp.Evaluate(`void window.open("/b")`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithUserGesture(true) }))
-		if got := a.inNewTab(); got != "ann 7" {
-			t.Errorf("the new tab shows %q: %q", got, a.log.take())
+		a.press("#b")
+		a.items.Store(8)
+		a.js(`document.querySelector("#login").requestSubmit()`) // before the click ends
+		a.shows("/b")
+		if got := a.first(); got != "bob 8" {
+			t.Errorf("after a sign-in, the page shows %q: %q", got, a.log.take())
 		}
 	})
-}
-
-// TestSlowPageLoadsOnce: the click waits for the page that the browser fetches already.
-func TestSlowPageLoadsOnce(t *testing.T) {
-	a := startLinks(t)
-	a.open("/a")
-	a.click("#late")
-	a.shows("/late")
-	a.wantLog("load GET /late early", "mount /late q=", "mount /late q=")
+	t.Run("slow", func(t *testing.T) {
+		a := startLinks(t)
+		a.open("/a")
+		a.click("#late")
+		a.shows("/late")
+		a.wantLog("load GET /late", "mount /late q=", "mount /late q=")
+	})
 }
 
 // first gives the person and the items of the HTML that came from the server, before the client
@@ -588,25 +420,6 @@ func (a *linkApp) waitForItems(want int64) {
 	a.Errorf("the app has %d items, want %d: %q", a.items.Load(), want, a.log.take())
 }
 
-// TestPrefetchLeavesOut: the browser sends no request at the press for a link that perhaps changes
-// data, that asks first, or that the client follows itself.
-func TestPrefetchLeavesOut(t *testing.T) {
-	a := startLinks(t)
-	a.open("/a")
-	for _, link := range []string{"#logout", "#SignOut", "#nofollow", "#download", "#asks", "#script", "#own", "#q2", "#part", "#button"} {
-		a.pressAway(link)
-		a.scrollFrom(link)
-		a.holdTouch(link)
-		a.shows("/a")
-		time.Sleep(100 * time.Millisecond)
-		if got := a.log.take(); len(got) > 0 {
-			t.Errorf("%s: the server got %q", link, got)
-		}
-	}
-	a.pressAway("#b") // the rule is there
-	a.wantLog("load GET /b early", "mount /b q=")
-}
-
 func (a *linkApp) touch(kind input.TouchType, points ...*input.TouchPoint) {
 	a.Helper()
 	a.run(chromedp.ActionFunc(func(ctx context.Context) error { return input.DispatchTouchEvent(kind, points).Do(ctx) }))
@@ -640,42 +453,42 @@ func (a *linkApp) holdTouch(selector string) {
 	a.touch(input.TouchCancel)
 }
 
-// TestPrefetchKeepsFlash: a page that nobody opens does not use up the flash of an action.
-func TestPrefetchKeepsFlash(t *testing.T) {
-	a := startLinks(t, lt.WithWebSocketDisabled())
-	a.open("/a")
-	a.js(`document.cookie="lvt-flash=done=Deleted;path=/"`)
-	a.pressAway("#b")
-	a.run(chromedp.Navigate(a.base + "/c"))
-	a.shows("/c")
-	if got := a.text("output"); got != "Deleted" {
-		t.Errorf("the flash is %q, the server got %q", got, a.log.take())
-	}
-	a.js(`document.cookie="lvt-flash=done=Again;path=/"`)
-	a.click("#b")
-	a.shows("/b")
-	if got := a.text("output"); got != "Again" {
-		t.Errorf("after a click, the flash is %q, the server got %q", got, a.log.take())
-	}
-	a.click("#b")
-	a.shows("/b")
-}
-
-// TestPrefetchSetsNoFlash: the message of a redirect that nobody asked for does not show.
-func TestPrefetchSetsNoFlash(t *testing.T) {
-	a := startLinks(t, lt.WithWebSocketDisabled())
-	a.open("/a")
-	a.pressAway("#private")
-	a.wantLog("load GET /private early", "mount /private q=")
-	a.enter("#b")
-	a.shows("/b")
-	if got := a.text("output"); got != "" {
-		t.Errorf("nobody opened the page, but its flash is %q: %q", got, a.log.take())
-	}
-	a.click("#private")
-	a.shows("/b")
-	if got := a.text("output"); got != "Please sign in" {
-		t.Errorf("after a click, the flash is %q: %q", got, a.log.take())
+// TestPrefetchOfApp: an app can tell the browser to load pages early, with a rule of its own. A page
+// that waits for a flash loads at the click, so the flash shows one time and on the opened page.
+func TestPrefetchOfApp(t *testing.T) {
+	for _, kind := range []string{"prefetch", "prerender"} {
+		t.Run(kind, func(t *testing.T) {
+			a := startLinks(t, lt.WithWebSocketDisabled())
+			early := map[string]string{"prefetch": "prefetch", "prerender": "prefetch;prerender"}[kind]
+			load := func(path string) {
+				t.Helper()
+				a.js(`{const s=document.createElement("script");s.type="speculationrules";s.textContent=JSON.stringify({` + kind + `:[{urls:["` + path + `"],eagerness:"immediate"}]});document.head.append(s)}`)
+				time.Sleep(700 * time.Millisecond)
+				if got := a.log.take(); !slices.Contains(got, "load GET "+path+" "+early) {
+					t.Fatalf("the browser did not load %s early: %q", path, got)
+				}
+			}
+			a.open("/a")
+			a.js(`document.cookie="lvt-flash=done=Deleted;path=/"`)
+			load("/b")
+			a.click("#b")
+			a.shows("/b")
+			if got := a.text("output"); got != "Deleted" {
+				t.Errorf("the flash is %q: %q", got, a.log.take())
+			}
+			a.open("/a")
+			if got := a.text("output"); got != "" {
+				t.Errorf("the flash shows again: %q", got)
+			}
+			load("/b")
+			a.click("#b")
+			a.shows("/b")
+			for _, line := range a.log.take() {
+				if strings.HasPrefix(line, "load ") {
+					t.Errorf("the browser does not use the page that it has: %q", line)
+				}
+			}
+		})
 	}
 }
 
@@ -704,18 +517,6 @@ func TestBackAfterSignOut(t *testing.T) {
 				}
 			})
 		})
-	}
-}
-
-// TestPrefetchWithPolicy: a Content Security Policy can stop the rule. The link still works.
-func TestPrefetchWithPolicy(t *testing.T) {
-	a := startLinks(t)
-	for policy, how := range map[string]string{"script-src 'nonce-n1'": " early", "default-src 'self'; style-src 'unsafe-inline'": ""} {
-		a.policy.Store(policy)
-		a.open("/a")
-		a.click("#b")
-		a.shows("/b")
-		a.wantLog("load GET /b"+how, "mount /b q=", "mount /b q=")
 	}
 }
 
@@ -756,7 +557,7 @@ func TestAppStopsLink(t *testing.T) {
 		a.js(`document.addEventListener("click",e=>{if(e.target.matches("#stopped,#q2"))e.preventDefault()})`)
 		a.click("#stopped")
 		a.click("#q2")
-		a.wantLog("load GET /d early", "mount /d q=")
+		a.wantLog()
 		if got := eval[string](t, a.ctx, `location.pathname+location.search`); got != "/a" {
 			t.Errorf("the address is %s", got)
 		}

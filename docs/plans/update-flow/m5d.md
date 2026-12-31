@@ -75,12 +75,8 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - Core sends messages over 16 KB in pieces, so the client sees that a slow connection works. A browser test that reads messages must join them.
 - If the server refuses the page after a break, for example after a sign-out, the page loads again. If text is not sent, the page waits and shows a third note: "This page is not available any more. Copy your text, and then open the new page." You decided this wait in question 2 of [M5c](m5c.md).
 - If the record of a page goes away during a break, the page loads again and shows 404. Today it stays open with the old record.
-- The browser runs `Mount` when the user presses a link, also at the start of a scroll on a phone. A link that changes data by GET must have `rel="nofollow"`. The client leaves out addresses with `logout` or `signout` itself (question 7), and links with `data-confirm` or `onclick`.
 - The server closes a page after about 3 minutes without a sign of its browser, for example after a laptop closes. Today it keeps the page for up to 16 minutes, or longer. When the user comes back, the page starts again. A tab in the background is not closed for this reason. I decided this on 2026-12-30.
-- Over https, the server gets no request at the click, if the browser fetched the page before. Code that counts page views and leaves out `Sec-Purpose: prefetch` misses these clicks. The fetch has the tag `lvt`, and the analytics of lvtpb count it. An app must update lvtpb at the same time as the client.
-- With a strict Content Security Policy without a nonce, the browser does not fetch links early.
-- An app with its own sign-in or sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. The browser then forgets the pages that it fetched for the user before. The client drops such a page at the end of each press too, so the header is a second protection. `ctx.EndSession()` over HTTP, `CookieAuthenticator` and new lvt apps send it themselves.
-- A page with stored fields (`lvt:"persist"`) is not fetched early. The browser loads it at the click, because a fetch that nobody opens could clear these fields.
+- A browser can fetch a page before the click by itself, or by a rule of your app (`<script type="speculationrules">`). `Mount` then runs, also if nobody opens the page. If a flash waits or the page has stored fields (`lvt:"persist"`), core refuses this fetch. The browser then loads the page at the click.
 - A form with a file stops, if it is on its way when the user clicks a link to a different path. Today its request goes on (read).
 - The last column of questions 2 to 5 shows more changes.
 
@@ -90,11 +86,10 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 |---|---|---|---|
 | 1 | A user clicks Delete in a train tunnel. What shows: a note with two texts, with one text, or only an event for the app? | A note with two texts. With an event, most apps show nothing. After "No answer" to a payment, a second click can pay two times. | An app in a different language translates two texts. |
 | 2 | A user selects a row, reads a mail in a different tab, and comes back. If the connection is good, does the page stay as it is? | Yes. Today the page starts again after 3 seconds away, and the selection can go away. It still does this after a break, or if the server is silent for 2 seconds. | `Mount` does not run at each return. A change of data without `Publish` shows only after the next action. |
-| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. You decided the speed too: the browser fetches the page [when the mouse button goes down](#the-speed-of-links). |
+| 3 | A user types a comment, opens a link, and clicks Back. Does the browser load links to other paths in the usual way? | Yes. In a trial (a test version), Back then showed the text and the scroll position. Today the client exchanges the page. Both are lost, and scripts of the new page do not run. | A music player stops at each link, and no option prevents this. The next page also shows [a little later than today](#the-speed-of-links). |
 | 4 | Without a WebSocket, a user clicks "Make the report", which runs 20 seconds in `Async`, and then a filter. Does the filter work at once? | Not in M5. You said yes, and moved it to [the release after M5](roadmap.md#the-release-after-m5) on 2026-12-30. In M5, one answer comes with the report. | The filter waits 20 seconds, and "Loading" does not show. Today the filter works at once, but the report never comes. |
 | 5 | A user types the last sentence of a comment, and the connection stops. Does the client send the text again by itself? | No. The text and the note stay, and the next key sends the full text. In a trial, the app did not store which record was open. The page then showed a different record, and the text went into it. | A user who closes the tab loses the sentence. **Without `data-key`, the next key can save it in a wrong record.** |
 | 6 | The server is away for 30 seconds, and the user only reads. Does the page say that its data can be old? | No, only after a click. The note for a database that does not answer stays: "New data did not arrive. This page can show old data." You decided it in [M5i](m5i.md). | During a break, a user can read old data and not know it. |
-| 7 | A person scrolls on a phone, and the finger starts on "Sign out". The app signs out with a usual link (GET). The browser fetches the link and ends the session. Does the client leave out links that look like a sign-out? | I decided yes, and you can change it: addresses with `logout`, `signout`, `log-out` or `sign-out`, and links with `rel="nofollow"`. The apps that lvt generates have such a link today. New ones get a form. | A short list of words in the client. An address with a different name needs `rel="nofollow"`. |
 
 Question 4 has two time limits. Many lvt apps have a `WriteTimeout` of 15 seconds, which stops a report of 20 seconds. Core takes this limit away while the report runs, as M5f does for a slow upload. The log middleware in existing apps from the lvt kits `multi` and `single` prevents this (read). These apps must change this code.
 
@@ -106,25 +101,24 @@ No trial used a phone or Safari.
 
 ## The speed of links
 
-**The browser fetches the new page when the mouse button goes down.** It does not wait until the user releases the button. You chose this addition, because without it the usual way is slower than today for most pages. With it, links are faster than today on a normal network.
+**The browser loads a page at the click, and it fetches nothing before it.** So a link is a normal link, as on each other website. The next page shows a little later than today.
 
-The table shows the time from the click until the page shows. After the slash, it shows the time until the first click on the new page works. All times are in milliseconds (ms).
+The table shows the time from the click until the page shows. After the slash, it shows the time until the page has its connection. All times are in milliseconds (ms).
 
-| Page | Network delay | Today | The usual way | With the addition |
-|---|---|---|---|---|
-| Small, 2.7 KB | none | 29 / 28 | 58 / 50 | 47 / 42 |
-| Small, 2.7 KB | 50 ms | 129 / 428 | 158 / 453 | 62 / 261 |
-| 5 style sheets, 5 scripts | none | 43 / 44 | 93 / 96 | 84 / 86 |
-| 5 style sheets, 5 scripts | 50 ms | 145 / 446 | 197 / 497 | 97 / 282 |
-| Large, 360 KB | none | 388 / 526 | 264 / 604 | 227 / 550 |
-| Large, 360 KB | 50 ms | 453 / 774 | 339 / 878 | 248 / 678 |
+| Page | Network delay | Today | After M5d |
+|---|---|---|---|
+| Small | none | 23 / 11 | 25 / 24 |
+| Small | 50 ms | 120 / 414 | 125 / 424 |
+| 1,530 links | none | 137 / 177 | 154 / 169 |
+| The server needs 2 seconds | none | 2,021 / 2,015 | 2,030 / 2,028 |
 
-The delay is for each direction. With a delay of 150 ms, the addition is also faster than today on all three pages.
+The delay is for each direction. A second copy of the version of today differs from the first one by at most 7 ms.
 
-- **Why the usual way is slower:** the browser starts the new page from zero and runs its scripts. Today, the client does not run the scripts of the new page.
-- **Back is much faster:** after 50 ms delay, the old page shows in 11 ms. Today it needs 119 ms.
-- **The cost of the addition:** `Mount` runs when the button goes down, also if the user then moves away and does not open the link.
-- **The limits of the test:** I measured in Chrome on a computer, and I held the button for 80 ms. A browser without this function uses the usual way. I did not test Firefox, Safari or a phone.
+- **Why it is later:** the browser starts the new page from zero and runs its scripts. Today, the client does not run the scripts of the new page.
+- **A page with many files can lose more.** In the trial of 2026-12-26, a page with 5 style sheets and 5 scripts showed about 50 ms later. I did not measure it again.
+- **Back is much faster:** in the trial, the old page showed in 11 ms after 50 ms delay. Today it needs 119 ms.
+- **The earlier fetch is gone.** A test version fetched the page when the mouse button went down, and links were faster than today on a slow network. This function could show an old page, so I removed it on 2026-12-31.
+- **The limits of the test:** I measured in Chrome on a computer. I did not test Firefox, Safari or a phone.
 
 ## The next step
 
