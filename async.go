@@ -17,7 +17,8 @@ type asyncContinuation struct {
 //   - apply runs ON the event loop against the latest state at completion time
 //     (exactly like a dispatched action), so it composes safely with any edits
 //     that landed during the async window. It should mutate only the fields it owns.
-//   - If the connection closes first, work is cancelled and apply never runs.
+//   - If the connection closes first, work is cancelled and apply never runs. Shutdown closes it
+//     too, at each restart. So work that must end belongs in the action or in a background job.
 //   - If the action returns an error, work does not start.
 //
 // Call it in an action, in the method for the end of an upload, in OnConnect or in Mount. In

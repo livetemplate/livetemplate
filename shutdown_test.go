@@ -420,7 +420,7 @@ func TestShutdownTwice(t *testing.T) {
 // race detector finds an enter without the lock.
 func TestEnterDuringShutdown(t *testing.T) {
 	for range 3000 {
-		h := &liveHandler{}
+		h := &liveHandler{process: &process{}}
 		var down atomic.Bool
 		var opening sync.WaitGroup
 		start := make(chan struct{})

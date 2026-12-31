@@ -115,6 +115,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`livetemplate.Shutdown(ctx)` closes the pages of the whole program.** It closes all handlers at the same time, and waits until no action runs on their pages. It also finds a handler behind middleware, in a type of your app or in a library. The method `Shutdown` of one handler stays.
+  - With `WithPubSubBroadcaster`, the pages of all handlers count together for the groups. So 20 handlers with 50 pages each also close them over 5 seconds.
+  - If an action still runs at the end of the time, `errors.Is(err, context.DeadlineExceeded)` is true.
+  - A handler that the app makes after the call works as usual. So a test program can start the app again.
+  - It closes the pages of all apps in the process. In parallel tests, use the method. If a page connects to a handler that already ended, the log says it one time.
 - **A state can have a method `BeforeMount(ctx *livetemplate.Context) error`.** It runs before each `Mount`, on the same state, and its error is an error of `Mount`. A library puts it on a type that your state embeds.
 - A POST to a path that ends like a file, such as `/docs/a.json`, now runs `Mount` before the action, as on each other path. So a check in `Mount` also protects it.
 - A test of two people at one browser, in `internal/twopeople`. It has a table of what each way to change the person leaves behind.
@@ -270,10 +275,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **With several servers, a restart closes many pages in groups.** `Shutdown` of the handler closed all pages at once, so all ran `Mount` on the other servers in the same second. An app with `WithPubSubBroadcaster` has other servers. There, `Shutdown` now closes 100 pages or more over 5 seconds, or over half of its time limit. A page works until its turn. In a test with 1,000 pages, the most `Mount` calls in one second went from 1,000 to 215.
   - In such an app, `Shutdown` can now need 5 seconds more. A grace period of 30 seconds is enough for an app without long actions.
   - An app without a broadcaster closes all pages at once, as before.
-  - **Call `Shutdown` of the handler before `Shutdown` of your `http.Server`.** The server does not wait for WebSockets. Without this line, a restart cuts all pages and all actions that run, as before.
+  - **Call `livetemplate.Shutdown` before `Shutdown` of your `http.Server`.** The server does not wait for WebSockets. Without this call, a restart cuts all pages and all actions that run, as before. Give the server 5 seconds more than the pages, so that a form over HTTP that comes near the end can finish.
 
     ```go
-    _ = handler.Shutdown(ctx) // new
+    ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+    defer cancel()
+    pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second) // new
+    defer pagesCancel()                                               // new
+    _ = livetemplate.Shutdown(pagesCtx)                               // new
     _ = server.Shutdown(ctx)
     ```
 - An open page needs about 9 KB less memory: 39 KB and not 49 KB, measured with 1,000 pages. After the upgrade, core frees the two buffers of 4 KB that `net/http` keeps. It copies the first request only when the app calls `ctx.ConnectRequest`, or when the connection ends. A middleware whose own `Hijack` gives buffers from a pool gets small buffers back, and must not use them again. A `TopicACL` check now gets its own copy of the request, so what it writes there is gone at the next check.

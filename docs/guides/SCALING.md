@@ -1125,7 +1125,7 @@ lifecycle:
       command: ["/bin/sh", "-c", "sleep 15"]  # The load balancer stops sending new pages
 ```
 
-The sleep closes no WebSocket. After it, the app gets `SIGTERM` and must call `Shutdown` of its handler before `Shutdown` of its `http.Server`. See [Graceful Shutdown](../references/CONFIGURATION.md#graceful-shutdown).
+The sleep closes no WebSocket. After it, the app gets `SIGTERM` and must call `livetemplate.Shutdown` before `Shutdown` of its `http.Server`. See [Close the pages at a restart](../references/CONFIGURATION.md#close-the-pages-at-a-restart).
 
 **Testing Health Checks:**
 
