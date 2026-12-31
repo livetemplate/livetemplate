@@ -250,6 +250,9 @@ The trial patches are in the owner's cache folder `livetemplate-m4b`, outside th
       - The next press ends this memory, so a drag without an action stays when a later action is refused. Several keys on one element are one press
       - If another open action has one of these lists, they wait for its answer. A list that an update put into the order of the server needs nothing more
       - While the pointer is down on a dragged row, an update does not move this row, and its lists keep the order of the user. It writes texts, new rows and removed rows. The lists get the order of the server with the answer, or with the next press if no action went out
+      - While the pointer is down on a row that no script moved, an update does not sort its list. The browser makes a click only if the same element is under the pointer at the press and at the release. The list gets the order of the server 50 ms after the release, because the click of a touch comes a little later. Test: `TestSortDuringAClick`
+        - alternative: move the scroll position with the row | because: a list without a scrollbar cannot move. The released client loses the click there too
+        - alternative: only the row stays, and the others move | because: the row is then at a wrong place in the new order
       - A list with the order of the server also loses a sort by the page, and an accepted drag that the app did not store
       - alternative: undo each move of the script | because: the client then guesses which moves belong to the action. The eighth attack found eight faults with this one source
       - alternative: a drag without an action waits for the next one | because: a refused form then moves panels that the user arranged

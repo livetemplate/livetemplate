@@ -40,6 +40,64 @@ type FormSchema struct {
 	// matches one. Only named submitters are recorded; a dynamic ({{...}}) name
 	// is blanked before extraction, so it is not detected.
 	NoValidateSubmitters map[string]bool
+	// sources says what sends a value under a name. The template can have several fields
+	// with one name, in one form or in several, and the message does not say which one it was.
+	sources map[string]*valueSource
+}
+
+// valueSource is what the fields with one name have in common.
+type valueSource struct {
+	// ticked has the values of the checkboxes. An empty one is of the template, so it can be any.
+	ticked map[string]bool
+	// Another field without the rule can have sent the value, so it must pass as before the
+	// rule was made stricter: a box without a tick, only spaces, or a text that is no number.
+	optionalBox, optional, noNumber bool
+}
+
+func (s *FormSchema) noteSource(attrs map[string]string) {
+	src := s.sources[attrs["name"]]
+	if src == nil {
+		src = &valueSource{}
+		if s.sources == nil {
+			s.sources = map[string]*valueSource{}
+		}
+		s.sources[attrs["name"]] = src
+	}
+	_, required := attrs["required"]
+	if strings.EqualFold(attrs["type"], "checkbox") {
+		if src.ticked == nil {
+			src.ticked = map[string]bool{}
+		}
+		value, ok := attrs["value"]
+		if !ok {
+			value = "on"
+		}
+		src.ticked[value] = true
+		src.optionalBox = src.optionalBox || !required
+		return
+	}
+	_, hasMin := attrs["min"]
+	_, hasMax := attrs["max"]
+	src.optional = src.optional || !required
+	src.noNumber = src.noNumber || !hasMin && !hasMax
+}
+
+// isOfBox reports whether a checkbox can have sent val. The client then sends no other field
+// with this name.
+func (src *valueSource) isOfBox(val any) bool {
+	switch v := val.(type) {
+	case bool:
+		return src.ticked != nil
+	case []any:
+		if len(v) == 0 {
+			return src.ticked != nil
+		}
+		last, _ := lastOf(v)
+		return src.isOfBox(last)
+	case string:
+		return v != "" && (src.ticked[v] || src.ticked[""])
+	}
+	return false
 }
 
 // inputAttrRegex matches HTML input/textarea/select elements and captures their
@@ -51,6 +109,9 @@ var inputAttrRegex = regexp.MustCompile(`(?is)<(?:input|textarea|select)\b([^>]*
 // Only submit controls (<button>, <input>) can carry formnovalidate — unlike
 // inputAttrRegex, this deliberately excludes <select> and <textarea>.
 var submitControlRegex = regexp.MustCompile(`(?is)<(button|input)\b([^>]*)>`)
+
+// valueAttrRegex matches a value, also one with an action of the template that has quotes in it.
+var valueAttrRegex = regexp.MustCompile(`(?s)\bvalue\s*=\s*"(?:\{\{.*?\}\}|[^"])*"`)
 
 var templateDirectiveRegex = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
 
@@ -134,6 +195,12 @@ func isField(attrs map[string]string) bool {
 
 func extractFormSchemaFromTemplateStr(templateStr string) *FormSchema {
 	blanked := dynamicNameAttrRegex.ReplaceAllString(templateStr, `${1}"`)
+	blanked = valueAttrRegex.ReplaceAllStringFunc(blanked, func(attr string) string {
+		if strings.Contains(attr, "{{") {
+			return `value=""`
+		}
+		return attr
+	})
 	stripped := templateDirectiveRegex.ReplaceAllString(blanked, "")
 	schema := ExtractFormSchema([]string{stripped})
 	if schema == nil || (len(schema.Rules) == 0 && len(schema.NoValidateSubmitters) == 0) {
@@ -167,6 +234,7 @@ func ExtractFormSchema(statics []string) *FormSchema {
 			continue
 		}
 
+		schema.noteSource(attrs)
 		rule := FormRule{Field: attrs["name"]}
 
 		if _, ok := attrs["required"]; ok {
@@ -267,6 +335,16 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 
 	for _, rule := range s.Rules {
 		val, exists := data[rule.Field]
+		src := s.sources[rule.Field]
+		if src == nil {
+			src = &valueSource{}
+		}
+		isBox := rule.InputType == "checkbox"
+		ofBox := src.isOfBox(val)
+		// The rule of a text field says nothing about a checkbox with the same name.
+		if ofBox && !isBox || val == false && src.optionalBox {
+			continue
+		}
 		if list, ok := val.([]interface{}); ok {
 			val, exists = lastOf(list) // Bind gives this one to a field for one value
 		}
@@ -282,12 +360,12 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 
 		fieldName := formatFieldName(rule.Field)
 
-		if rule.Required && strings.TrimSpace(strVal) == "" {
+		if rule.Required && (strVal == "" || strings.TrimSpace(strVal) == "" && !src.optional) {
 			errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s is required", fieldName)})
 			continue
 		}
 
-		if !exists || strVal == "" {
+		if !exists || strVal == "" || ofBox {
 			continue
 		}
 
@@ -318,7 +396,7 @@ func (s *FormSchema) Validate(data map[string]interface{}) error {
 		// GetInt and Bind take only spaces for an empty number field.
 		if (rule.HasMin || rule.HasMax) && strings.TrimSpace(strVal) != "" {
 			numVal, ok := parseDecimal(strVal, 64)
-			if _, isText := val.(string); isText && !ok {
+			if _, isText := val.(string); isText && !ok && !src.noNumber {
 				errs = append(errs, FieldError{Field: toSnakeCase(rule.Field), Message: fmt.Sprintf("%s must be a number", fieldName)})
 			}
 			if ok && rule.HasMin && numVal < rule.Min {
