@@ -92,15 +92,8 @@ type LiveHandler interface {
 	// After the timeout, remaining connections are forcefully closed.
 	//
 	// Call it before Shutdown of the http.Server, which does not wait for WebSockets.
-	// The function [Shutdown] does this for all handlers of the program at the same time.
-	//
-	// Example usage with http.Server:
-	//   ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-	//   defer cancel()
-	//   pagesCtx, pagesCancel := context.WithTimeout(ctx, 30*time.Second)
-	//   defer pagesCancel()
-	//   handler.Shutdown(pagesCtx)
-	//   server.Shutdown(ctx)
+	// The function [Shutdown] does this for all handlers of the program at the same time. Its
+	// example with the two time limits is right for this method too.
 	Shutdown(ctx context.Context) error
 
 	// MetricsHandler returns an http.Handler that exports Prometheus metrics.

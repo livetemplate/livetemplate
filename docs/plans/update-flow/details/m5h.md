@@ -166,7 +166,7 @@ M5h turns no line of the tool green. The number stays 52 of 52.
     - because: Go does not close a WebSocket in `Shutdown` of the HTTP server. With 200 open pages and 10 running actions, it returned at once. All 200 pages were cut, and 0 of 10 actions ended. With the handler first, 200 of 200 pages got the close code 1001, and 10 of 10 actions ended (ran 3 times, 2026-12-30)
     - alternative: core calls `RegisterOnShutdown` by itself | because: `Shutdown` does not wait for these functions. The result was the same as without it: 200 pages cut and 0 of 10 actions (ran 3 times, 2026-12-30). Core does not know another way to hold the program
     - An app from an older lvt needs the new end of `main`, which the README of lvt has as one block (ran for the three kits, 2026-12-31). Only the call is not enough: the old `os.Exit(1)` leaves the database open. An app with PocketBase needs only the new lvtpb
-    - lvtpb closes the pages before PocketBase stops its server, because PocketBase waits only 1 second for it. It also waits for the actions over HTTP, also for one that starts after the signal. So analytics, backup and database end after the last action (ran)
+    - lvtpb closes the pages before PocketBase stops its server, because PocketBase waits only 1 second for it. It also waits for the actions over HTTP, also for one that starts before all pages are closed. After that, it answers 503, because new forms without a pause held up the end for the full 35 seconds (ran). So analytics, backup and database end after the last action (ran)
     - If the time is over, `main.go` returns and does not call `os.Exit(1)`. So the database closes, and Litestream sends its last data. The status is then 0, and it was 1. Decided by the session of 2026-12-31
 
 28. `livetemplate.Shutdown(ctx)` closes the pages of all handlers of the program at the same time, and waits until no action runs on them. The method `Shutdown` of one handler stays. Owner, 2026-12-31.
@@ -278,7 +278,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Implementation: decisions 19, 20 and 28.
 - [x] `/simplify` on the diff of core.
 - [x] `/simplify` on the diff of lvt. One pass in one session, not the usual four reviews side by side (2026-12-31).
-- [x] `/simplify` for decision 28, with the tests, in core, lvt and docs. One pass in one session, not the usual four reviews side by side (2026-12-31).
+- [x] `/simplify` for decision 28, with the tests and docs, in core, lvt and docs. One pass in one session, not the usual four reviews side by side (2026-12-31).
 - [x] `TestShutdownInGroups` (new): 1,000 pages close over 5 seconds, 20 pages at once. With 2 seconds from the app, all close in 1 second. A running action ends first, as today (`TestShutdownInGroupsWaitsForAnAction`). `TestShutdownInGroupsTwice` has a second call and an ended context, and `TestShutdownInGroupsWithoutAnswer` has browsers that sleep. Without a broadcaster, all 1,000 pages are told at once.
 - [x] `TestWaitingPageWorks` (new): a click, a form over HTTP, a sign-out in a different handler and a change for the other servers, all while the page waits for its turn.
 - [x] `TestRestartDuringClicks` (new) in Chrome: a user clicks during the restart. The page then has the live updates of the new server, and the typed text stays.
