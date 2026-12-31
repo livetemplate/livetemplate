@@ -55,11 +55,21 @@ If your app signs out with a different link, for example `/bye`, give it `rel="n
 <a href="/bye" rel="nofollow">Sign out</a>
 ```
 
-**A page from before a sign-out does not show.** The answers to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have the header `Clear-Site-Data: "prefetchCache"`. The browser then forgets the pages that it fetched. If your handler signs out without them, send the header yourself:
+**The browser uses a fetched page for one click.** It is the click that ends the press. If the press ends in a different way, the client removes its rule, and the browser forgets the page. So a form, a script, the keyboard or a new tab after that shows a new page. Later the client adds the rule again, for the next press.
+
+**A sign-in and a sign-out send a header.** A fetched page shows the user of the time of the press. The header `Clear-Site-Data: "prefetchCache"` tells the browser to forget such pages in all tabs. The answers to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have it. If your own handler signs a user in or out, send it yourself:
 
 ```go
 w.Header().Add("Clear-Site-Data", `"prefetchCache"`)
 ```
+
+**Core refuses the early fetch of some pages,** because a page that nobody opens must leave nothing behind. It answers with the status 503, and the browser loads the page at the click. In the log of a proxy, this 503 is no error. These are the pages:
+
+- A flash waits. The page would use it up. `Mount` does not run.
+- The state has a field with `lvt:"persist"`. A visit to a different page can clear these fields, and this fetch is no visit. `Mount` does not run.
+- `Mount` or core sets or deletes a cookie. It can be a flash with a redirect, a sign-in, or a new session. `Mount` runs again at the click.
+
+Core cannot refuse a link to a plain `http.Handler` of your app. If the handler sets a cookie or calls `SetFlashCookie`, add `rel="nofollow"` to the link.
 
 **To count page views on the server**, count this fetch too. If the user opens the fetched page, no second request comes. The fetch has these headers:
 
@@ -70,7 +80,7 @@ Sec-Speculation-Tags: "lvt"
 
 The second header comes from version 136 of Chrome and Edge on. The number is a little too high, because some users press a link and do not open it.
 
-**With a Content Security Policy**, the rule needs the nonce of your scripts. The client copies it. Without a nonce, the browser refuses the rule, writes this to the console, and loads the page at the click. The policy can also permit the rule with `script-src 'self' 'inline-speculation-rules'`.
+**With a Content Security Policy**, the rule needs the nonce of your scripts. The client copies it. Without a nonce, the browser refuses the rule, writes this to the console, and loads the page at the click. The policy can also permit the rule with the source `'inline-speculation-rules'`, for example `script-src 'self' 'inline-speculation-rules'`. Without one of the two, a policy with `report-uri` or `report-to` sends one more report for each page.
 
 ---
 

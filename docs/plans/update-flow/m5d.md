@@ -79,7 +79,8 @@ A form can name its record: `<form data-key="{{.ID}}">`. If the page then shows 
 - The server closes a page after about 3 minutes without a sign of its browser, for example after a laptop closes. Today it keeps the page for up to 16 minutes, or longer. When the user comes back, the page starts again. A tab in the background is not closed for this reason. I decided this on 2026-12-30.
 - Over https, the server gets no request at the click, if the browser fetched the page before. Code that counts page views and leaves out `Sec-Purpose: prefetch` misses these clicks. The fetch has the tag `lvt`, and the analytics of lvtpb count it. An app must update lvtpb at the same time as the client.
 - With a strict Content Security Policy without a nonce, the browser does not fetch links early.
-- An app with its own sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. Otherwise a second tab can show a page of the old user, if the browser fetched it before. `ctx.EndSession()` over HTTP, `CookieAuthenticator` and new lvt apps send it themselves.
+- An app with its own sign-in or sign-out handler must send the header `Clear-Site-Data: "prefetchCache"`. The browser then forgets the pages that it fetched for the user before. The client drops such a page at the end of each press too, so the header is a second protection. `ctx.EndSession()` over HTTP, `CookieAuthenticator` and new lvt apps send it themselves.
+- A page with stored fields (`lvt:"persist"`) is not fetched early. The browser loads it at the click, because a fetch that nobody opens could clear these fields.
 - A form with a file stops, if it is on its way when the user clicks a link to a different path. Today its request goes on (read).
 - The last column of questions 2 to 5 shows more changes.
 

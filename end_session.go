@@ -41,8 +41,8 @@ import (
 //
 // Over HTTP, the answer also tells the browser to forget the pages that it fetched before a click
 // (Clear-Site-Data: "prefetchCache"). CookieAuthenticator.SignIn and SignOut do this too. An app
-// that signs out without any of them sends this header itself. Else a different tab can show
-// such a page of the old user.
+// that signs in or out without any of them sends this header itself. Else the browser can show
+// such a page of the user before.
 //
 // EndSession does not remove a login cookie of the app. Do this in the same action, before or
 // after it. If an Authenticator gives all devices of a user one session group, as

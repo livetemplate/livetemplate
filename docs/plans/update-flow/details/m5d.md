@@ -10,11 +10,11 @@ Each statement about the code has a mark. (ran): a test shows it. (read): only t
 
 The owner answered questions 1 to 5 on 2026-12-26, each as recommended, and question 6 on 2026-12-30. The owner's short page is [m5d.md](../m5d.md).
 
-Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. The new files of Phase B came on the same day. A second audit on 2026-12-30 compared this plan with core `e1756c75` and with the client branches of that day. It answered the four points of links with trials in Chrome, and it added decisions 20 to 22. The modules of Phase B know the messages of that day (client `3aa1cdf`). Phase A is built on 2026-12-31, and its attack follows. Next: the note as a new file.
+Done: this audit (2026-12-25), and a second agent that tried to refute it. The audit ran the 43 tests of the trial on the client of today and on the client of M4b. The second agent ran small trials with core, with middleware and in Chrome. It changed decisions 5, 6, 12 to 18 and the states. The owner approved the page on 2026-12-26. The new files of Phase B came on the same day. A second audit on 2026-12-30 compared this plan with core `e1756c75` and with the client branches of that day. It answered the four points of links with trials in Chrome, and it added decisions 20 to 22. The modules of Phase B know the messages of that day (client `3aa1cdf`). Phase A is built on 2026-12-31. Its attack found that a fetched page can show the wrong user, and the repair is in decision 1. Next: the note as a new file.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
-| A | The browser loads links to other paths | client, lvt, docs | 0 | Phase C of [M5e](m5e.md), because it is built and changes the same files | Built on 2026-12-31. Open: the attack, the sign-out of a generated app with a second tab, and Firefox |
+| A | The browser loads links to other paths | client, lvt, docs | 0 | Phase C of [M5e](m5e.md), because it is built and changes the same files | Built, attacked and repaired on 2026-12-31. Open: the sign-out of a generated app with a second tab, and Firefox |
 | B | Modules that the client and core do not use yet: the states, the line of requests, the parts | client, core | 0 | Nothing. Only new files | Built on 2026-12-26, the additions on 2026-12-30. Open: `/simplify` |
 | C | The new connection in the client. Each listener has its end | client, core | 0 | A, B, the core part of M5b Phase E, M5c Phase C | ☐ |
 | D | The note for lost clicks, a large page on a slow network, and a browser that is gone | client, core, lvt, docs | 0 | C, M5b Phase F. The note itself is a new file and can start now | ☐ |
@@ -100,16 +100,26 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
        - The rule is only for links in the wrapper of the app. The other links of the page are not of the client
        - alternative: only `rel="nofollow"` | because: the apps of today do not have it, and a scroll then signs the user out
        - The cost: an address with a different name, for example `/bye`, needs `rel="nofollow"`. The docs say so
-     - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs if the client itself opens the address. So the one function in which the client loads a page first removes the rule. The page was then new. The rule does not come back in this page, because a new rule brings the old page back
+     - **An old page after a sign-out.** The fetched page belongs to the page that fetched it. After a change of the cookie, the click still showed the page of the old user, also with `no-store` and `Vary: Cookie`. The same occurs for each way to the address: a form with a redirect, a script, the keyboard, a new tab, and after Back. A page without LiveTemplate then stays wrong (ran). Decided by the agent of the repair: **a fetched page serves one press**
+       - The rule goes away when the press ends without a new page, and when the page leaves. The browser then drops its pages. The client does not look at the kind of the click
+       - The rule comes back after the next frame. In the same task as the end of the old rule, a new rule brings the old page back. In a later task it does not (ran, Chrome 128, 136, 145 and 159)
+       - alternative: the rule never comes back in this page | because: one scroll that starts on a link then makes all later links slow
        - The navigation starts in a later task than the end of the rule. In the same task, Chrome showed the old page in 10 of 10 runs, and in 0 of 120 with this (ran, Chrome 159)
-       - An action of the page makes a fetched page old too. The client keeps the number of the last action for each fetched address. After a newer action, or at a second press, the client opens the page itself
+       - An action after the press makes the page old too. The client keeps the number of the last action before the press. If it changed at the click, the client opens the page itself
+       - If the answer is a file or has the status 204, the browser stays and no event says so. The page then stays until the next press or the next navigation of this page, which drops it
        - The answers of core to `ctx.EndSession()` over HTTP and to `SignIn` and `SignOut` of `CookieAuthenticator` have the header `Clear-Site-Data: "prefetchCache"`. The other tabs then drop their fetched pages too. A browser without this value ignores it
-       - A sign-out that does not call `EndSession` must send this header itself. The generated `HandleLogout` does not call it (read), so it gets the header. The docs name it for apps with their own handler
+       - A sign-in or a sign-out that does not call `EndSession` must send this header itself. The generated `HandleLogout` does not call it (read), so it gets the header. The docs name it for apps with their own handler
        - alternative: no fetch after the first action of a page | because: links of a page with many clicks are then slow
-     - **A flash that an unopened page uses up.** If a request has `Sec-Purpose: prefetch` and the cookie `lvt-flash`, core answers with 503 and changes nothing. The browser then loads the page at the click. In the trial with core, the flash showed on the next page, and without the rule it was gone
+     - **An unopened page that leaves something behind.** If a request has `Sec-Purpose: prefetch`, core answers with 503 in three cases, and the browser loads the page at the click. Decided by the agent of the repair
+       - The cookie `lvt-flash` waits. Without this, the flash was gone (ran)
+       - The state has stored fields. The fetch made its page the last page of the session, so the page that the user saw lost its fields at the next load (ran, with three stores). The cost: such a page has no early fetch, and the server gets one short request more
+         - alternative: core keeps the fetch as "early" and counts the visit when its page connects | because: it needs one more state in the store. It can come later without a break
+       - The answer sets a cookie, for example a flash with a redirect, a sign-in or a new session. The user then saw "Please sign in" on the next page (ran). `Mount` runs again at the click
+         - A new session has no exception. The page with the link already has its cookie, so this is rare, and a page that nobody opened could replace it
+       - Core cannot take back what `Mount` itself does, such as `Publish` or a write to the database. It also cannot refuse a plain `http.Handler`. The docs say so
        - alternative: status 204 | because: the click then does nothing
        - alternative: build the page and keep the cookie | because: the opened page then shows the flash, and the next page shows it a second time
-     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`
+     - **A Content Security Policy.** Without a nonce, `script-src 'self'` stops the rule. The browser then loads the page at the click. With a nonce, the rule works if it has the nonce of the script of the client. So the client copies it. A policy can also permit it with `'inline-speculation-rules'`. After a refusal or an error, the client adds no other rule in this page, and `connect()` goes on
        - alternative: the header `Speculation-Rules` from core. It passes each policy (ran) | because: the browser then loads one more file, and core has no address of its own for it. It can come later without a break
 
 **One state (Phases B and C)**
@@ -329,6 +339,9 @@ The 43 tests of the trial (`A1` to `G1`) sort this way. On the client of M4b 36 
 - [ ] The same in a second tab, with the sign-out of a generated app of lvt. Its handler sends the header (`TestClearLiveTemplateSession`), but no test in Chrome has a generated app with two tabs.
 - [x] `TestPrefetchLeavesOut` in Chrome: a press, a scroll and a long touch on `/auth/logout`, on `rel="nofollow"` and on `download` send no request. A generated app of lvt signs out with a form (`TestLoginMessageShowsOnce` in lvt).
 - [x] `TestPrefetchKeepsFlash` in Chrome: a flash, a press that ends beside the link, and then a page by its address. The flash shows one time.
+- [x] `TestFetchedPageServesOnePress` in the complete Chrome: a press, a scroll, a long touch, a stopped click, Ctrl and a click, or a click and Back. After it, a form with a redirect, a script or the keyboard shows a new page. `TestNewTabAfterPress` does the same for a new tab. Without the repair, both fail.
+- [x] `TestSlowPageLoadsOnce` in Chrome: a click on a page of 1.5 seconds runs `Mount` one time over HTTP.
+- [x] `TestPrefetchSetsNoFlash` in Chrome, and `TestEarlyFetch` and `TestEarlyFetchKeepsStoredFields` in Go: a page that nobody opens sets no cookie, uses no flash and clears no stored field.
 - [x] `TestPrefetchWithPolicy`: in Chrome with `script-src 'nonce-x'`, the link is fetched. With `default-src 'self'`, the click opens the page.
 - [x] `TestLinkToOwnAddress` in Chrome, with and without a WebSocket: a click on a link to the address of the page runs `Mount` one time more. Back then opens the page before it. A link that differs only in the part after `#` runs no `Mount`.
 - [x] `TestSlowPage` in `docs/examples/slow-page` passes without the number `try`, and with 0 for `again`. So without a WebSocket, a link shows "Loading" at once, and the report loads one time. `slow-page.md` does not say any more that it can load two times.
@@ -343,6 +356,8 @@ What this phase showed (2026-12-31):
 - **A form with a file stops if it is on its way at a click on a link to a different path,** as on each other website. With the exchange its request went on (read).
 - **A server that counts page views missed each click on a link.** The analytics of lvtpb leave out `Sec-Purpose: prefetch`, and at the click no more requests come. The rule now has the tag `lvt`, and the browser sends it as `Sec-Speculation-Tags: "lvt"`. The analytics count a fetch with this tag, so a press without a click counts too. Back between two queries does not count any more, as a click between them.
 - **A browser test can find the script of the rule.** `chromedp.WaitVisible("ul")` without `ByQuery` also searches text, so it found `speculationrules` and waited until its limit (`TestContract`). The client adds no rule on plain http, where the browser does not fetch early. On https and localhost, such a test needs `ByQuery`. The changelog says it.
+- **The repair costs no time on a usual link** (medians, 2026-12-31). A small page shows 42 ms after the click with 50 ms delay in each direction, as before the repair (41 ms), and 122 ms with the exchange. A page of 2 seconds shows after 1,945 ms. On a page with 1,530 links and no delay, the page shows up to one frame (16 ms) later than before the repair, because the browser drops the rule for all links. The first click there works 10 to 20 ms sooner in three of four runs, and 10 ms later in one.
+- **A page with stored fields shows 145 ms after the click,** and not 41 ms, with 50 ms delay. The exchange needed 121 ms.
 - **Back during the wait for a save goes one page too far.** A browser alone stays on the page if the user goes back while a link loads (ran). The wait is at most 1 second, and only with a save that has no answer. The page cannot stop Back to a different page, so this stays.
 
 ### Phase B: modules without a page
@@ -422,7 +437,8 @@ What this phase showed (2026-12-31):
 
 ## Known gaps
 
-- If an app has its own sign-out handler without `Clear-Site-Data`, a second tab can show a page of the old user that the browser fetched before (ran). The first connection then brings the data of the new user (open). A page without LiveTemplate stays until the next load.
+- If an answer was a file, had the status 204 or was stopped, the browser keeps it. A new tab that a script opens on the same address can then show it. The header `Clear-Site-Data` of the sign-in prevents this for a second user.
+- Core and lvtpb must send `Clear-Site-Data` also in the new sign-out of M5k: the function `EndSession` for a plain handler, and the sign-in of a guest. This is work for the join.
 - After each break, an opened row closes, and text in it that is not saved is lost ([M5i](m5i.md), decision 3). So a connection that counts as dead by mistake costs more than a new try.
 - Without a WebSocket, a click waits for slow work of the action before it. nginx ends a request after 60 seconds without data, so a longer report gives "No answer". The release after M5 repairs both.
 - After a pause, a phone frequently has a dead connection. The first click can then get the note, because the client saves no click.

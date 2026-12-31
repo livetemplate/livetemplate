@@ -1021,17 +1021,19 @@ Rules 4 and 6 start 500 ms later (`scheduleVisibilityReconnect`), and only when 
 4. When the link has the page's own path and query and a fragment: open the element the fragment names if the hash-link code knows it (`isHashLinkTarget`), and stop.
 5. When the link has a fragment and names no such element, or has `lvt-on:click` and the address of the page: the page stays.
 6. When the path is the same and the state is `live`: send `__navigate__` with the query as its data (`changeQuery`). If the query differs, push the address to the history.
-7. Otherwise: the browser loads the page (`leave`). A save or a request that waits for its answer holds the link for up to 1 second, so that the next page has the text. The client then opens the address itself. It also does this when the page that the browser fetched before is older than the last action (`isOld`).
+7. Otherwise: the browser loads the page (`leave`). A save or a request that waits for its answer holds the link for up to 1 second, so that the next page has the text. The client then opens the address itself.
 
 Back and forward between two addresses of one document (`popstate`) take rule 6. If that is not possible, the client loads the page (`wentBack`).
 
-*Early links: which pages the browser fetches before the click* (`dom/early-links.ts`). `connect` adds one speculation rule to the page, so Chrome fetches the page of a link when the button goes down.
+*Early links: which pages the browser fetches before the click* (`dom/early-links.ts`). `connect` adds one speculation rule to the page as its last step, so Chrome fetches the page of a link when the button goes down. A fetched page serves one press.
 
 1. Not for a link to the own path, because rule 6 changes this page.
 2. Not for a link that can change data or that asks first (`NOT_EARLY`).
-3. When the client itself opens an address (`loadPage`), it removes the rule first, and starts the navigation in a later task. In the same task, Chrome still shows the page that it fetched.
-4. The rule does not come back in this page, because a new rule brings the old pages back.
-5. On the server, a prefetch with a flash gets the status 503 (`mount.go :: usesUpFlash`). The browser then loads the page at the click, and the user sees the flash.
+3. When the press ends and no navigation follows within 0.1 seconds (`released`), or when the page leaves: remove the rule (`end`). Chrome then drops the pages that it fetched.
+4. When the user opens the link and no action ran since the press (`leaves`): use the fetched page. For each other navigation, remove the rule. If it goes to the pressed address, stop it and open the address in a later task (`open`). In the same task, Chrome still shows the fetched page.
+5. After each removal, add a new rule after the next frame (`addLater`). In the same task, a new rule brings the old pages back.
+6. When a policy refuses the rule, or it throws: add no other rule in this page.
+7. On the server, a prefetch gets the status 503 if a flash waits, if the state has stored fields, or if the answer sets a cookie (`early_fetch.go :: liveHandler.leavesWithoutMount`, `earlyWriter`). The browser then loads the page at the click.
 
 *Server set-up rules: from upgrade request to first tree* (`connection.go :: liveHandler.handleWebSocket`). Each failure ends the request.
 

@@ -499,7 +499,9 @@ func (c *connState) getFlashValues() url.Values {
 // by flash key, as Context.SetFlash before Context.Redirect does. It is for
 // a plain http.Handler that redirects to a page, such as the return route
 // of a sign-in with another site. Call it before the response header is
-// written. One call sets all the messages: a second call replaces them.
+// written. One call sets all the messages: a second call replaces them. A
+// link to such a handler needs rel="nofollow", because the browser can fetch
+// it before the click.
 func SetFlashCookie(w http.ResponseWriter, messages map[string]string) {
 	vals := url.Values{}
 	for key, message := range messages {
@@ -561,17 +563,6 @@ func (c *connState) getErrorsOnly() map[string]string {
 	return result
 }
 
-// usesUpFlash reports whether the browser fetches a page before the click on its link, and the
-// page has a flash. Perhaps nobody opens this page, and then nobody would see the flash. After
-// an error, the browser loads the page at the click.
-func usesUpFlash(r *http.Request) bool {
-	if !strings.HasPrefix(r.Header.Get("Sec-Purpose"), "prefetch") {
-		return false
-	}
-	flash, err := r.Cookie(flashCookieName)
-	return err == nil && flash.Value != ""
-}
-
 func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Add header to indicate WebSocket availability
 	if h.config.WebSocketDisabled {
@@ -580,10 +571,12 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
-	if usesUpFlash(r) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
+	if isEarlyFetch(r) {
+		if h.leavesWithoutMount(r) {
+			refuseEarly(w)
+			return
+		}
+		w = &earlyWriter{ResponseWriter: w, cookies: len(w.Header()["Set-Cookie"])}
 	}
 
 	r, token, sent := h.takePageToken(r)
