@@ -13,14 +13,14 @@ Marks: (ran) is a test on the newest local branches or in Chrome. (ran before) i
 
 ## State
 
-Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The plan has the approved changes of 2026-12-28. Done on 2026-12-29: the client uses `events/`, and the old listeners, the auto-wirer and `rate-limit.ts` are gone. Phase B is done, without the button without JavaScript. Done on 2026-12-30: the merge with all of M5, `embedded: true`, the package that connects nothing, and the parts of Phase D in core and client. Next: the kits and the docs of Phase D, and the open criteria of Phase C. M5d must be there for some of them.
+Done on 2026-12-26: the audit of the client with 61 small tests. Then a second agent tried to refute this plan with 15 tests, with Chrome and with core. Its results changed the decisions 4 to 14, 17, 21 and 22, and the contract. The owner answered the eight questions on 2026-12-26, each as recommended. The plan has the approved changes of 2026-12-28. Done on 2026-12-29: the client uses `events/`, and the old listeners, the auto-wirer and `rate-limit.ts` are gone. Phase B is done, without the button without JavaScript. Done on 2026-12-30: the merge with all of M5, `embedded: true`, the package that connects nothing, and the parts of Phase D in core and client. Done on 2026-12-31: Phase D, with lvt and the docs. Next: Phase E, and the open criteria of Phase C. M5d must be there for some of them.
 
 | Phase | What | Repos | Tool lines | Waits for | Status |
 |---|---|---|---|---|---|
 | A | The five stages as new files that no page uses | client | 0 | Nothing | Built. Three criteria are open |
 | B | Values in core | core | 0 | `bind_coerce.go`: nothing. `formvalidation.go`: the merge of the M5b branches. The button without JavaScript: M5b Phase E | Built, without this button |
 | C | The client uses the five stages, and the old code goes | client | 0 | A, M4b Phase G. Not M5c and M5d: their Phases C come after it, on its code | Built. The parts that need M5d are open |
-| D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | Core and client are done. lvt and docs are open |
+| D | Attributes, kits and docs | client, core, lvt, docs | 0 | C | Built |
 | E | tinkerdown deletes its copy | tinkerdown, client | 0 | C | ☐ |
 | F | The tool, all suites | all | 2 | B to E, M5d Phases E and F | ☐ |
 
@@ -174,6 +174,12 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
       - alternative: `Bind` gives an error | because: a slider with a number field beside it works in the released client
       - `ValidateForm` checks the last value of the list, as `Bind` reads it. An empty list is an error for a required field
         - alternative: it checks each value | because: a form with two fields of one name passed in the released version, and only the last one counted
+      - `ValidateForm` checks a value only with rules that can belong to it. A checkbox with the name of a text field sends its own value, so the rules of the text field do not count. The three checks that are new in M5e count only if each field with the name has the rule. These are only spaces, no tick, and no number. `TestRuleOfAnotherField`
+        - alternative: count the fields only in one form | because: the message does not say which form sent it
+        - The cost: if the value of the checkbox comes from the template, a text with this name keeps only the checks for an empty text, an address of an email and a URL
+        - A group of checkboxes without a tick is an error if one of them is required, also if the group is in a different form
+      - A hidden field with the name of a `<select multiple>` is for the case without a choice, before or after the select. The list then has its value, or it is empty if the value is empty
+        - alternative: the value alone and not in a list, as in the released version | because: a select with `multiple` then has two types. `GetString` and `Bind` read both
 16. If two sources have the same name, the clicked button wins over the field, and the field wins over the `data-*` of its form.
     - because: a button with `data-id` in a row says more than a hidden field. It is so today (ran)
 17. Core reads what HTML sends without JavaScript:
@@ -274,6 +280,8 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `/simplify` on the diff.
 - [x] `TestFormValues` (new) sends each field of the [table of values](#contract) as JSON, as a plain form and as a multipart form. `Bind` gives the same Go value for all three, for each Go type in the table, ticked and not ticked.
 - [x] `TestRequiredCheckbox` (new): `ValidateForm` and `BindAndValidate` refuse `false` for a required checkbox, on both transports.
+- [x] `TestRuleOfAnotherField` (new): `ValidateForm` takes each value that the released version takes, if the rule is of a different field. The exception is a group of checkboxes without a tick, if a box with this name in a different form is required.
+- [x] `TestSharedNamesInChrome` (new): Enter with a picture as the submit button, a hidden field beside a `<select multiple>`, and a tick beside a text with a rule, on both transports.
 - [ ] `TestButtonWithValueWithoutScript` (new), after M5b Phase E: `<button name="delete" value="5">` calls `Delete` with `value` 5. A field named like a method calls nothing.
 - [ ] `TestFuzzUpdateParity` passes (ran, passes). Of the old tests of `Bind`, only those for `false` in a string change.
 
@@ -373,26 +381,34 @@ A letter takes the browser 12 ms in this form, so the 0.45 ms are 4% of it. M4b 
 
 ### Phase D: attributes, kits, docs
 
-- [ ] `/simplify` on the diff.
-- [ ] `git grep -nE 'lvt-debounce|lvt-form:action'` in client, core, lvt and docs finds only changelogs and old plans. `New` names one that is still in a template, with its line and its replacement (`TestReplacedAttributesWarn`). Core and client have the names only in the warnings, in tests and in old plans. lvt and docs are open.
+- [x] `/simplify` on the diff.
+- [x] `git grep -nE 'lvt-debounce|lvt-form:action'` in client, core, lvt and docs finds only these: changelogs, plans and old proposals, the table "Removed attributes" of the docs, old test records, and the warnings with their tests. `New` names one that is still in a template, with its line and its replacement (`TestReplacedAttributesWarn`).
 - [x] `TestClickInChrome`: an update of one row flashes this row and a new one, and not the others. With one focus trap in another, Tab stays in the inner one.
-- [ ] The docs have an example for each: one action for one act, a list of checkboxes, a double click on "Pay", a button that copies text, and the fields that `Change()` gets. Each has a browser test.
-- [ ] The docs ask for a `data-key` on each row with a form or an action, and on a form that shows one record. The key must not change when a new record gets its id. Without a key, an act that waits can send the id of a different record. **Owner, 2026-12-28.** The reference of core has it, in "One Click Runs One Action". The docs are open.
+- [x] The docs have an example for each: one action for one act, a list of checkboxes, a double click on "Pay", a button that copies text, and the fields that `Change()` gets. Each has a browser test: `TestActs` (the parts `Clickable_Row`, `Pay_Once` and `Autosave`), `TestBulkUpdate`, and the test of `examples/custom-attributes` for the copy button.
+    - The copy button is the one that the docs had already
+      - alternative: a second page for it | because: it shows the same attribute and the same script
+- [x] The docs ask for a `data-key` on each row with a form or an action, and on a form that shows one record. The key must not change when a new record gets its id. Without a key, an act that waits can send the id of a different record. **Owner, 2026-12-28.** The references of core and of the docs have it, in "One click runs one action".
 
 What lvt needs:
 
 - `e2e/cancelled_click_test.go`: done (b1f4a26). The case `both` expects only `on` (decision 4).
-- `lvt-debounce` in the test files `e2e/testdata/golden/resource_template.tmpl.golden` and `internal/generator/actions_test.go`. Core has a copy in `testdata/golden/`, which changes with it.
-- `e2e/attribute_registry_test.go`: `delegatedEvents` has no effect any more.
-- The kits: a search for `lvt-on:click` around a form, and for a row with a form and no `data-key`.
+- `lvt-debounce` in the test files: done. No test read `e2e/testdata/golden/resource_template.tmpl.golden`, so it is gone. The copy in `testdata/golden/` of core has `lvt-mod:debounce`.
+- `e2e/attribute_census_test.go`: done. The event of a custom element reaches its action without `delegatedEvents`.
+- The kits: done (read). No kit has `lvt-on:click` around a form, and each row and each form of a record has a `data-key`. The options of the components autocomplete, dropdown and tags input have an action without a `data-key`. They show no record that the user edits, so they stay as they are.
 
 What the docs need:
 
 - `content/reference/client-attributes.md`: `lvt-mod:debounce` works for `Change()`, both old names go, and `lvt-fx:highlight` flashes only after a change.
 - `content/guides/progressive-complexity.md` and `content/recipes/ui-patterns/realtime/live-preview.md`: `lvt-mod:debounce` in place of `lvt-debounce`.
-- `content/client/index.md` and `content/reference/api.md`: `embedded`, the import that connects nothing, `attachEvents`.
-- `content/guides/custom-attributes.md`: `delegatedEvents` goes.
+- `content/client/index.md`: `embedded`, the import that connects nothing, `attachEvents`.
+- `content/client/index.md`: `delegatedEvents` goes.
 - The five examples of this phase with their browser tests, `lvt-ignore` on an editor, and the copy button.
+- `content/reference/controller-pattern.md`: the fields that `Change()` gets, and how to mark a secret.
+
+What this phase showed (2026-12-31):
+
+- **`data-lvt-redact` is wrong for a secret that the action needs.** The client then sends a placeholder at the submit too. So the docs give two ways: `type="password"` or `autocomplete` for a value that the action reads, and `data-lvt-redact` for a value that the server must never get.
+- **An action that waits for a slow service has no page to compare.** `TestInspectVerdicts` clicks at random, so it needs its own click for "Pay Once".
 
 ### Phase E: tinkerdown
 
@@ -437,7 +453,7 @@ What the docs need:
 ## Contract
 
 ```ts
-attachEvents(root: Element, page: Page): { scan(el), flush(), forget(field), end(id, result), update(run), isOther(field), holding(on) }
+attachEvents(root: Element, page: Page): { scan(el), flush(), update(run), forget(field), forgetAll(), repeat(field), end(id, result) }
 
 interface Page {
   send: Send
@@ -445,6 +461,8 @@ interface Page {
   ready?(): boolean                // false only in the state `connecting` of M5d
   hasChange?(): boolean            // the controller has a method Change()
   decided?(rule: string, e: Event): void   // for the tool
+  isOther?(field: Element): boolean | undefined
+  holding?(on: boolean): void
 }
 
 type Send = (act: Act) => boolean | void   // true: wait for end(). false: the browser does it. Nothing: done

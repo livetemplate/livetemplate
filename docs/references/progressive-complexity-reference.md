@@ -33,10 +33,19 @@ For the full resolution order, see [Client Attributes Reference — Action Resol
 | Controller has a method `Change()` | Each field with a `name` sends its value after a pause of 300 ms. A checkbox, a radio button and a select send it at once |
 | `lvt-on:input` or `lvt-on:change` on the field | The field runs only this action, and not `Change()` |
 | A password, a file, or a field with `data-lvt-redact` | The value does not go to `Change()` |
-| A text field that shows a password under a different name, for example `password_text` | The value goes to `Change()`. Give this field `data-lvt-redact` |
+| `autocomplete` with `current-password`, `one-time-code` or a name for card data, for example `cc-number` | The value does not go to `Change()` |
+| A field inside `lvt-ignore` | The value does not go to `Change()` |
+| A text field with a secret that nothing marks, for example `password_text`, a card number, a PIN or a token | The value goes to `Change()`. Mark the field, as below |
 | `lvt-form:no-intercept` on the form | Its fields do not go to `Change()` |
 | `lvt-mod:debounce="500"` on input | Overrides default 300ms debounce |
 | No `Change()` method | The fields go out only with their form |
+
+Mark each field with a secret:
+
+| Your action | Mark the field with |
+|---|---|
+| needs the value at the submit | `type="password"`, or one of the `autocomplete` names above |
+| must never get the value | `data-lvt-redact`. The submit then sends a placeholder too |
 
 ## Validation Inference
 
