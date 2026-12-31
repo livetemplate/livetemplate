@@ -60,7 +60,7 @@ func (endCtrl) SignOut(_ endState, ctx *lt.Context) (endState, error) {
 	return endState{}, ctx.Redirect("/bye", http.StatusSeeOther)
 }
 
-// Leave signs out in a form with a file, and shows its own page again.
+// Leave signs out in a form with a file. Its answer is the page of a redirect, or its own page.
 func (endCtrl) Leave(_ endState, ctx *lt.Context) (endState, error) {
 	if ctx.GetString("login") != "stays" {
 		if err := ctx.SetCookie(&http.Cookie{Name: "login", Path: "/", MaxAge: -1}); err != nil {
@@ -69,6 +69,9 @@ func (endCtrl) Leave(_ endState, ctx *lt.Context) (endState, error) {
 	}
 	if err := ctx.EndSession(); err != nil {
 		return endState{}, err
+	}
+	if ctx.GetString("login") == "goes, no redirect" {
+		return endState{User: "bye"}, nil
 	}
 	return endState{}, ctx.Redirect("/", http.StatusSeeOther)
 }
@@ -283,6 +286,31 @@ func TestEndSession_FileFormInChrome(t *testing.T) {
 				t.Errorf("the requests are %s", requests)
 			}
 		})
+	}
+}
+
+// Without a redirect, the page of the form loads one time for the new session. Core closes its old
+// WebSocket five seconds after the sign-out, and the page does not load again then.
+func TestEndSession_FileFormStaysInChrome(t *testing.T) {
+	bundle := clientBundle(t)
+	b := newEndBrowser(t, func(mux *http.ServeMux) { serveClient(mux, bundle) })
+	b.signIn()
+	own := b.open("/", clientReady)
+	b.save(own)
+	b.taken()
+	b.run(own, chromedp.Evaluate(`(()=>{
+		const files = new DataTransfer(); files.items.add(new File(["x"], "a.txt"));
+		document.querySelector("[name=doc]").files = files.files;
+		document.querySelector("input[name=login]").value = "goes, no redirect";
+		document.querySelector("[name=leave]").click();
+	})()`, nil))
+	waitFor(t, own, "the page of the new session", pageOfNobody+`&&`+clientReady)
+	b.run(own, chromedp.Evaluate(`document.querySelector("[name=note]").value=""`, nil), chromedp.SendKeys("[name=note]", "next\r"))
+	waitFor(t, own, "the next click", `document.querySelector("p").textContent==="next"`)
+	time.Sleep(7 * time.Second)
+	waitFor(t, own, "the same page", `document.querySelector("p").textContent==="next"&&`+clientReady)
+	if requests := b.taken() + ","; strings.Count(requests, "GET /,") != 1 {
+		t.Errorf("the requests are %s", requests)
 	}
 }
 

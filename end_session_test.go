@@ -363,13 +363,25 @@ func TestEndSession(t *testing.T) {
 	}
 }
 
-// Nobody clicks in the page of a file form after its sign-out, and it closes all the same.
+// The page of a file form gets nothing more after its sign-out: no news of a different device, and
+// no result of its own work. Nobody clicks in it, and it closes all the same.
 func TestEndSession_FilePageCloses(t *testing.T) {
 	t.Chdir(t.TempDir()) // for .uploads
 	s := newEndServer(t, nil, WithUpload("doc", UploadConfig{MaxFileSize: 1000}))
 	page, own := s.open(t, "/")
+	own.do(t, "work", "", "")
+	receive(t, "the start of the work", s.c.inside)
 	body, contentType := fileForm("signOut", "a.txt", 5)
-	page.sendFileTo(t.Context(), "/", bytes.NewReader(body), contentType, 7)
+	own.brought(t, "the sign-out", page.sendFileTo(t.Context(), "/", bytes.NewReader(body), contentType, 7))
+	if err := s.h.Publish(sessionTopic("g1"), "seen", nil); err != nil {
+		t.Fatal(err)
+	}
+	mounts := s.c.mounts.Load()
+	if err := s.h.Remount(sessionTopic("g1")); err != nil {
+		t.Fatal(err)
+	}
+	close(s.c.release)
+	own.wantLast(t)
 	select {
 	case code := <-own.closed:
 		if code != WSCloseSessionEnded {
@@ -377,6 +389,9 @@ func TestEndSession_FilePageCloses(t *testing.T) {
 		}
 	case <-time.After(maxEndTime + 3*time.Second):
 		t.Error("the page is still open")
+	}
+	if s.c.seen.Load() != 0 || s.c.mounts.Load() != mounts {
+		t.Errorf("after the end, the page ran %d actions and %d times Mount", s.c.seen.Load(), s.c.mounts.Load()-mounts)
 	}
 }
 

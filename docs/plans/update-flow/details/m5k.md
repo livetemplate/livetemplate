@@ -110,9 +110,9 @@ I took away each rule alone, and each time the named test failed (ran). Only the
 | The user is in the stamp | `TestSessionName_NobodyCalls` | stays |
 | The first page has a stamp | `TestSessionName_FirstPage` | stays |
 | Names that are over | `TestEndSession_NextClick` | stays |
-| Late work of the old page stops | `TestEndSession_LateNews` | stays |
+| Late work of the old page stops | `TestEndSession_LateNews`, `TestEndSession_FilePageCloses` | stays |
 | A page that opens while the session ends | `TestSessionName_EndsWhileATabOpens` | stays |
-| The tabs close after the answer, and the page of the action last | `TestEndSession`, `TestEndSession_FileFormInChrome` | stays |
+| The tabs close after the answer, and the page of the action last | `TestEndSession`, `TestEndSession_FileFormInChrome`, `TestEndSession_FileFormStaysInChrome` | stays |
 | The other servers get a message | `TestEndSession_OtherServer` | stays |
 | The `HEAD` | `TestSessionName_HeadOfAStranger` | stays |
 | The tabs tell each other | `TestSignal` (Chrome) | stays |
@@ -189,6 +189,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 - [x] `TestConnect_SubscribesBesideTheStore` passes, and fails if the connection does one after the other.
 - Learn: Phase A made a connect with Redis slower, because it subscribed only after the read of the store. No test saw it. The comparison with the old file did.
 - Learn: `e2e/inspect` found that a sign-out in a form with a file lost its redirect. It is no part of the tests that a commit runs.
+- Learn: the first repair kept this page open for five seconds, and only a click was tested. A `Publish` of a different device and the result of an `Async` still came to it. Now an ended session runs nothing that the server sends.
 
 ## Phase D: our apps and the docs
 
