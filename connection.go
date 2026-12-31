@@ -975,13 +975,11 @@ func (s *socket) fromServer(req *session.DispatchRequest) {
 	case req.Action == actionSync:
 		t.cause, t.msg.Data, t.fields = causeSync, s.connSt.mountData, syncedFields(req.Data)
 	}
-	if s.session.isOver() {
-		return // the page of a file form stays open for a moment after its sign-out
+	// The page of a file form stays open for a moment after its sign-out.
+	if s.connection.ClosedByApp.Load() && (t.rules().mounts || s.session.isOver()) {
+		return
 	}
 	if t.rules().mounts {
-		if s.connection.ClosedByApp.Load() {
-			return
-		}
 		t.ctx = s.r.Context() // Mount needs what a middleware put into the request
 	}
 	s.live.turn(&t)

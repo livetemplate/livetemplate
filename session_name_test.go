@@ -145,6 +145,17 @@ func TestSessionName_Cookies(t *testing.T) {
 	}
 }
 
+// Core forgets a session one day after its end, and not before.
+func TestSessionName_OldNamesGo(t *testing.T) {
+	p := &process{}
+	p.isNowOver("new")
+	p.ended["old"] = time.Now().Add(-keepEnded - time.Minute)
+	p.swept = time.Now().Add(-2 * time.Hour)
+	if !p.isNowOver("next") || p.isNowOver("next") || p.isOver("old") || !p.isOver("new") || len(p.ended) != 2 {
+		t.Errorf("core remembers %v", p.ended)
+	}
+}
+
 // Nothing stays in memory for a name that a stranger made up.
 func TestSessionName_HeadOfAStranger(t *testing.T) {
 	srv, h := loginServer(t)
