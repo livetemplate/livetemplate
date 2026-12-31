@@ -254,6 +254,7 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 
 ### Phase C: redirect, `ctx.Push`, scroll and cursor
 
+- Audit: the button `show-more` of lvtpb needs a new address without a new page ([M5i](m5i.md), decision 20). A redirect to the own path loads the page again and sends all rows. `TestPaging_ShowMore` in lvt refuses that.
 - [ ] `/simplify` on the diff.
 - [ ] `tests/decode.test.ts` has a redirect with and without a flash. A redirect with an empty address is an error.
 - [ ] `TestRedirectToOwnPath` (new): with a WebSocket, an action over each transport opens the path of its own page with a new query. No page loads, the address line changes, and a later update is correct. An app with `OnConnect` loads the page.

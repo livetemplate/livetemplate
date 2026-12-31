@@ -174,6 +174,12 @@ Each row is a test in Phase A. "Today" is the newest client branch, and all rows
       - alternative: `Bind` gives an error | because: a slider with a number field beside it works in the released client
       - `ValidateForm` checks the last value of the list, as `Bind` reads it. An empty list is an error for a required field
         - alternative: it checks each value | because: a form with two fields of one name passed in the released version, and only the last one counted
+      - `ValidateForm` checks a value only with rules that can belong to it. A checkbox with the name of a text field sends its own value, so the rules of the text field do not count. The three checks that are new in M5e count only if each field with the name has the rule. These are only spaces, no tick, and no number. `TestRuleOfAnotherField`
+        - alternative: count the fields only in one form | because: the message does not say which form sent it
+        - The cost: if the value of the checkbox comes from the template, a text with this name keeps only the checks for an empty text, an address of an email and a URL
+        - A group of checkboxes without a tick is an error if one of them is required, also if the group is in a different form
+      - A hidden field with the name of a `<select multiple>` is for the case without a choice, before or after the select. The list then has its value, or it is empty if the value is empty
+        - alternative: the value alone and not in a list, as in the released version | because: a select with `multiple` then has two types. `GetString` and `Bind` read both
 16. If two sources have the same name, the clicked button wins over the field, and the field wins over the `data-*` of its form.
     - because: a button with `data-id` in a row says more than a hidden field. It is so today (ran)
 17. Core reads what HTML sends without JavaScript:
@@ -274,6 +280,8 @@ Each phase starts with its audit, and changes this plan before the code. At its 
 - [ ] `/simplify` on the diff.
 - [x] `TestFormValues` (new) sends each field of the [table of values](#contract) as JSON, as a plain form and as a multipart form. `Bind` gives the same Go value for all three, for each Go type in the table, ticked and not ticked.
 - [x] `TestRequiredCheckbox` (new): `ValidateForm` and `BindAndValidate` refuse `false` for a required checkbox, on both transports.
+- [x] `TestRuleOfAnotherField` (new): `ValidateForm` takes each value that the released version takes, if the rule is of a different field. The exception is a group of checkboxes without a tick, if a box with this name in a different form is required.
+- [x] `TestSharedNamesInChrome` (new): Enter with a picture as the submit button, a hidden field beside a `<select multiple>`, and a tick beside a text with a rule, on both transports.
 - [ ] `TestButtonWithValueWithoutScript` (new), after M5b Phase E: `<button name="delete" value="5">` calls `Delete` with `value` 5. A field named like a method calls nothing.
 - [ ] `TestFuzzUpdateParity` passes (ran, passes). Of the old tests of `Bind`, only those for `false` in a string change.
 
@@ -342,7 +350,7 @@ A break of the connection: the client calls `flush`, and the message goes as eac
 - [ ] Each of the four duties has a test: `update`, `isOther`, `forget` and `flush`. The client says nothing about rows, because without `update` a text can go into a different record.
 - [x] A test compares the listeners of the page before `connect` and after `disconnect`, also with a held save.
 - [ ] The compressed bundle is not larger than before this phase. **This fails**, see below. A page with 10,000 rows is not slower to connect. This is open too: it needs 3% more time, see below.
-- [ ] The browser tests of lvt and docs pass, and each changed test names its decision. They ran on 2026-12-30 with this pair, and all pass but one: the case `both` of `TestE2E_CancelledClick` in lvt expects two actions from one click (decision 4). Phase D changes it.
+- [ ] The browser tests of lvt and docs pass, and each changed test names its decision. They ran on 2026-12-30 with this pair, and all pass but one: the case `both` of `TestE2E_CancelledClick` in lvt expected two actions from one click (decision 4). This case has its new result in lvt (b1f4a26). The other changes of Phase D are open.
 
 What this phase showed (2026-12-30):
 
@@ -381,7 +389,7 @@ A letter takes the browser 12 ms in this form, so the 0.45 ms are 4% of it. M4b 
 
 What lvt needs:
 
-- `e2e/cancelled_click_test.go`: the case `both` expects `on` and `both`. With decision 4, only `on` goes.
+- `e2e/cancelled_click_test.go`: done (b1f4a26). The case `both` expects only `on` (decision 4).
 - `lvt-debounce` in the test files `e2e/testdata/golden/resource_template.tmpl.golden` and `internal/generator/actions_test.go`. Core has a copy in `testdata/golden/`, which changes with it.
 - `e2e/attribute_registry_test.go`: `delegatedEvents` has no effect any more.
 - The kits: a search for `lvt-on:click` around a form, and for a row with a form and no `data-key`.

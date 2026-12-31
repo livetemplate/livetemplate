@@ -516,6 +516,50 @@ func TestLastOfList(t *testing.T) {
 	}
 }
 
+// TestRuleOfAnotherField: a rule says nothing about the value of a different field with the
+// same name. The released version takes each value that has no error here.
+func TestRuleOfAnotherField(t *testing.T) {
+	const (
+		text  = `<input name="f" required minlength="3" pattern="[a-z]+">`
+		box   = `<input type="checkbox" name="f" value="a">`
+		group = box + `<input type="checkbox" name="f" value="b">`
+		row   = `<input type="checkbox" name="f" value="{{index .IDs "x"}}" title="a">`
+		must  = `<input type="checkbox" name="f" value="a" required>`
+		count = `<input type="number" name="f" min="2">`
+	)
+	for _, tc := range []struct {
+		name, page string
+		sent       any
+		want       string
+	}{
+		{"a ticked box beside the text", text + box, "a", ""},
+		{"a box without a tick beside the text", box + text, false, ""},
+		{"a ticked box without a value", text + `<input type="checkbox" name="f">`, true, ""},
+		{"ticks of a group beside the text", text + group, []any{"a", "b"}, ""},
+		{"a group without a tick beside the text", group + text, []any{}, ""},
+		{"a box with a value of the template", text + row, "7", ""},
+		{"the box of a different form", "<form>" + text + "</form><form>" + box + "</form>", false, ""},
+		{"a text without JavaScript", box + text, []any{"a", "xy"}, "at least 3"},
+		{"the text, and a box in a different form", "<form>" + text + "</form><form>" + box + "</form>", "xy", "at least 3"},
+		{"no text, and a box in a different form", "<form>" + text + "</form><form>" + row + "</form>", "", "required"},
+		{"no address, and a box of the template in a different form", `<form><input type="email" name="f" required></form><form>` + row + "</form>", "notanemail", "valid email"},
+		{"its own box", text + must, false, "required"},
+		{"its own box, with a hidden field", `<input type="hidden" name="f" value="0">` + must, false, "required"},
+		{"a required box in a different form", "<form>" + must + "</form><form>" + box + "</form>", false, ""},
+		{"a text beside a number", count + `<input name="f">`, "abc", ""},
+		{"a low number beside a text", count + `<input name="f">`, "1", "at least 2"},
+		{"no number", count, "abc", "a number"},
+		{"only spaces in a field that is not required", `<input name="f" required><input name="f">`, "  ", ""},
+		{"only spaces", `<input name="f" required>`, "  ", "required"},
+	} {
+		schema := extractFormSchemaFromTemplateStr(tc.page)
+		err := NewContext(context.Background(), "save", map[string]any{"f": tc.sent}).WithFormSchema(schema).ValidateForm()
+		if (tc.want == "") != (err == nil) || !strings.Contains(fmt.Sprint(err), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 // TestRulesOfList: ValidateForm checks the last value of a list, because Bind gives this
 // one to a field for one value.
 func TestRulesOfList(t *testing.T) {
@@ -539,7 +583,7 @@ func TestRulesOfList(t *testing.T) {
 		{"mail", []any{"a@b.de", "y"}, "valid email"},
 		{"q", []any{"", "abc"}, ""},
 		{"q", []any{"", ""}, "required"},
-		{"q", []any{"abc", " "}, "required"},
+		{"q", []any{"abc", " "}, ""}, // the second field is not required, and the released version takes it
 		{"q", []any{}, "required"},
 		{"kind", []any{"", "my own"}, ""},
 		{"kind", []any{"own", ""}, "required"},

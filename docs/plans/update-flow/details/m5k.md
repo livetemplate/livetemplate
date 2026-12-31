@@ -2,7 +2,7 @@
 
 Each end of a session gives the browser a new random name, and a page works only for the session that it came from. What core forgets to clean then has an old name, and the next person cannot reach it. The owner's short page is [m5k.md](../m5k.md).
 
-**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A to C are done too. Next: Phase D.
+**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A to D are done too. Next: Phase E.
 
 Each statement has a mark. (ran): a test shows it. (read): only the code or a text shows it. (open): nobody tested it.
 
@@ -15,7 +15,7 @@ Words: the **session** is one person at one browser, from one sign-out to the ne
 | A | The cookie, the stamp and the hook | core | nothing | ☑ |
 | B | The client loads an old page again, and the tabs tell each other | client | nothing. It comes out together with A | ☑ |
 | C | The last old rules go, and the join with the answers over HTTP | core, client | A, B | ☑ |
-| D | Our apps and the docs | lvt, docs | C | ☐ |
+| D | Our apps and the docs | lvt, docs | C | ☑ |
 | E | An attack by an agent that did not write it | all | D | ☐ |
 
 ## Decisions
@@ -191,10 +191,10 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 
 - Audit: each logout and login handler in our repositories.
 - Implementation: the hook in each of them. The docs of `EndSession`, `SignIn`, `SignOut` and `Authenticator`.
-- [ ] `cookie.ClearLiveTemplateSession` has no caller in the kits, and is marked as deprecated.
-- [ ] Two tabs in `lvtpb/e2e` and in `examples/login`: after the sign-out, tab 2 shows no user, and Bob has no task of Alice.
-- [ ] The docs show the hook in a logout handler and at an own login, and say who needs it. They say that a user must keep one ID, and that the cart of a guest needs the database.
-- Learn.
+- [x] `cookie.ClearLiveTemplateSession` has no caller in the kits, and is marked as deprecated.
+- [x] Two tabs in Chrome: `TestAuth_SignOutReachesTheOtherTab` for lvtpb, `TestLogin_SignOutReachesTheOtherTab` for the login example, and `TestLoginMessageShowsOnce` for a generated app. After the sign-out, tab 2 shows no user. The first and the last one fail without the hook.
+- [x] The docs show the hook in a logout handler and at an own login, and say who needs it. They say that a user must keep one ID, and that the cart of a guest needs the database (`content/guides/sessions.md` and `content/reference/authentication.md` in the docs).
+- Learn: the change of an email address in lvtpb also gives the user a new login, so it ends the session too. An app that `lvt` generated before keeps its old handler, so the changelog says which two lines to change.
 
 ## Constraints
 
