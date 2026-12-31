@@ -1300,6 +1300,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	var msg message
 	var refusedFile error
+	hasRun := false // a method of the app
 	if streamingRequest {
 		defer folder.endOfRequest()
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
@@ -1322,6 +1323,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			func(part *multipart.Part, values map[string][]string) error {
 				// Form fields seen before this file part are readable in OnUpload
 				// (ordering invariant — see the UploadStreamer docstring).
+				hasRun = true
 				partMsg := send.BuildActionFromValues(values)
 				partCtx := streamCtx.WithData(partMsg.Data).withSubmitter(partMsg.Submitter)
 				return h.streamProxiedPart(part, uploadRegistry, partCtx)
@@ -1505,8 +1507,17 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			beside = conn
 			break
 		}
-		// The app closed the page, for example because the user signed out in the meantime.
-		// Then the action must not run.
+	}
+	// Somebody signed in or out while the body arrived. If he is the same person, the page sends the
+	// request again.
+	if v.session.isOver() && !hasRun {
+		removeKeptUploads(uploadRegistry, false)
+		v.waits = true
+		v.refuse(w)
+		return
+	}
+	if number != 0 {
+		// The app closed the page. Then the action must not run.
 		if own != nil && own.ClosedByApp.Load() {
 			kept.final = true
 			removeKeptUploads(uploadRegistry, false)
@@ -2381,8 +2392,9 @@ func (h *liveHandler) handleGroupActionMessage(msg *pubsub.GroupActionMessage) e
 func (h *liveHandler) handleTopicActionMessage(msg *pubsub.GroupActionMessage) error {
 	if msg.Topic == changedTopic && msg.Action == actionEndSession {
 		key, _ := msg.Data["session"].(string)
+		login, _ := msg.Data["login"].(string)
 		hasAnswer, _ := msg.Data["answer"].(bool)
-		h.process.endSession(key, false, hasAnswer, nil)
+		h.process.endSession(key, login, false, hasAnswer, nil)
 		return nil
 	}
 	if msg.Topic == changedTopic {

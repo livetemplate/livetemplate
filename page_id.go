@@ -81,6 +81,9 @@ type pageToken struct {
 // session is the key of the session in the stamp, or "".
 func (t pageToken) session() string { return t.stamp[:max(0, len(t.stamp)-stampHash)] }
 
+// person is the last person of the page, see personOf.
+func (t pageToken) person() string { return t.stamp[len(t.session()):] }
+
 func (t pageToken) String() string {
 	if t.name == "" {
 		return ""
@@ -98,9 +101,10 @@ func (t pageToken) String() string {
 	return name + "." + t.id
 }
 
-// parsePageToken returns an empty token for a text that core did not make for this handler.
+// parsePageToken returns an empty token for a text that core did not make. The page of a different
+// handler, which an app can have at the same address for a different login, gives only its stamp.
 func parsePageToken(text, handler, prefix string) pageToken {
-	if len(text) < pageIDSize || !isBase64URL(text[:pageIDSize]) || !sameHandler(text, pageID(handler, prefix, "/")) {
+	if len(text) < pageIDSize || !isBase64URL(text[:pageIDSize]) {
 		return pageToken{}
 	}
 	t := pageToken{name: strings.Clone(text[:pageIDSize])} // the text can be a part of a long address
@@ -122,6 +126,9 @@ func parsePageToken(text, handler, prefix string) pageToken {
 		if len(id) == pageRandomSize && isBase64URL(id) {
 			t.id, t.isFull = strings.Clone(id), true
 		}
+	}
+	if !sameHandler(text, pageID(handler, prefix, "/")) {
+		return pageToken{stamp: t.stamp}
 	}
 	return t
 }

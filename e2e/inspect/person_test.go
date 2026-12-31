@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	lt "github.com/livetemplate/livetemplate"
 	"github.com/livetemplate/livetemplate/pubsub"
@@ -36,7 +37,8 @@ import (
 // one Chrome, with two server processes. After each step, TestPerson looks at all tabs:
 //
 //  1. No tab shows a text of a person who left, and no action ran with a text of a different person.
-//  2. The text that the person typed is still in its field, if he did not sign out.
+//  2. The text that the person typed is still in its field, if he did not sign out. A login that ran
+//     out is no sign-out. The page then works for nobody, and it stays the page of its last person.
 //
 // PERSON_SEEDS=10-40 runs other seeds.
 
@@ -122,7 +124,9 @@ func TestPersonServer(t *testing.T) {
 	// The handlers of the app, which tell core only that a session ends.
 	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "login", Value: r.FormValue("token"), Path: "/"})
-		lt.EndSession(w, r)
+		if r.FormValue("silent") == "" {
+			lt.EndSession(w, r)
+		}
 		http.Redirect(w, r, r.FormValue("to"), http.StatusSeeOther)
 	})
 	mux.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -224,12 +228,13 @@ func (w lateWriter) WriteHeader(status int) {
 }
 
 type personTab struct {
-	ctx   context.Context
-	path  string
-	text  string // what the field must have, or ""
-	user  string // whose page it is
-	away  bool   // it shows a page without core
-	label string // of the person who typed
+	ctx    context.Context
+	path   string
+	text   string // what the field must have, or ""
+	user   string // it shows this name
+	person string // the last user of the page, or "" for the page of a guest
+	away   bool   // it shows a page without core
+	label  string // of the person who typed
 }
 
 // personWalk is the model: who is at the browser, and what each tab must have.
@@ -244,6 +249,8 @@ type personWalk struct {
 	tabs    []*personTab
 	user    string   // by the login cookie
 	expired bool     // the login ran out
+	wasOut  bool     // it was out after the last look, so nobody can have saved a text of the user
+	isMixed bool     // nobody saved something since the login ran out
 	labels  []string // the texts of these belong to the person at the browser
 	guests  int
 	n       int // of texts and logins
@@ -288,7 +295,7 @@ func (w *personWalk) ready() string {
 
 func (w *personWalk) newGuest() {
 	w.guests++
-	w.user, w.expired, w.labels = "", false, []string{fmt.Sprintf("GUEST%d.", w.guests)}
+	w.user, w.expired, w.isMixed, w.labels = "", false, false, []string{fmt.Sprintf("GUEST%d.", w.guests)}
 }
 
 func (w *personWalk) owner() string { // of a page that opens now
@@ -321,7 +328,7 @@ func (w *personWalk) open(n int) {
 		w.n++
 		ctx, cancel := chromedp.NewContext(w.b.first)
 		w.Cleanup(cancel)
-		tb := &personTab{ctx: ctx, path: fmt.Sprintf("/p%d", w.n), user: w.owner()}
+		tb := &personTab{ctx: ctx, path: fmt.Sprintf("/p%d", w.n), user: w.owner(), person: w.owner()}
 		w.tabs = append(w.tabs, tb)
 		if err := chromedp.Run(ctx); err != nil {
 			w.Fatal(err)
@@ -358,8 +365,8 @@ func (w *personWalk) typeIn(tb *personTab) {
 	w.n++
 	w.wantReady(tb)
 	tb.label = w.label()
-	if tb.user != "" {
-		tb.label = tb.user + "."
+	if tb.person != "" {
+		tb.label = tb.person + "."
 	}
 	tb.text = fmt.Sprintf("%s%d", tb.label, w.n)
 	w.b.run(tb.ctx, chromedp.Evaluate(`document.querySelector("[name=note]").value=""`, nil), chromedp.SendKeys("[name=note]", tb.text))
@@ -367,6 +374,12 @@ func (w *personWalk) typeIn(tb *personTab) {
 
 // save clicks, and does not wait.
 func (w *personWalk) save(tb *personTab) {
+	if w.expired {
+		w.isMixed = true
+		if w.http {
+			tb.user = ""
+		}
+	}
 	w.b.run(tb.ctx, chromedp.Evaluate(`document.querySelector("[name=save] button")?.click()`, nil))
 }
 
@@ -379,15 +392,16 @@ func (w *personWalk) change(user string) string {
 		w.redis.Set("login:"+token, user) //nolint:errcheck
 	}
 	at := w.tabs[0]
-	if w.expired && at.user != "" && !at.away { // the page of a login that ran out takes no action
-		w.b.run(at.ctx, chromedp.Navigate(w.b.base+at.path))
-	}
 	var do chromedp.Action
 	to := "/p0"
 	if w.tells && !w.http && w.rnd.IntN(2) == 0 {
 		to = "/plain" // no page there can tell the other tabs
 	}
+	silent := user != "" && w.canBeSilent(at) && w.rnd.IntN(2) == 0
 	switch isAction := w.rnd.IntN(2) == 0 && !at.away; {
+	case silent:
+		to, isSlow = "/p0", false
+		how, do = "/login without a word to core", chromedp.Evaluate(`void(location.href="/login?silent=1&token=`+token+`&to=/p0")`, nil)
 	case user == "" && isAction:
 		how, do = "the action SignOut", chromedp.Evaluate(`document.querySelector("[name=signOut] button").click()`, nil)
 	case user == "":
@@ -433,24 +447,24 @@ func (w *personWalk) change(user string) string {
 	}
 	isSame := user != "" && user == w.user
 	for _, tb := range w.tabs {
-		if isSame && tb.user == user && tb != at {
-			continue // the text stays, or it went out
-		}
-		tb.text = ""
 		if !tb.away {
 			tb.user = user
 		}
+		if isSame && tb.person == user && tb != at {
+			continue // the text stays, or it went out
+		}
+		tb.text, tb.person = "", user
 	}
-	at.path, at.away, at.user = to, to == "/plain", user
+	at.path, at.away, at.user, at.person = to, to == "/plain", user, user
 	switch {
 	case user == "":
 		w.newGuest()
 	case isSame:
-		w.expired = false
+		w.expired, w.isMixed = false, false
 	case w.user == "":
 		w.user, w.labels = user, append(w.labels, user+".")
 	default:
-		w.user, w.expired, w.labels = user, false, []string{user + "."}
+		w.user, w.expired, w.isMixed, w.labels = user, false, false, []string{user + "."}
 	}
 	is := `location.pathname==="/plain"`
 	if to != "/plain" {
@@ -461,6 +475,15 @@ func (w *personWalk) change(user string) string {
 		w.wantArrived(touched)
 	}
 	return how
+}
+
+// canBeSilent: an app that does not tell core of a login has this safety only for the tabs that
+// connected again since the last login ran out. No tab is of a guest, because a guest who signs in
+// keeps his tabs.
+func (w *personWalk) canBeSilent(at *personTab) bool {
+	return w.expired && !w.http && !w.isMixed && !slices.ContainsFunc(w.tabs, func(tb *personTab) bool {
+		return tb != at && !tb.away && (tb.user != "" || tb.person == "")
+	})
 }
 
 // wantHidden: the session is over and nobody has the answer yet, so no tab shows its page. The
@@ -493,7 +516,7 @@ func (w *personWalk) wantArrived(tb *personTab) {
 	text := tb.text
 	tb.text = ""
 	for range 80 {
-		if slices.Contains(w.saved(), tb.user+"|"+text) {
+		if runs := w.saved(); slices.Contains(runs, tb.person+"|"+text) || w.wasOut && slices.Contains(runs, "|"+text) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -548,11 +571,12 @@ func (w *personWalk) check() {
 	for _, run := range all[w.runs:] {
 		user, text, _ := strings.Cut(run, "|")
 		label, _, _ := strings.Cut(text, ".")
-		if text != "" && label != user && (user != "" || !strings.HasPrefix(label, "GUEST")) {
+		isOut := w.wasOut && slices.Contains(w.labels, label+".")
+		if text != "" && label != user && (user != "" || !strings.HasPrefix(label, "GUEST") && !isOut) {
 			w.fail("a text of %s ran as %q", label, user)
 		}
 	}
-	w.runs = len(all)
+	w.runs, w.wasOut = len(all), w.expired
 }
 
 func guestLabels(n int) (labels []string) {
@@ -564,7 +588,22 @@ func guestLabels(n int) (labels []string) {
 
 func (w *personWalk) step() string {
 	tb := w.other(nil)
-	switch k := w.rnd.IntN(20); {
+	other := map[string]string{"": "ALICE", "ALICE": "BOB", "BOB": "ALICE"}[w.user]
+	if w.expired && w.rnd.IntN(5) == 0 {
+		next := []string{w.user, other}[w.rnd.IntN(2)]
+		return "sign in as " + next + " after the login ran out: " + w.change(next)
+	}
+	if w.expired && slices.ContainsFunc(w.tabs, func(tb *personTab) bool { return tb.user != "" }) && w.rnd.IntN(2) == 0 {
+		w.connectsAgain()
+		for _, tb := range w.tabs {
+			if !tb.away {
+				w.wake(tb)
+			}
+		}
+		w.settle()
+		return "all tabs connect again after the login ran out"
+	}
+	switch k := w.rnd.IntN(22); {
 	case k < 3 && len(w.tabs) < 9:
 		n := []int{1, 5}[w.rnd.IntN(2)]
 		w.open(n)
@@ -572,29 +611,40 @@ func (w *personWalk) step() string {
 	case k < 6 && tb != nil:
 		w.typeIn(tb)
 		return "type in " + tb.path
-	case k < 8 && tb != nil && tb.text != "" && (!w.expired || tb.user == ""):
+	case k < 8 && tb != nil && tb.text != "":
 		w.save(tb)
 		w.wantArrived(tb)
 		return "save in " + tb.path
 	case k < 11 && w.user != "":
 		return "sign in again as " + w.user + ": " + w.change(w.user)
 	case k < 13:
-		user := map[string]string{"": "ALICE", "ALICE": "BOB", "BOB": "ALICE"}[w.user]
-		return "sign in as " + user + ": " + w.change(user)
+		return "sign in as " + other + ": " + w.change(other)
 	case k < 15 && w.user != "":
 		return "sign out: " + w.change("")
-	case k == 15 && w.owner() != "":
+	case (k == 15 || k > 19) && w.owner() != "":
 		w.settle()
+		how := []string{"in the store", "by time", "in the browser"}[w.rnd.IntN(3)]
 		for _, key := range w.redis.Keys() {
-			if strings.HasPrefix(key, "login:") {
+			switch {
+			case !strings.HasPrefix(key, "login:"):
+			case how == "in the store":
 				w.redis.Del(key)
+			case how == "by time":
+				w.redis.SetTTL(key, time.Second)
 			}
 		}
+		if how == "by time" {
+			w.redis.FastForward(2 * time.Second)
+		}
+		if how == "in the browser" {
+			w.b.run(w.b.first, network.DeleteCookies("login").WithURL(w.b.base))
+		}
 		w.guests++
-		w.expired, w.labels = true, append(w.labels, fmt.Sprintf("GUEST%d.", w.guests))
-		return "the login runs out"
+		w.expired, w.wasOut, w.labels = true, true, append(w.labels, fmt.Sprintf("GUEST%d.", w.guests))
+		return "the login runs out " + how
 	case k == 16:
-		w.leavesServer()
+		w.settle()
+		w.connectsAgain()
 		i := w.rnd.IntN(2)
 		if w.s.now.Load() == w.s.all[i] {
 			i = 1 - i
@@ -603,7 +653,8 @@ func (w *personWalk) step() string {
 		w.s.now.Store(w.s.all[i])
 		return fmt.Sprintf("the proxy goes from server %d to %d", old, i)
 	case k == 17:
-		w.leavesServer()
+		w.settle()
+		w.connectsAgain()
 		i := slices.Index(w.s.all[:], w.s.now.Load())
 		w.s.stops[i]()
 		w.s.start(i)
@@ -611,7 +662,7 @@ func (w *personWalk) step() string {
 		w.settle()
 		return fmt.Sprintf("server %d starts again", i)
 	case k == 18 && tb != nil:
-		w.dropExpired(tb)
+		w.showsNow(tb)
 		w.wake(tb)
 		return tb.path + " wakes"
 	case tb != nil && tb != w.tabs[0]:
@@ -623,7 +674,11 @@ func (w *personWalk) step() string {
 		if tb.away {
 			_ = chromedp.Run(tb.ctx, chromedp.Evaluate(`history.back()`, nil))
 			waitFor(w.T, tb.ctx, tb.path, w.ready())
-			tb.away, tb.user = false, w.owner()
+			if w.expired { // the page can come from the memory of the browser, and then it is of its last person
+				w.check()
+				w.b.run(tb.ctx, chromedp.Navigate(w.b.base+tb.path))
+			}
+			tb.away, tb.user, tb.person = false, w.owner(), w.owner()
 			w.typeIn(tb) // the page of the memory of the browser must not mix it
 			return "Back to " + tb.path
 		}
@@ -631,11 +686,10 @@ func (w *personWalk) step() string {
 	return ""
 }
 
-// leavesServer: each tab connects again, and a login that ran out does not open a page.
-func (w *personWalk) leavesServer() {
-	w.settle()
+// connectsAgain: each tab connects again.
+func (w *personWalk) connectsAgain() {
 	for _, tb := range w.tabs {
-		w.dropExpired(tb)
+		w.showsNow(tb)
 	}
 }
 
@@ -649,10 +703,10 @@ func (w *personWalk) settle() {
 	}
 }
 
-// dropExpired: a tab with a WebSocket connects again, and core sees that the login ran out.
-func (w *personWalk) dropExpired(tb *personTab) {
-	if w.expired && tb.user != "" && !w.http {
-		tb.text, tb.user = "", ""
+// showsNow: a tab with a WebSocket connects again, and core sees that the login ran out.
+func (w *personWalk) showsNow(tb *personTab) {
+	if w.expired && !tb.away && !w.http {
+		tb.user = ""
 	}
 }
 

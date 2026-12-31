@@ -427,6 +427,7 @@ func (s *socket) register(typedState interface{}, pageName string) (uploadDir st
 		GroupID: s.groupID,
 		UserID:  s.userID,
 		Session: s.session.key,
+		Person:  s.person,
 		Page:    s.page,
 		State:   typedState, // typed state for peer-fan-out
 		Uploads: s.uploadRegistry,

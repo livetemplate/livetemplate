@@ -131,7 +131,7 @@ The name is no secret, and it gives no access. The library looks only in the ses
 
 ### The end of a session
 
-A page works only for the person that it came from. If a different person is at the browser now, the page loads again. So it never shows him the data of the last person.
+A page belongs to the last person that the library made it for. If a different person comes to the browser, the page loads again. So it does not show him the data of the last person.
 
 A session is one person at one browser, from one sign-in or sign-out to the next. Its random name is in the cookie `livetemplate-session`, or in `__Host-livetemplate-session` over HTTPS. After the end of a session, each open tab asks the library who is at the browser. During this question, the page is hidden and sends nothing:
 
@@ -140,6 +140,8 @@ A session is one person at one browser, from one sign-in or sign-out to the next
 | The same user, by the ID of your `Authenticator` | It keeps the page, the typed text, the cursor and the scroll position |
 | A different user, a guest, or nobody | It loads the page again and starts fresh |
 | A user, and the tab was the page of a guest | It loads the page again and starts fresh |
+
+A login that runs out does not end the session. The open tabs stay, and `Mount` and the actions run without a user ID. If the same user signs in again, the tabs are his again and keep the typed text. If a different user signs in, they load again.
 
 These calls end a session:
 
@@ -178,8 +180,9 @@ The end of a session does these things:
 - A tab that had no network, or that the browser froze, asks when it wakes. The library refuses its first request and stores nothing of it, also if the next person has signed in by then.
 - A page without a WebSocket shows the old text until its next click or load. The library refuses this click, and the page loads again.
 - The values of `data-lvt-redact` fields and the flash messages of before go away. A flash that the sign-out action sets stays.
-- An upload that is not complete is dropped. The address of a direct upload works on only for the same user.
-- What still runs for the session sends nothing to it from then on, also if the tab keeps its page. The tab connects again, as after a short break of the network, and `Mount` runs again. Each `Async` and `Stream` stops with its tab, `TriggerAction` returns an error, and a click that runs at this moment stores nothing. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
+- A click or an upload that the library refused at this moment did not run. If the same user is there, the tab sends it again after the question. For anybody else, it is dropped. The address of a direct upload works on only for the same user.
+- In a tab that keeps its page, the values that are not stored start again, as after a break of the network.
+- What still runs for the session sends nothing to it from then on, also if the tab keeps its page. The tab connects again, as after a short break of the network, and `Mount` runs again. Each `Async` and `Stream` stops with its tab, `TriggerAction` returns an error, and an action that already runs at this moment stores nothing. Without a user ID, a late `Publish` to `ctx.SelfTopic()` is dropped. With a user ID, that topic is the one of the user, so it still reaches the other devices. A `Publish` to a different topic and `livetemplate.Changed` still work, because they are news for everybody who listens.
 
 **The other devices of the user stay signed in.** Their tabs stay open. If your app calls `EndSession`, the stored fields of the user are gone on all devices. A tab there loads again when it stores a field the next time. To close the pages of a user on all devices, call [`handler.Close`](pubsub.md#handlerclosetopic-reason) with `livetemplate.UserTopic(id)`.
 
@@ -208,15 +211,15 @@ The page belongs to the new session and can stay open. If its `Mount` runs again
 
 **A guest who signs in.** His other tabs load again, and with `EndSession`, his stored fields are gone. Keep a cart in your database, under a cookie of your own.
 
-**The user ID decides.** So two people who share one user ID are one person for the library, also at one browser. A handler without an `Authenticator` sees each visitor as a guest, also if your own middleware checks the login. After each sign-in with `EndSession`, its open tabs start fresh. Give each handler behind a login the same `Authenticator`.
+**The user ID decides.** So two people who share one user ID are one person for the library, also at one browser. If you have two `Authenticator`s, for example one for customers and one for staff, give each person a different ID in both. A handler without an `Authenticator` sees each visitor as a guest, also if your own middleware checks the login. After each sign-in with `EndSession`, its open tabs start fresh. Give each handler behind a login the same `Authenticator`.
 
-**Middleware.** The question of a tab is a `HEAD` request to the address of the page. Let it through as a `GET` request. If middleware answers it, for example with a redirect to the login page, the tab asks one more time after one second. Then it loads again.
+**Middleware.** The question of a tab is a `HEAD` request to the address of the page. Let it through as a `GET` request. If middleware answers it, for example with a redirect to the login page, the tab asks again for one second. Then it loads again. After an answer 401, it asks again for 15 seconds, because the login can have a fault.
 
 **Several servers.** With a `PubSubBroadcaster`, the tabs on the other servers close too. Without one, the tabs of the browser tell each other when one of them shows a page of the new session.
 
 **What it does not do.**
 
-- An app with its own login that calls nothing of this keeps the old pages open. The library closes them only if an open page would now show a different user. If the cookie of an open tab goes away, the library writes one line into the log.
+- An app with its own login that calls nothing of this keeps the old pages open. The library closes them only if an open page would now show a different user, or if a user comes after the login ran out. If the cookie of an open tab goes away, the library writes one line into the log.
 - If your app deletes the login first, no tab is open, and your `Authenticator` gives several people one group, `livetemplate.EndSession` cannot find the stored fields. In such an app, remove them with `store.Delete`.
 - If a browser refuses all cookies, the library cannot know that two tabs belong together. If they have a user ID, they still close together.
 - If the WebSocket has a different host than the page, it does not get the session cookie. The library then finds the tab only by its login cookie, so set this cookie for both hosts. Without it, the tab hears of a sign-out only from the other tabs or at its next load.

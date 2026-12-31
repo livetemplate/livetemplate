@@ -44,6 +44,7 @@ type Connection struct {
 	GroupID string      // Session group ID (shared state boundary)
 	UserID  string      // User identity ("" for anonymous)
 	Session string      // The session of the browser, by the hash of the name in its cookie
+	Person  string      // Of the page, by a hash. It stays when the login runs out, and UserID is then ""
 	Shared  string      // Of all browsers of the user that send no cookie, or "" if this one sent it
 	Page    interface{} // What the browser shows (*livetemplate.Page)
 	State   interface{} // Per-connection typed State snapshot, updated per-action (for peer fan-out).

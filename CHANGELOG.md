@@ -24,8 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
   - **Which apps need it:** each app with its own login cookie, or with the login in a stored field. `SignIn` and `SignOut` of `CookieAuthenticator` now end the session themselves. There, `ctx.EndSession()` also removes the stored fields of the user, also for the other devices, which stay signed in.
-  - **What it does:** the browser gets a new random name for its session, in the cookie `livetemplate-session` or `__Host-livetemplate-session`. A page works only for the person that it came from. After the answer, all open tabs of this browser load again and start fresh, also the one of the action. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
+  - **What it does:** the browser gets a new random name for its session, in the cookie `livetemplate-session` or `__Host-livetemplate-session`. A page belongs to the last person that core made it for. After the answer, all open tabs of this browser load again and start fresh, also the one of the action. Text that the user typed there, but did not send, is gone. Your login cookie stays, so remove it as before.
   - **The same user keeps his tabs.** If he signs in again, his open tabs keep the page, the typed text and the cursor. This is also so if his login ran out. The user ID of your `Authenticator` decides. Without an `Authenticator`, each visitor is a guest, and the tabs start fresh. During the check, a tab is hidden and sends nothing. The check is a `HEAD` request to the page, so your middleware must let it through as a `GET` request.
+  - **A login that runs out is no sign-out.** The open tabs stay and work without a user, as before. A tab goes when a different user signs in.
+  - **Values that are not stored start again** in the other tabs of a user who signs in again, as after a break of the network.
   - **First delete the login, then call `livetemplate.EndSession(w, r)`.** The answer must lead to a page with the client, because this page tells the other tabs.
   - **All apps on one host share the session.** A sign-out in one app also ends the session in the others. A guest there starts fresh and loses his stored fields. A user who is signed in there keeps his page.
   - **A guest who signs in with `SignIn` gets a new session too.** His other tabs load again. Keep a cart in your database.
@@ -263,7 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - If the page connects again while the action runs, or less than 10 seconds after it, the new WebSocket shows what the action changed. This is also true for fields without `lvt:"persist"`, for errors and for the flash. A newer value that `Mount` loaded stays. A field with a map is not taken over. Core does not see a change in the same list or map, so `Mount` runs one more time after the action. A connection with a different login takes nothing.
   - If the browser sends the same request again, the action does not run a second time. Chrome does this if a server closes the connection without an answer.
   - If the guard returns `ErrNotFound`, the status is 404 in each case.
-  - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 503. If the action itself calls it, the tabs load again after the answer.
+  - If a different tab calls `ctx.EndSession()` while the action waits, the action does not run, and the status is 410. The client then sends it again if the same person is still there. If the action itself calls it, the tabs load again after the answer.
   - A form that arrived in full counts, also if a time limit of middleware ends the request, or if the user loads the page again while the action waits.
   - While the action waits for its page or runs, the `WriteTimeout` of the server does not end the request. It starts again for the answer.
   - A temporary file stays until the next form with a file of its page, or until the WebSocket closes. A file that an `Async` or a `Stream` of its action uses stays until this work ends.

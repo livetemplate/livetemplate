@@ -201,7 +201,7 @@ func TestSessionName_HeadOfAStranger(t *testing.T) {
 	srv, h := loginServer(t)
 	b := newJarBrowser(srv)
 	b.extra = plainSessionCookie + "=made-up"
-	token := pageToken{name: pageID("test", "", "/"), stamp: stampOf(sessionKey("made-up"), "")}
+	token := pageToken{name: pageID("test", "", "/"), stamp: sessionKey("made-up") + guest}
 	res, _ := b.do(t, http.MethodHead, token.String(), "")
 	if res.Header.Get(endedHeader) == "" || !strings.Contains(strings.Join(res.Header["Set-Cookie"], " "), plainSessionCookie) {
 		t.Error("no new session: ", res.Header)
@@ -209,7 +209,7 @@ func TestSessionName_HeadOfAStranger(t *testing.T) {
 	if n := len(h.process.ended.at); n != 0 {
 		t.Errorf("%d names stay in memory", n)
 	}
-	token.stamp = stampOf(sessionKey("other"), "")
+	token.stamp = sessionKey("other") + guest
 	if res, _ := b.do(t, http.MethodHead, token.String(), ""); res.Header.Get(endedHeader) != "" {
 		t.Error("the page of a different session ends this one")
 	}
@@ -442,7 +442,7 @@ func TestSessionName_EndsWhileATabOpens(t *testing.T) {
 		closed <- err
 	}()
 	receive(t, "Identify", auth.inside)
-	h.process.endSession(sessionKey(b.session()), false, false, nil)
+	h.process.endSession(sessionKey(b.session()), "", false, false, nil)
 	close(auth.release)
 	if err := <-closed; !websocket.IsCloseError(err, WSCloseSessionEnded) {
 		t.Errorf("the tab: %v", err)

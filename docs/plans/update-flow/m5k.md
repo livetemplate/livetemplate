@@ -10,11 +10,11 @@ A place that nobody thinks of stays, and each new feature brings a new place. Mo
 
 ## The one rule
 
-**A page belongs to one person.** A session is one person at one browser, from one sign-in or sign-out to the next.
+**A page belongs to the last person that core made it for.** A session is one person at one browser, from one sign-in or sign-out to the next.
 
 1. Each sign-out gives the browser a new random name. The old name never works again.
 2. Each page carries a hash of the name of its session and a hash with its user. Nobody can read the name or the user in it.
-3. Each time a page talks to the server, core asks if the person is the same. The same user keeps his page, also with a new name of the session. For everybody else, the page loads again, for the person who is there now.
+3. Each time a page talks to the server, core asks if the person is the same. The same user keeps his page, also with a new name of the session. If a different person comes, the page loads again for him. If the login only ran out, the page stays and works without a user, until somebody signs in.
 
 What core forgets to clean is then under a dead name, and Bob cannot reach it.
 
@@ -51,6 +51,7 @@ If a developer forgets the line, core writes one line into the log: "A cookie we
 | Signs out in one tab | The other tabs load again after about one second. Text that was not sent goes away |
 | Signs out in the app, on the page with the button | This page loads again too |
 | Signs in as a guest with open tabs | With `CookieAuthenticator`, the other tabs load again |
+| Does nothing, and the login runs out | The open tabs stay, with the typed text. They work without a user |
 | Signs in again, for example after the login ran out | His open tabs keep the page, the typed text and the cursor. They can be hidden for a moment |
 | Opens five tabs at once in a new browser | All of them stay, and no text goes away |
 | Signs out on the phone | The laptop stays signed in |
@@ -63,7 +64,7 @@ If a developer forgets the line, core writes one line into the log: "A cookie we
 - **Two apps on one host.** They share the cookie. A sign-out in one app also ends the session in the other one. A user who is signed in there keeps his page. A guest there starts again, and loses his typed text and a cart that is only in fields of core. This is right, because a sign-out means that the person leaves this browser.
 - **A guest with a cart who signs in.** His other tabs load again. The app must keep the cart in its database, under a cookie of its own.
 - **An app that checks the login only in its own middleware.** Core then sees a guest on each page, and a new sign-in takes the text in the other tabs. Each handler behind a login needs an `Authenticator`.
-- **Several people with one user ID.** Core sees one person, so a tab of the first one stays for the second one.
+- **Several people with one user ID.** Core sees one person, so a tab of the first one stays for the second one. The same occurs if two kinds of login at one address give the same ID to two people.
 - **An app that serves its own copy of an old client.** An open tab does not load again. The new core needs the new client. Core names its own client, so other apps get the new one.
 - **An app that chooses the groups itself and calls only `SignOut`.** If Alice and Bob get the same group, Bob sees the saved fields of the group. Core cannot know if the app wants to share them. The app must call `EndSession`.
 - **A page of core in a shared cache.** It connects about one second later at each visit. A page of core does not belong into a shared cache.

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -84,8 +85,8 @@ func (b *jarBrowser) login(h *liveHandler, user string) (arrive func()) {
 	}
 }
 
-// The tab of a user stays if he signs in again, also if the app does not say who signs in. All
-// other tabs go. Until the answer of the sign-in arrives, no tab does anything.
+// The tab of a user stays if he signs in again, also if the app does not say who signs in. After
+// each other sign-in or sign-out, all tabs go. Until the answer of the sign-in arrives, no tab does anything.
 func TestSamePerson(t *testing.T) {
 	for _, c := range []struct{ before, after, want string }{
 		{"alice", "alice", "yes"}, {"alice", "bob", "no"}, {"alice", "", "no"},
@@ -127,7 +128,7 @@ func TestSamePerson(t *testing.T) {
 					}
 					return
 				}
-				if got := parsePageToken(now, "test", ""); got.stamp != stampOf(sessionKey(b.session()), c.after) || res.StatusCode != http.StatusOK {
+				if got := parsePageToken(now, "test", ""); got.stamp != sessionKey(b.session())+personOf(c.after) || res.StatusCode != http.StatusOK {
 					t.Errorf("the page goes to %s, and a click gives %d", now, res.StatusCode)
 				}
 				if !isLost && !strings.Contains(page, "PRIVATE") {
@@ -135,6 +136,185 @@ func TestSamePerson(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A login that ran out is no sign-out. The page works for nobody then, and it stays the page of its
+// last person. The app says nothing to core.
+func TestSamePerson_LoginRanOut(t *testing.T) {
+	for _, c := range []struct{ then, next, want string }{
+		{"nothing", "alice", "yes"}, {"nothing", "bob", "no"}, {"nothing", "", "yes"},
+		{"connects", "alice", "yes"}, {"connects", "bob", "no"}, {"connects", "", "yes"},
+		{"signs out", "", "no"}, {"signs out", "bob", "no"},
+	} {
+		for _, server := range []string{"same", "new"} {
+			t.Run(fmt.Sprintf("%s, %q comes, %s server", c.then, c.next, server), func(t *testing.T) {
+				b, h := ownLoginServer(t, ownLogin{})
+				b.extra = "me=alice"
+				tb, token := b.open(t)
+				b.extra = ""
+				if c.then != "nothing" {
+					tb.wantOpen(t, "before the break")
+					_ = tb.ws.Close()
+					now, page := b.connect(t, token)
+					if !strings.Contains(page, `"0":""`) || parsePageToken(now, "test", "").person() != personOf("alice") {
+						t.Fatalf("for nobody the page is %s: %s", now, page)
+					}
+					token = now
+					if res, _ := b.do(t, http.MethodPost, token, "lvt-action=set&note=x"); res.StatusCode != http.StatusOK {
+						t.Fatalf("a click of nobody gives %d", res.StatusCode)
+					}
+				}
+				if c.then == "signs out" {
+					b.login(h, "")()
+					answersAreLost(h.process)
+				}
+				if server == "new" && c.then != "signs out" {
+					(&process{}).add(h)
+				}
+				if c.next != "" {
+					b.extra = "me=" + c.next
+				}
+				if got := b.ask(t, token); got != c.want {
+					t.Errorf("the page gets %s, want %s", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+// Nobody is signed in, and the open tab is of the last person. A different one comes, and the app
+// says nothing. The tab closes, and it goes when it asks.
+func TestSamePerson_TabOfTheLastPerson(t *testing.T) {
+	for next, want := range map[string]string{"alice": "yes", "bob": "no"} {
+		b, _ := ownLoginServer(t, ownLogin{})
+		b.extra = "me=alice"
+		first, token := b.open(t)
+		_ = first.ws.Close()
+		b.extra = ""
+		header := b.header()
+		header.Del("Content-Type")
+		tb := dialTab(t, "ws"+strings.TrimPrefix(b.srv.URL, "http")+"/?"+pageParam+"="+token, header)
+		token, _ = tb.first["page"].(string)
+		b.do(t, http.MethodGet, "", "")
+		tb.wantOpen(t, "while nobody comes")
+		b.extra = "me=" + next
+		was := b.session()
+		b.do(t, http.MethodGet, "", "")
+		tb.wantClosed(t, "the tab when "+next+" comes")
+		if got := b.ask(t, token); got != want || b.session() != was {
+			t.Errorf("%s comes: the tab gets %s, and the session is new: %v", next, got, b.session() != was)
+		}
+	}
+}
+
+// An app can have different handlers at one address, one for each kind of login. The page of one
+// person does not work in the handler of a different one.
+func TestSamePerson_OtherHandler(t *testing.T) {
+	b, h := ownLoginServer(t, ownLogin{})
+	b.extra = "me=alice"
+	_, token := b.open(t)
+	_, name, _ := strings.Cut(token, "!")
+	token = pageID("a different template", "", "/") + "!" + name
+	for user, want := range map[string]string{"alice": "yes", "bob": "no", "": "yes"} {
+		b.extra = "me=" + user
+		if got := b.ask(t, token); got != want {
+			t.Errorf("%q gets %s, want %s", user, got, want)
+		}
+	}
+	key := sessionKey(b.session())
+	b.login(h, "")
+	eventually(t, "the session ends", func() bool { return h.process.isOver(key) })
+	if got := b.ask(t, token); got != "later" {
+		t.Errorf("before the answer of the sign-out: %s", got)
+	}
+}
+
+// The same user signs in again while the body of a form arrives. Core runs nothing, and says that
+// the page can ask and send the form again.
+func TestSamePerson_BodyArrivesLate(t *testing.T) {
+	b, h := ownLoginServer(t, ownLogin{})
+	b.login(h, "alice")()
+	_, html := b.do(t, http.MethodGet, "", "")
+	token := nameInHTML(html)
+	body, rest := io.Pipe()
+	r := httptest.NewRequest(http.MethodPost, "/", body)
+	r.Header = b.header()
+	r.Header.Set(pageHeader, token)
+	r.Header.Set("Accept", "application/json")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(w, r)
+	}()
+	_, _ = rest.Write([]byte("lvt-action=set&note=late")) // it returns when core reads the body
+	old := sessionKey(b.session())
+	b.login(h, "alice")()
+	eventually(t, "the session ends", func() bool { return h.process.isOver(old) })
+	_ = rest.Close()
+	receive(t, "the answer", done)
+	if w.Code != http.StatusGone || w.Header().Get(endedHeader) != waitsForAnswer {
+		t.Errorf("the form gets %d %v", w.Code, w.Header())
+	}
+	if _, page := b.do(t, http.MethodGet, "", ""); strings.Contains(page, "late") {
+		t.Errorf("the form ran: %s", page)
+	}
+	if got := b.ask(t, token); got != "yes" {
+		t.Errorf("the page gets %s", got)
+	}
+}
+
+// Two first tabs of a browser get two names. A sign-out in one ends the other, and not the tab of a
+// different user, or of a guest, who came at the same moment.
+func TestSamePerson_FirstTabsEndTogether(t *testing.T) {
+	for _, way := range []string{"hook", "SignOut"} {
+		t.Run(way, func(t *testing.T) {
+			srv, h := loginServer(t)
+			tabOf := func(cookies string) (*tab, *jarBrowser) {
+				b := newJarBrowser(srv)
+				b.extra = cookies
+				tb, _ := b.open(t)
+				return tb, b
+			}
+			one, b := tabOf("login=alice")
+			two, _ := tabOf("login=alice")
+			bob, _ := tabOf("login=bob")
+			guest, _ := tabOf("")
+			if way == "hook" {
+				b.login(h, "")
+			} else {
+				b.do(t, http.MethodPost, "", "lvt-action=logout")
+			}
+			one.wantClosed(t, "the tab of the session")
+			two.wantClosed(t, "the other first tab")
+			bob.wantOpen(t, "a different user")
+			guest.wantOpen(t, "a guest")
+		})
+	}
+}
+
+// An end leaves nothing in the memory if there was nothing.
+func TestSamePerson_EndOfNothing(t *testing.T) {
+	srv, _, live := setupTopicServerH(t, loginController{}, AsState(&loginState{}), `<p>user-{{.User}} note-{{.Note}}</p>`)
+	h := live.(*liveHandler)
+	(&process{}).add(h)
+	store := h.config.SessionStore.(*MemorySessionStore)
+	for i := range 20 {
+		b := newJarBrowser(srv)
+		b.extra = fmt.Sprintf("%s=made-up-%d", plainSessionCookie, i)
+		b.login(h, "")
+	}
+	if n := len(store.sessions); n != 0 {
+		t.Errorf("the store has %d sessions", n)
+	}
+	b := newJarBrowser(srv)
+	b.do(t, http.MethodGet, "", "")
+	tb, _ := b.open(t)
+	tb.do(t, "set", "note", "PRIVATE")
+	b.login(h, "")
+	if n := len(store.sessions); n != 1 {
+		t.Errorf("the store has %d sessions after the end of one with a field", n)
 	}
 }
 
@@ -206,7 +386,7 @@ func TestSamePerson_OtherServerWaitsToo(t *testing.T) {
 	a, b := endServers(t, true)
 	for _, want := range []bool{true, false} {
 		key := sessionKey(rand.Text())
-		a.h.process.endSession(key, true, want, nil)
+		a.h.process.endSession(key, "", true, want, nil)
 		eventually(t, "the message arrives", func() bool { return b.h.process.isOver(key) })
 		if _, _, got := b.h.process.ended.has(key); got != want {
 			t.Errorf("the browser gets its name over HTTP: %v, want %v", got, want)

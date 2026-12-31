@@ -167,6 +167,12 @@ func (s *MemorySessionStore) Get(_ context.Context, session, page string) (data 
 	return bytes.Clone(pages.pages[i].data), pages.pages[i].version, nil
 }
 
+func (s *MemorySessionStore) has(session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[session] != nil
+}
+
 // Set writes the record of a page if the store still has the version old.
 func (s *MemorySessionStore) Set(_ context.Context, session, page string, data []byte, old, new int64) (saved bool, err error) {
 	s.mu.Lock()

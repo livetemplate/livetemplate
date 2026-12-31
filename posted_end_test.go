@@ -79,7 +79,7 @@ func TestEndSession_WhileAFileWaits(t *testing.T) {
 	waitFor(t, "the form", func() bool { return conn.HasPosted(5) })
 	other.do(t, "signOut", "", nil)
 	close(s.c.release)
-	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusServiceUnavailable)
+	wantStatus(t, "the form", receive(t, "the answer", done), http.StatusGone) // it did not run, so the same person can send it again
 	own.wantClosed(t, "the page of the form")
 	s.wantNothingPrivate(t, "/", "/other")
 }
