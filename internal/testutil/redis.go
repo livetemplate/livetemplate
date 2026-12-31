@@ -48,6 +48,18 @@ type RedisContainer struct {
 	Client    goredis.UniversalClient
 }
 
+func runRedis(ctx context.Context) (*redis.RedisContainer, error) {
+	container, err := redis.Run(ctx,
+		"redis:7-alpine",
+		redis.WithSnapshotting(10, 1),
+		redis.WithLogLevel(redis.LogLevelVerbose),
+	)
+	if err != nil && container != nil { // it can run already
+		_ = container.Terminate(ctx)
+	}
+	return container, err
+}
+
 // StartRedisContainer starts a Redis container for testing.
 // If Docker is not available, the test is skipped.
 func StartRedisContainer(ctx context.Context, t testing.TB) (*RedisContainer, error) {
@@ -56,11 +68,14 @@ func StartRedisContainer(ctx context.Context, t testing.TB) (*RedisContainer, er
 	SkipIfNoDocker(t)
 
 	// Start Redis container
-	container, err := redis.Run(ctx,
-		"redis:7-alpine",
-		redis.WithSnapshotting(10, 1),
-		redis.WithLogLevel(redis.LogLevelVerbose),
-	)
+	container, err := runRedis(ctx)
+	// The helper container of testcontainers ends 10 seconds after the last container of the tests.
+	// A start in the moment in which Docker removes it is an error. A later start makes a new one.
+	for tries := 1; err != nil && tries < 5; tries++ {
+		t.Logf("Redis did not start, try again: %v", err)
+		time.Sleep(time.Second)
+		container, err = runRedis(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

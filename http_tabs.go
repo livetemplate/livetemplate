@@ -33,6 +33,13 @@ const (
 
 	// tabBytes is about what core needs for a tab beside its page.
 	tabBytes = 500
+
+	// maxAhead is how much higher than the number of this server a number from a browser can be:
+	// 142 years. So no number is too large for JavaScript. A higher one is not from a server.
+	maxAhead = 1 << 52
+
+	// numberSpread keeps apart what two servers answer to the same number.
+	numberSpread = 1 << 20
 )
 
 // httpTabs keeps what the tabs without a WebSocket show, so that an answer has only the changes.
@@ -48,7 +55,7 @@ type httpTabs struct {
 	browsers map[string]*tabsOfBrowser
 	ended    list.List // of *keptAnswer, the oldest first
 	bytes    int
-	order    uint64 // of the last answer
+	order    uint64 // of the last answer to any tab, by the clock of this server
 
 	limit, limitOfBrowser int
 }
@@ -63,7 +70,8 @@ type httpTab struct {
 	key    tabKey
 	page   *Page  // what the browser shows after the answer with the number shows, or nil
 	shows  uint64 // see page
-	newest uint64 // the number of the newest answer to this tab
+	newest uint64 // what httpTabs.order was at the newest answer to this tab
+	last   uint64 // the highest number that this tab got
 	bytes  int    // of all that core keeps of the tab
 	used   time.Time
 
@@ -81,7 +89,7 @@ func newHTTPTabs(limit, limitOfBrowser int) *httpTabs {
 // tabsOfProcess is for all handlers, because the memory is of the process.
 var tabsOfProcess = newHTTPTabs(maxTabBytes, maxBrowserBytes)
 
-// now gives the number of the last answer.
+// now gives the order of the last answer, for since in take.
 func (s *httpTabs) now() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,8 +98,12 @@ func (s *httpTabs) now() uint64 {
 
 // take gives the number of the next answer, and the page to make it from. The page is nil if core
 // has no copy of what the browser shows. took is false if a different answer of this tab went out
-// after the number since. The data of the caller can be older than that answer then.
-func (s *httpTabs) take(key tabKey, shows, since uint64) (page *Page, order uint64, took bool) {
+// after since. The data of the caller can be older than that answer then.
+//
+// A page shows an answer only if its number is higher than the one that it shows. That one can be
+// from a server whose clock is ahead, or from before a restart. So the number of a tab can be ahead
+// of this server, but it never changes the order, which all tabs share.
+func (s *httpTabs) take(key tabKey, shows, since uint64) (page *Page, number uint64, took bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var tab *httpTab
@@ -108,11 +120,15 @@ func (s *httpTabs) take(key tabKey, shows, since uint64) (page *Page, order uint
 	if i := slices.IndexFunc(tab.answers, func(a *keptAnswer) bool { return a.inEnded != nil && a.order == shows && shows != 0 }); i >= 0 {
 		s.dropAnswer(tab.answers[i]) // it arrived
 	}
-	if tab.newest = s.order; tab.page != nil && tab.shows == shows {
+	number = max(s.order, tab.last+1)
+	if shows >= s.order && shows <= s.order+maxAhead {
+		number = max(number, shows+1+s.order%numberSpread)
+	}
+	if tab.newest, tab.last = s.order, number; tab.page != nil && tab.shows == shows {
 		page = tab.page
 		s.keep(tab, nil)
 	}
-	return page, s.order, true
+	return page, number, true
 }
 
 // put keeps the page that the browser has after the answer with the number shows.
@@ -127,7 +143,10 @@ func (s *httpTabs) put(key tabKey, page *Page, shows uint64) {
 	if tab.shows > shows {
 		return
 	}
-	tab.shows, tab.newest = shows, max(tab.newest, shows)
+	if tab.last == 0 { // the tab went away since take, so nobody knows which answers went out
+		tab.newest = s.order
+	}
+	tab.shows, tab.last = shows, max(tab.last, shows)
 	s.keep(tab, page)
 	s.shrink(tab)
 }

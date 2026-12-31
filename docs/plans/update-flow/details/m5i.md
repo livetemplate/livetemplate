@@ -24,7 +24,7 @@ The phases run in this sequence:
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
-| B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built. `Reads` must still say if core follows the data |
+| B | `Reads` and `Changed`, also between servers | core, client | nothing | ✅ built |
 | C | "Show more" of lvtpb in the address | lvt | nothing | ☐ |
 | F | The tags and the session store go away | core, lvt, docs | C, the sealed text of [M5f](m5f.md), the core part of M5b Phase E, the first upgrade check, the step M5k | ☐ |
 | A | Moves to [the release after M5](#for-the-release-after-m5) | | | |
@@ -84,7 +84,7 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 
 8. Core gets the functions `Reads` and `Changed` of the [Contract](#contract). A store calls them. An app with data of its own can call both, `Reads` in `Mount` and `Changed` after a write.
    - In M5, only apps call them. lvtpb uses them from [the release of lvt after M5](#pocketbase-with-go-types-after-m5)
-   - `Reads` also says if core follows the data. A store can then tell a `Mount` from an action. This is not built yet, and it stays in M5 | because: the later release of lvt then needs no new core
+   - `Reads` also says if core follows the data. A store can then tell a `Mount` from an action (`TestReadsSaysIfItCounts`) | because: the later release of lvt then needs no new core
    - `Reads` comes before the query, so no change between the query and the wait gets lost. A `Mount` that reads in one long transaction can still lose one (ran, SQLite)
    - Core finds the pages with an index over the fields that pages filter by. It never looks at each page. One change among 100,000 filters costs 0.55 microseconds, the same as among 1,000 (ran)
    - `Changed` also goes to the other servers through the broadcaster that core has. For each field of a row, it sends the name and a hash of the value.
@@ -223,6 +223,7 @@ Each phase starts with an Audit, which reads the code again and changes this pla
   - The random test did not find the second case, because it makes errors only in a `Mount` that took a change.
   - Redis confirms a channel again after each new connection, so core can wake the pages then. No new function was necessary.
   - A click has the same number of allocations as before. It has 32 more bytes over a WebSocket, and 194 more over HTTP.
+- [x] `TestReadsSaysIfItCounts` (new): `Reads` returns true in `Mount` and in its work. It returns false in `OnConnect`, in an action, for a closed page and without a page.
 - Repair after the attack on Phase B:
   - [x] `TestReadsAfterAFailedWorkBeforeReads`: a page keeps its filters until all work is done, and the pauses grow.
   - [x] `TestReadsAfterAFailedFirstWork`: a failed first load tries again.
