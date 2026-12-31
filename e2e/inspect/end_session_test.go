@@ -247,8 +247,8 @@ func TestEndSession_Browser(t *testing.T) {
 }
 
 // TestEndSession_FileFormInChrome signs out in a form with a file, which goes over HTTP beside
-// the WebSocket of its page. It redirects to its own page, and the client shows the answer
-// without one more load.
+// the WebSocket of its page. It redirects to its own page. The browser loads this page one time,
+// so nothing of the old page stays, also no text in a different form.
 func TestEndSession_FileFormInChrome(t *testing.T) {
 	bundle := clientBundle(t)
 	for _, login := range []string{"stays", "goes"} {
@@ -279,8 +279,8 @@ func TestEndSession_FileFormInChrome(t *testing.T) {
 				t.Errorf("after the next click, the page shows %q, want %q", got, want)
 			}
 			time.Sleep(1500 * time.Millisecond) // the client loads a closed page again after one second
-			if got := eval[string](t, own, `window.marker??""`); got != "first load" {
-				t.Error("the page of the form loaded again")
+			if got := eval[string](t, own, `window.marker??""`); got != "" {
+				t.Error("the old page is still there")
 			}
 			if requests := b.taken() + ","; strings.Count(requests, "GET /,") != 1 || strings.Count(requests, "GET /other,") != 1 {
 				t.Errorf("the requests are %s", requests)
