@@ -298,13 +298,7 @@ func (p *process) removeFields(r *http.Request, name string) (keys map[string]bo
 				groups[conn.GroupID] = true
 			}
 		}
-		v := visitor{}
-		err := calledInRequest("Authenticator", func() (err error) {
-			if v.userID, err = h.config.Authenticator.Identify(r); err == nil {
-				v.groupID, err = h.config.Authenticator.GetSessionGroup(r, v.userID)
-			}
-			return err
-		})
+		v, err := h.visitorOf(r)
 		if err == nil && (v.userID != "" || len(groups) == 0) { // else the login is gone, and this is the group of a guest
 			groups[v.groupID], keys[v.sharedKey()] = true, true
 		}
@@ -319,6 +313,16 @@ func (p *process) removeFields(r *http.Request, name string) (keys map[string]bo
 		}
 	}
 	return keys
+}
+
+func (h *liveHandler) visitorOf(r *http.Request) (v visitor, err error) {
+	err = calledInRequest("Authenticator", func() (err error) {
+		if v.userID, err = h.config.Authenticator.Identify(r); err == nil {
+			v.groupID, err = h.config.Authenticator.GetSessionGroup(r, v.userID)
+		}
+		return err
+	})
+	return v, err
 }
 
 // endInStores removes the stored fields of a group for each handler that the session uses.

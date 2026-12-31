@@ -497,7 +497,7 @@ The record of an update names the rule from 1 to 5 that applied (list `t` in `in
 **State:** the send queue, one for each WebSocket connection. An HTTP response keeps nothing.
 
 **Not true today:**
-- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; an HTTP action uses a `Page` that all tabs of one browser session share (`http_page.go :: httpPage`). The client posts over HTTP while its socket is not open (the client's `livetemplate-client.ts :: WebSocket not ready (state:`), so one browser tree can get patches made against two records. Phase E of [M5b](../plans/update-flow/details/m5b.md) gives each tab its own record.
+- The transport is chosen before stage 2, and each transport keeps its own record. Each WebSocket connection has a `Page`; without a socket, each tab has one too (`http_tabs.go :: httpTabs`). A request says which answer its tab shows, so a patch is never made against a different record.
 - The bytes are not fully the same on each transport. `Page.update` makes them for both, and `writeUpdate` adds a newline for HTTP.
 - Send does not live in `internal/send`. Most of that package reads inbound actions (`internal/send/message.go :: ParseActionFromHTTP`), and its one function that sends, `WriteUpdateToWebSocket`, only calls `Reply`. Only the side messages of an upload use it. An update goes through `deliver` in `mount.go`.
 - A refusal, such as the rate-limit reply, is an update message with an empty `tree` (`mount.go :: writeRefusal`). The reply to a cancelled upload has the type `upload_cancelled`. The reply to the start of an upload has no type, so the client knows it by its fields (the client's `state/decode.ts :: decode`).

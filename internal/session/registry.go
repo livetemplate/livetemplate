@@ -444,16 +444,11 @@ var PongMessage = []byte(`{"pong":true}`)
 
 const maxPosted = 32
 
-// AddPosted keeps the number of an action that came over HTTP, for HasPosted. It returns false
-// if the connection has it already, so this is the same request again.
-func (c *Connection) AddPosted(n uint64) bool {
+// AddPosted keeps the number of an action that came over HTTP, for HasPosted.
+func (c *Connection) AddPosted(n uint64) {
 	c.postedMu.Lock()
 	defer c.postedMu.Unlock()
-	if slices.Contains(c.posted, n) {
-		return false
-	}
 	c.posted = append(c.posted[max(0, len(c.posted)+1-maxPosted):], n)
-	return true
 }
 
 // A StateAsk asks the event loop for the state that the page has now. The loop answers at the

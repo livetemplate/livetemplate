@@ -61,7 +61,6 @@ type socket struct {
 	page           *Page
 	uploadRegistry uploadRegistry
 	folders        []*uploadFolder // of the actions that came over HTTP, see keepFiles
-	posts          []postedEnd     // of the last actions that came over HTTP, see postedEnd
 	live           livePage
 	postedCtx      context.Context    // ends with the connection, nil before the first of these actions
 	limit          *messageLimit      // nil without a limit
@@ -620,7 +619,7 @@ func (s *socket) sendFirstTree() bool {
 	}
 
 	s.page.shown = s.connSt.state
-	s.h.dropHTTPPage(s.groupID) // from an earlier time without a socket
+	tabsOfProcess.dropPage(s.h.tabOf(s.token, s.visitor)) // from an earlier time without a WebSocket
 	err = tr.send(responseBytes, func(msg []byte) (string, error) { return s.connection.Deliver(WSTextMessage, msg, true) })
 	tr.finish()
 	if err != nil {
@@ -902,7 +901,6 @@ func (s *socket) message(data []byte) bool {
 // sendFullPage answers a browser that asks for the full page.
 func (s *socket) sendFullPage() {
 	s.page.forget()
-	s.h.dropHTTPPage(s.groupID)
 	tr := newTrace(s.h.config.Template, "websocket", "Full page")
 	tr.kind("m4")
 	s.live.turn(&turn{cause: causeFull, ctx: s.r.Context(), msg: message{Action: actionFull}, noMethod: true, tr: tr})

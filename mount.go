@@ -228,14 +228,12 @@ type liveHandler struct {
 	metricsExporter *observe.PrometheusExporter // nil when metrics are disabled
 	tempFileManager uploadTempFileManager
 	needsStreaming  bool     // true if any field needs the streaming multipart path: Proxied or Volume-with-Dir (static, computed at Handle)
-	httpPages       sync.Map // groupID → *httpPage (what the browser shows, for the answer to a POST)
 	leftForms       sync.Map // id of a page → *leftForm
 	outbox          outbox   // the changes for the other servers
 	pendingMessages sync.Map // browserKey → *pendingMessages (messages an HTTP response showed, for the WebSocket connect that follows)
 
-	// ephemeralSweepTTL is the idle TTL for the pages of HTTP sessions in
-	// ephemeral mode (no persist fields). Always positive; defaults to
-	// defaultEphemeralSweepTTL.
+	// ephemeralSweepTTL is how long httpTabs keeps an idle tab of a page without persist fields.
+	// Always positive; defaults to defaultEphemeralSweepTTL.
 	ephemeralSweepTTL time.Duration
 
 	// actionGuard runs before each action a client sends (WithActionGuard).
@@ -255,6 +253,7 @@ type liveHandler struct {
 	closeBy         time.Time      // when the last page gets its close message, with shutdownMu
 
 	warnNoReadLimit sync.Once
+	warnWriteLimit  sync.Once
 
 	directUploads
 
@@ -565,7 +564,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-LiveTemplate-WebSocket", "enabled")
 	}
 
-	r, token, number := h.takePageToken(r)
+	r, token, sent := h.takePageToken(r)
 
 	// net/http removes the files that it writes for a large form, but not if the
 	// handler has a copy of the request, as behind http.StripPrefix. If middleware read
@@ -587,7 +586,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := r.Body // handleHTTP changes it
-	if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, number); return nil }); err != nil {
+	if err := calledInRequest("request", func() error { h.handleHTTP(w, r, token, sent); return nil }); err != nil {
 		// A fault of core. The body goes out in one piece at the end, so it is still missing.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -852,10 +851,27 @@ type pageRequest struct {
 	query      map[string]interface{} // the parameters of the address
 	connSt     *connState             // after open
 	opened     time.Time
-	saves      uint64      // of this session on this server, before open read the store
+	since      uint64      // the last answer over HTTP before open read the data
 	start      any         // the state before Mount
 	end        *sessionEnd // of the Mount of open
 	isLoading  bool        // the browser gets the page without the work of Mount, see connectsLater
+}
+
+// fields says which stored fields the request gets, see pageRecord.
+func (q *pageRequest) fields(isAsset bool) (pageName, from string, reader storeReader) {
+	r := q.r
+	pageName, reader = q.h.pageName(r, q.token), readByOther
+	switch {
+	case isAsset && r.Method == http.MethodGet:
+		reader = readByAsset
+	case r.Method == http.MethodGet || q.token.name != "":
+		reader = readByPage
+	case r.Method == http.MethodPost && wantsJSON(r):
+		reader = readByLive
+	case r.Method == http.MethodPost:
+		from = q.h.referringPage(r)
+	}
+	return pageName, from, reader
 }
 
 // open loads the stored fields and runs Mount. It returns false if it wrote the answer.
@@ -871,17 +887,7 @@ func (q *pageRequest) open() bool {
 	// as a page asks for HTML.
 	isAssetRequest := r.Method != http.MethodPost && isKnownAssetExt(path.Ext(path.Clean(r.URL.Path))) && q.token.name == "" && !strings.Contains(r.Header.Get("Accept"), "text/html")
 	isPageLoad := r.Method == http.MethodGet && !isAssetRequest // also if the client asks for JSON
-	pageName, from, reader := h.pageName(r, q.token), "", readByOther
-	switch {
-	case isAssetRequest && r.Method == http.MethodGet:
-		reader = readByAsset
-	case isPageLoad || q.token.name != "":
-		reader = readByPage
-	case r.Method == http.MethodPost && wantsJSON(r):
-		reader = readByLive
-	case r.Method == http.MethodPost:
-		from = h.referringPage(r)
-	}
+	pageName, from, reader := q.fields(isAssetRequest)
 
 	if isPageLoad && h.persistable != nil {
 		h.openedPages.Store(groupID, openedPage{pageName, time.Now()})
@@ -890,7 +896,7 @@ func (q *pageRequest) open() bool {
 	if h.persistable != nil && q.token.name == "" && (isPageLoad || r.Method == http.MethodPost && !wantsJSON(r)) {
 		opening = h.opens(ctx, groupID)
 	}
-	q.opened, q.saves = time.Now(), savesOf(groupID).Load()
+	q.opened, q.since = time.Now(), tabsOfProcess.now()
 	restored, known, ok, err := h.loadPage(ctx, groupID, pageName, from, reader)
 	if ok && isPageLoad && opening != nil && !opening.keeps(pageName, r) {
 		ok = false
@@ -913,7 +919,6 @@ func (q *pageRequest) open() bool {
 		}
 		if h.persistable != nil {
 			isNewSession = true
-			h.dropHTTPPage(groupID)
 			slog.Info("Created new session group",
 				slog.String("component", "live_handler"),
 				slog.String("group_id", groupID))
@@ -1026,14 +1031,15 @@ func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context
 	return ctx
 }
 
-// mountRefuses asks Mount if this person still has the right to the page. The action runs on the
-// page of a WebSocket, which has its data, but an app can check the right only in Mount. So Mount
-// runs as before each action over HTTP, with a state of its own that starts from the stored
-// fields. Only its error counts: this state and all that Mount asked for go away, and
-// EndSession does nothing. It returns true if it wrote the answer.
+// mountRefuses asks Mount if this person still has the right to the page, before a file arrives
+// or before an action runs on the page of a WebSocket, whose data are there already. An app can
+// check the right only in Mount. This Mount has a state of its own that starts from the stored
+// fields. Only its error counts: this state and all that Mount asked for go away, and EndSession
+// does nothing. It returns true if it wrote the answer.
 func (q *pageRequest) mountRefuses() bool {
 	h, ctx := q.h, q.r.Context()
-	state, _, ok, err := h.loadPage(ctx, q.groupID, h.pageName(q.r, q.token), "", readByPage)
+	pageName, from, reader := q.fields(false)
+	state, known, ok, err := h.loadPage(ctx, q.groupID, pageName, from, reader)
 	if err == nil && !ok {
 		state, err = h.cloneStateTyped()
 	}
@@ -1041,7 +1047,7 @@ func (q *pageRequest) mountRefuses() bool {
 		http.Error(q.w, err.Error(), http.StatusInternalServerError)
 		return true
 	}
-	connSt := &connState{messages: map[string]string{}, groupID: q.groupID, by: q.visitor}
+	connSt := &connState{messages: map[string]string{}, groupID: q.groupID, known: known, by: q.visitor}
 	mountCtx := q.mountContext(connSt, ConnectKindAction)
 	mountCtx.topicSub = h.topicSubscriberFor(nil, q.connectReq.get(), false) // a check can read a form value, but not the file
 	_, err = connSt.reads.mount(h, state, mountCtx, false)
@@ -1085,7 +1091,7 @@ func (q *pageRequest) refuse(ctx *Context, err error) {
 	}
 }
 
-func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, number uint64) {
+func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token pageToken, sent sentNumbers) {
 	// Also for the page: a cache that keeps it must not give it to the client,
 	// which asks the same address for JSON.
 	w.Header().Add("Vary", "Accept")
@@ -1107,6 +1113,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
+	if h.sendAgain(w, r, token, sent) {
+		return
+	}
 	r, v, ok := h.identify(w, r, token)
 	if !ok {
 		return
@@ -1126,23 +1135,25 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
-	// A page load gives the browser a new page, so the next answer to a post has
-	// the full page too. A post can come and go while this request runs, or come
-	// before this function returns, so do it at both ends.
-	if r.Method == http.MethodGet {
-		h.dropHTTPPage(groupID)
-		defer h.dropHTTPPage(groupID)
-	}
-
 	q := &pageRequest{
 		h: h, w: w, r: r, token: token, visitor: v,
 		connectReq: &openRequest{copy: withoutBody(r)}, query: send.QueryParamsToData(r),
 	}
-	if token.id == "" || !wantsJSON(r) {
+	number := sent.action
+	if token.id == "" || !wantsJSON(r) || sent.hasShows {
 		number = 0 // no answer can go over a WebSocket
 	}
 	defer h.endAfter(&q.end, v, nil)
 	asked := r.Context() // it ends when the browser does not wait any more
+	var kept *keptAnswer
+	if sent.action != 0 && token.id != "" && r.Method == http.MethodPost {
+		first := h.firstRequest(w, r, h.tabOf(token, v), sent.action)
+		if first == nil {
+			return
+		}
+		defer first.end()
+		w, q.w, kept = first, first, first.kept
+	}
 	// The action runs on the page with the WebSocket, so this request only asks for the right.
 	var own *session.Connection
 	if number != 0 {
@@ -1150,8 +1161,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			own = nil
 		}
 	}
-	if own == nil && !q.open() || own != nil && q.mountRefuses() {
+	ct := r.Header.Get("Content-Type")
+	isUpload := strings.HasPrefix(ct, "multipart/form-data") || r.Header.Get(uploadPhaseHeader) == "start"
+	switch {
+	case r.Method == http.MethodGet:
+		if !q.open() {
+			return
+		}
+	case r.Method != http.MethodPost:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
+	case own != nil || isUpload: // else Mount runs after the body, which is short
+		if q.mountRefuses() {
+			return
+		}
 	}
 	queryData, connectReq := q.query, q.connectReq
 
@@ -1193,18 +1216,10 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		return
 	}
 
-	// Handle POST request for actions
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	readBefore := r.MultipartForm != nil // by middleware
 
 	// Initialize upload registry for HTTP requests
 	uploadRegistry := h.newUploadRegistry()
-
-	ct := r.Header.Get("Content-Type")
 
 	// Upload handshake over HTTP (WS-disabled fallback): the client posts the
 	// upload_start JSON with the X-Lvt-Upload: start header when the socket isn't
@@ -1443,9 +1458,9 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// The parser of a form stops before the end of the body. Only after the end does
 	// net/http see that the browser goes away. If middleware read the form, it can have
 	// closed the body or taken it away.
-	if !readBefore && (number != 0 || counted != nil && r.Context().Err() != nil) {
+	if !readBefore && (kept != nil || counted != nil && r.Context().Err() != nil) {
 		_, err := io.CopyN(io.Discard, r.Body, 64<<10)
-		if err == io.EOF || number == 0 {
+		if err == io.EOF || kept == nil {
 			err = nil
 		}
 		if err == nil && counted != nil && !counted.isWhole(w, r) {
@@ -1476,6 +1491,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			own = conn
 			waited = newPosted()
 			if waited.run(conn) {
+				kept.final = true
 				defer waited.closeTabs(h, v)
 				waited.answer(h)
 				return
@@ -1486,22 +1502,20 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 			if conn.HasLeft() || waited.notRun {
 				continue
 			}
-			if waited.isAgain { // the WebSocket brings the answer
-				removeKeptUploads(uploadRegistry, false)
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
 			beside = conn
 			break
 		}
 		// The app closed the page, for example because the user signed out in the meantime.
 		// Then the action must not run.
 		if own != nil && own.ClosedByApp.Load() {
+			kept.final = true
 			removeKeptUploads(uploadRegistry, false)
 			http.Error(w, "The page is closed", http.StatusServiceUnavailable)
 			return
 		}
-		// The browser can be gone, for example after a reload, but the body is complete, so the
+	}
+	if kept != nil {
+		// The browser can be gone, or send the request again, but the body is complete. So the
 		// store and the app still work for this action.
 		ctx, end := context.WithCancel(context.WithoutCancel(asked))
 		defer end()
@@ -1516,20 +1530,24 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		http.Error(w, "The page has no WebSocket", http.StatusGone)
 		return
 	}
-	if q.connSt != nil {
-		// The body of a large file needs a long time, and other actions can run meanwhile. A
-		// usual form needs no second read of the store.
-		if strings.HasPrefix(ct, "multipart/form-data") && (time.Since(q.opened) > quickBody || savesOf(q.groupID).Load() != q.saves) {
-			h.takeChanges(q.connSt)
-		}
-	} else if !q.open() {
+	limitTime(w, r, false) // until the answer, see answerAction
+	// Only now, because other actions can run while the body arrives.
+	if !q.open() {
+		limitTime(w, r, true)
 		removeKeptUploads(uploadRegistry, false)
 		return
 	}
 
+	if kept != nil {
+		kept.final = true
+	}
 	p := livePage{
-		connState: q.connSt, h: h, uploads: uploadRegistry,
+		connState: q.connSt, h: h, kept: kept, uploads: uploadRegistry,
 		userID: userID, path: r.URL.Path, opened: connectReq, request: r, browser: asked, w: w, waited: waited, beside: beside,
+		shows: sent.shows, since: q.since,
+	}
+	if sent.hasShows && token.id != "" {
+		p.tab = h.tabOf(token, v)
 	}
 	if beside != nil {
 		waited.request, waited.opened = r, connectReq

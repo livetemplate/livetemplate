@@ -233,7 +233,7 @@ The audit of 2026-12-24 divided M4 into [M4a](m4a.md) and [M4b](m4b.md). Their p
 
 | Repo | Refactor | Goes away |
 |---|---|---|
-| core | One function for a message from WebSocket or HTTP. A reply belongs to its action. A one-time message. One reason for each `Mount`. | Success replies to actions that nobody handles, and messages parked between two connections |
+| core | One function for a message from WebSocket or HTTP. A reply belongs to its action. A one-time message. One reason for each `Mount`. A page works only for the session that it came from ([M5k](m5k.md)). | Success replies to actions that nobody handles, and messages parked between two connections |
 | client | Events as lists of rules. The connection as one value. One way to send. | The code that guesses bound fields, a connection spread over 27 fields, and names that never worked |
 | lvt | Toasts as one-time messages. The server names the next page after a delete. | 150 lines of script in generated pages, and the hidden JSON of toasts |
 | handcar | One-time messages for scroll, focus and pulse. The reply confirms an edit. | 9 state fields that meant "do this once", and the numbers that guard the editor and the draft |

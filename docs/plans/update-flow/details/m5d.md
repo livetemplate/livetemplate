@@ -204,10 +204,10 @@ Already decided, and not open here: the client saves no click (question 4 of [m5
 17. The client sends one action, and then waits for its answer before the next one. A request with a file goes beside this line, and so does the request for the full page.
     - because: two requests at the same moment can lose a change and can arrive in the wrong order (ran). M5b decision 10 needs this
     - alternative: core puts the requests in order | because: two servers with one store cannot do it without a common lock
-    - Chrome sends a request a second time by itself, if the connection closes without one byte of an answer. Before an action over HTTP runs, core sends the status 103 against this. In a trial over HTTP/2, 72 of 72 requests ran two times without it, and one time with it (ran)
-      - Core follows `Unwrap` to the innermost writer. It sends 103 only if this writer has `SetReadDeadline`, and not over HTTP/1.0 | because: other ways turned 303, 404 and 204 into 200 behind some middleware (ran in the audit of M5f)
-      - No proxy except the one of Go ran (open). If one breaks the answer, 103 goes, and the second run is a known gap
-      - Decision 14 of [M5b](m5b.md) has the tests, and the core part of M5b Phase E builds it. The client needs no code
+    - Chrome sends a request again by itself, if the connection closes without one byte of an answer. Against this, each action has a number: the client sends `X-Lvt-N` also without a WebSocket. A repeat then gets the answer of the first run
+      - because: one click ran up to 3 times without it, and one time with it (ran, Chrome 159)
+      - Decision 14 of [M5b](m5b.md) has the rules and the gaps, and its [Contract](m5b.md#contract) has the headers. The core part of M5b Phase E builds it
+      - alternative: the status 103, which needs no code in the client | because: some versions of nginx hang with it, and HAProxy 2.4 lost data (ran)
     - A saved text that still waits in the line goes away, when a newer text of the same field comes
     - If the server refuses an action, the line goes on. If the network gives no answer, the action gets "No answer", and all behind it "Not sent"
 18. The answer in two pieces moves to [the release after M5](#for-the-release-after-m5) (owner, 2026-12-30). In M5, an action over HTTP that calls `Async` gets one answer, when the work is complete ([M5b](m5b.md), decision 15). The JSON request for the first tree works this way already.

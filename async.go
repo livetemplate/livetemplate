@@ -21,8 +21,10 @@ type asyncContinuation struct {
 //   - If the action returns an error, work does not start.
 //
 // Call it in an action, in the method for the end of an upload, in OnConnect or in Mount. In
-// every other place, and in an action over HTTP, core does not start work, and the log has a
-// warning.
+// every other place, core does not start work, and the log has a warning.
+//
+// If the page has no WebSocket, the answer to the action waits for work and apply, and has the
+// result. apply can then use Redirect, SetCookie and SetFlash of ctx.
 //
 // In Mount, it loads slow data after the browser shows the page. Mount needs no guard: if it runs
 // again, its last run decides which work counts. A page load of a browser starts no work, because

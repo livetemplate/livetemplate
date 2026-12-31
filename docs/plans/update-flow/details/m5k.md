@@ -2,7 +2,7 @@
 
 Each end of a session gives the browser a new random name, and a page works only for the session that it came from. What core forgets to clean then has an old name, and the next person cannot reach it. The owner's short page is [m5k.md](../m5k.md).
 
-**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phase A is done too. Next: Phase B.
+**State:** Done: two trials in copies, and an attack on the second one. The owner said yes on 2026-12-30. Phases A and B are done too. Next: Phase C.
 
 Each statement has a mark. (ran): a test shows it. (read): only the code or a text shows it. (open): nobody tested it.
 
@@ -13,7 +13,7 @@ Words: the **session** is one person at one browser, from one sign-out to the ne
 | Phase | What | Repository | Waits for | Done |
 |---|---|---|---|---|
 | A | The cookie, the stamp and the hook | core | nothing | ☑ |
-| B | The client loads an old page again, and the tabs tell each other | client | nothing. It comes out together with A | ☐ |
+| B | The client loads an old page again, and the tabs tell each other | client | nothing. It comes out together with A | ☑ |
 | C | The last old rules go, and the join with the answers over HTTP | core, client | A, B | ☐ |
 | D | Our apps and the docs | lvt, docs | C | ☐ |
 | E | An attack by an agent that did not write it | all | D | ☐ |
@@ -92,6 +92,12 @@ Words: the **session** is one person at one browser, from one sign-out to the ne
 17. The end of a direct upload opens only in the session that began it. The hash of the session is in the seal.
     - alternative: compare the time of the upload with the mark, as before | because: this needs the store. Without any check, a file of an old client came to the next person (ran, attack)
 
+**The answers without a WebSocket (M5b)**
+
+18. The copy of a page and the kept answers of a tab have the session in their key. The next person with the ID of an old tab gets neither of them (ran).
+    - If the browser sends the request of a sign-out again, it still has the old cookie. It then gets the kept answer, with the new cookie | because: the answer 410 would lose the page after the sign-out. Only a request with the same cookies, number and address gets it (ran)
+    - The end of the session also ends work that an answer waits for (ran)
+
 ## The rules, and the attack that fails without each one
 
 I took away each rule alone, and each time the named test failed (ran). Only the row "The tabs tell each other" is from the second trial: a client without this rule, in Chrome.
@@ -115,13 +121,15 @@ I took away each rule alone, and each time the named test failed (ran). Only the
 | The flash of before the end | `TestEndSession_LateNews`, 47 cells | stays |
 | A new person without a sign-out | `TestSessionName_NobodyCalls`, `_OtherUserAtAPage` | stays |
 | The session is in the seal of an upload | `TestSessionName_DirectUpload` | stays |
+| The session is in the key of a tab over HTTP | `TestTabAfterSignOutOverHTTP` | stays |
+| A repeated sign-out gets its answer again | `TestRepeatedSignOut` | stays |
 | The mark of the stored fields | `TestEndSession` | goes |
 | Fields in other stores | `TestEndSession_OtherHandler` | goes |
 | The copy of the fields in memory | `TestEndSession_RememberedRecord` | goes |
 | A page whose save is refused | `TestEndSession_WithoutBroadcaster` | goes |
 | The hook looks for the groups | `TestSessionName_Hook`, `_HookAfterTheLogin` | goes |
 
-These are 22 rules, and 17 after Phase F. The code before M5k has 17 for the same work, and they do not see a person who changes without a call of `EndSession`. So M5k alone does not have fewer rules. It has fewer lines in core, and with Phase F it has fewer rules too.
+These are 24 rules, and 19 after Phase F. Two of them came with the answers over HTTP of M5b. The code before M5k has 17 for the same work, and they do not see a person who changes without a call of `EndSession`. So M5k alone does not have fewer rules. It has fewer lines in core, and with Phase F it has fewer rules too.
 
 ## Order
 
@@ -137,6 +145,7 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 | core | `end_session.go`, `page_id.go`, `connection.go`, `mount.go`, `run.go`, `posted.go`, `takeover.go`, `session_impl.go`, `internal/session/registry.go` | 1 to 8, 11, 13, 14 |
 | core | `auth.go` | 9, 14 |
 | core | `stored_record.go`, `direct_uploads.go` | 15 to 17 |
+| core | `http_tabs.go`, `kept_answers.go`, `http_work.go` | 18 |
 | core | `session_name_test.go` (new), `internal/twopeople/want_test.go` | all |
 | core | `docs/references/session.md`, `authentication.md`, `docs/design/CODE_STRUCTURE.md`, `CHANGELOG.md` | 1, 6 to 14 |
 | client | `transport/browser-session.ts` (new), `transport/page-token.ts`, `transport/websocket.ts`, `livetemplate-client.ts`, `dom/redact.ts` | 3, 6 to 8 |
@@ -161,9 +170,9 @@ M5k comes first, and M5i Phase F comes later. Phase F then deletes the last five
 
 - Audit: `onSessionEnded` in `livetemplate-client.ts`, and each user of `PageToken`.
 - Implementation: decisions 3 and 6 to 8. A page that never had a connection only connects again, without its stamp, so a page of a cache does not load for ever.
-- [ ] `npx jest` passes, with `tests/session-ended.test.ts`.
-- [ ] The bundle grows by at most 1.5 kB.
-- Learn.
+- [x] `npx jest` passes, with `tests/session-ended.test.ts`.
+- [x] The bundle grows by at most 1.5 kB. It grew by 0.7 kB.
+- Learn: a page whose load ended the session is right to stay, so the client must know the mark `~end`. Without it, the page loads again.
 
 ## Phase C: the join, and the old rules go
 

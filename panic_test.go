@@ -230,9 +230,9 @@ func TestPanicOfTheApp(t *testing.T) {
 		}, "SessionStore.Delete", ""},
 		{"List", func(b *causeBrowser) {
 			h := b.handler.(*liveHandler)
-			h.httpPages.Store("browser", &httpPage{page: h.config.Template.NewPage()})
+			tabsOfProcess.take(h.tabOf(pageToken{name: "page", id: "tab"}, visitor{groupID: "browser"}), 0, 0)
 			h.sweepStaleHTTPPages()
-			if _, ok := h.httpPages.Load("browser"); !ok {
+			if keptTabs(h)["browser"] == nil {
 				b.Error("the page of a browser is gone")
 			}
 		}, "SessionStore.List", ""},

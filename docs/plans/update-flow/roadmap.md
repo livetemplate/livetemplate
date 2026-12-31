@@ -240,6 +240,7 @@ A key is the name of a row in a list.
 ### M5: clicks, replies and the connection
 
 - Core: give each action a reply. Add one-time messages, for example "move the cursor to this field".
+- Core and client: after a sign-out, a page that is still open works no more for the next person at the same browser ([M5k](m5k.md)).
 - Client: divide the code for clicks and for the connection into stages. If the connection stops for a short time, save the click and send it later.
 - handcar: use the one-time messages, in place of counters in its data.
 - tinkerdown: delete its copy of the code for clicks, after the client can do this work.

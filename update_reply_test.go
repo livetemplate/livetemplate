@@ -5,28 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/livetemplate/livetemplate/internal/session"
 	"github.com/livetemplate/livetemplate/internal/upload"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
 
-// lostAnswer is a browser that is gone: no byte of the answer arrives.
-type lostAnswer struct{ http.ResponseWriter }
-
-func (lostAnswer) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
-
-func stepRequest(step int) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(fmt.Sprintf(`{"action":"show","data":{"step":%d}}`, step)))
+// stepRequest shows the step 0.
+func stepRequest() *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"show","data":{"step":0}}`))
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Group", "http")
@@ -44,146 +37,6 @@ func answer(t *testing.T, h http.Handler, r *http.Request) map[string]any {
 	}
 	return message
 }
-
-// showStep gives a step to the handler and returns the tree of the answer.
-func showStep(t *testing.T, h http.Handler, step int) map[string]any {
-	t.Helper()
-	tree, _ := answer(t, h, stepRequest(step))["tree"].(map[string]any)
-	return tree
-}
-
-// TestLostHTTPAnswer: the browser did not get an answer. So the next one has the
-// full page, and not the changes to a page that the browser does not show.
-func TestLostHTTPAnswer(t *testing.T) {
-	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	h.ServeHTTP(lostAnswer{httptest.NewRecorder()}, stepRequest(1))
-
-	if tree := showStep(t, h, 1); tree["s"] == nil {
-		t.Errorf("the answer after a lost one is %v, want the full page", tree)
-	}
-	if tree := showStep(t, h, 1); len(tree) != 0 {
-		t.Errorf("the answer after the full page is %v, want no change", tree)
-	}
-}
-
-// TestLostHTTPAnswerBeforeAWaitingPost: a post that waits for the page while an
-// answer gets lost uses the new page too.
-func TestLostHTTPAnswerBeforeAWaitingPost(t *testing.T) {
-	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	entry, _ := h.(*liveHandler).httpPages.Load("http")
-
-	writing, goOn := make(chan struct{}), make(chan struct{})
-	var all sync.WaitGroup
-	all.Go(func() {
-		h.ServeHTTP(slowLostAnswer{lostAnswer{httptest.NewRecorder()}, writing, goOn}, stepRequest(1))
-	})
-	<-writing // the first post holds the page
-	entry.(*httpPage).lastAccessed.Store(0)
-	second := httptest.NewRecorder()
-	all.Go(func() { h.ServeHTTP(second, stepRequest(1)) })
-	for entry.(*httpPage).lastAccessed.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	close(goOn)
-	all.Wait()
-	if !strings.Contains(second.Body.String(), `"s":[`) {
-		t.Errorf("the waiting post got %s, want the full page", second.Body)
-	}
-}
-
-// TestReloadDoesNotWaitForAPost: a post holds the page while it writes to a slow
-// browser. A page load of the same user does not wait for it.
-func TestReloadDoesNotWaitForAPost(t *testing.T) {
-	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	writing, goOn := make(chan struct{}), make(chan struct{})
-	var post sync.WaitGroup
-	post.Go(func() {
-		h.ServeHTTP(slowLostAnswer{lostAnswer{httptest.NewRecorder()}, writing, goOn}, stepRequest(1))
-	})
-	<-writing
-	loaded := make(chan struct{})
-	go func() {
-		defer close(loaded)
-		r := stepRequest(0)
-		r.Method = http.MethodGet
-		h.ServeHTTP(httptest.NewRecorder(), r)
-	}()
-	select {
-	case <-loaded:
-	case <-time.After(5 * time.Second):
-		t.Error("the page load waits for the post")
-	}
-	close(goOn)
-	post.Wait()
-	<-loaded
-}
-
-type slowLostAnswer struct {
-	lostAnswer
-	writing, goOn chan struct{}
-}
-
-func (s slowLostAnswer) Write(b []byte) (int, error) {
-	close(s.writing)
-	<-s.goOn
-	return s.lostAnswer.Write(b)
-}
-
-type leaveController struct {
-	stepController
-	arrived chan struct{}
-}
-
-// Leave ends when the browser is gone.
-func (c leaveController) Leave(s stepState, ctx *Context) (stepState, error) {
-	close(c.arrived)
-	<-ctx.Done()
-	return steps[1], nil
-}
-
-// TestBrowserLeavesDuringAPost: net/http takes a small answer into its buffer
-// without an error also when the browser is gone. Only the context tells it.
-func TestBrowserLeavesDuringAPost(t *testing.T) {
-	c := leaveController{arrived: make(chan struct{})}
-	_, _, h := setupTopicServerH(t, c, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	ended := make(chan error, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen := &writeErrors{ResponseWriter: w}
-		h.ServeHTTP(seen, r)
-		ended <- seen.err
-	}))
-	defer srv.Close()
-	showStep(t, h, 0)
-
-	ctx, leave := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(`{"action":"leave"}`))
-	req.Header = stepRequest(0).Header
-	go func() { <-c.arrived; leave() }()
-	if res, err := http.DefaultClient.Do(req); err == nil {
-		_ = res.Body.Close()
-		t.Fatal("the browser got an answer")
-	}
-	t.Logf("Write returned the error %v", <-ended)
-	if tree := showStep(t, h, 1); tree["s"] == nil {
-		t.Errorf("the answer after a lost one is %v, want the full page", tree)
-	}
-}
-
-type writeErrors struct {
-	http.ResponseWriter
-	err error
-}
-
-func (w *writeErrors) Write(b []byte) (int, error) {
-	n, err := w.ResponseWriter.Write(b)
-	w.err = errors.Join(w.err, err)
-	return n, err
-}
-
-func (w *writeErrors) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // frames is a socket that keeps what core writes.
 type frames struct{ all []map[string]any }
@@ -353,7 +206,7 @@ func TestErrorsIsAnObject(t *testing.T) {
 	got["a refusal"] = tab.next(t, "a refusal")
 	delete(got["a refusal"]["meta"].(map[string]any)["errors"].(map[string]any), "_general")
 
-	get := stepRequest(0)
+	get := stepRequest()
 	get.Method = http.MethodGet
 	got["the first tree over HTTP"] = answer(t, h, get)
 
@@ -404,156 +257,4 @@ func TestPushHasNoMeta(t *testing.T) {
 	tab.send(t, "feed", nil)
 	tab.next(t, "the action")
 	check("the event of a stream", "5")
-}
-
-type reloadState struct {
-	Name string `lvt:"persist"`
-	Open bool
-}
-
-type reloadController struct{}
-
-func (reloadController) Open(s reloadState, _ *Context) (reloadState, error) {
-	s.Open = true
-	return s, nil
-}
-
-// TestReloadOverHTTPStartsANewPage: after a reload, the browser has the page of
-// the GET, and not the last answer to a post. This is also true for an app that
-// keeps a field in the session.
-func TestReloadOverHTTPStartsANewPage(t *testing.T) {
-	_, _, h := setupTopicServerH(t, reloadController{}, AsState(&reloadState{}), `<p>{{if .Open}}open{{else}}closed{{end}}</p>`,
-		WithAuthenticator(headerGroupAuth{}), WithSessionStore(NewMemorySessionStore()))
-	do := func(method string) map[string]any {
-		r := stepRequest(0)
-		r.Method, r.Body = method, io.NopCloser(strings.NewReader(`{"action":"open"}`))
-		tree, _ := answer(t, h, r)["tree"].(map[string]any)
-		return tree
-	}
-	do(http.MethodGet)
-	do(http.MethodPost)
-	if tree := fmt.Sprint(do(http.MethodGet)); !strings.Contains(tree, "closed") {
-		t.Fatalf("the reload shows %s", tree)
-	}
-	if tree := fmt.Sprint(do(http.MethodPost)); !strings.Contains(tree, "open") {
-		t.Errorf("the page shows closed, and the answer to the action is %s", tree)
-	}
-}
-
-// TestAPageLoadFreesTheOldCopy: after a GET nobody needs the page that the last post
-// kept, so the server does not keep its tree. The address of a page can look like a file.
-func TestAPageLoadFreesTheOldCopy(t *testing.T) {
-	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	for _, path := range []string{"/", "/files/app.js"} {
-		showStep(t, h, 1)
-		get := stepRequest(0)
-		get.Method, get.URL.Path = http.MethodGet, path
-		answer(t, h, get)
-		entry, _ := h.(*liveHandler).httpPages.Load("http")
-		if entry.(*httpPage).page.copy != nil {
-			t.Errorf("%s: the server keeps the tree of a page that no browser shows", path)
-		}
-		if tree := showStep(t, h, 1); tree["s"] == nil {
-			t.Errorf("%s: the answer after the reload is %v, want the full page", path, tree)
-		}
-	}
-}
-
-// TestPostDuringAPageLoad: the browser shows the page of the GET at the end, so the
-// post that ran at the same time must not be the base of the next answer.
-func TestPostDuringAPageLoad(t *testing.T) {
-	c := &slowMountController{arrived: make(chan struct{}), goOn: make(chan struct{})}
-	_, _, h := setupTopicServerH(t, c, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	loaded := make(chan struct{})
-	go func() {
-		defer close(loaded)
-		get := stepRequest(0)
-		get.Method = http.MethodGet
-		answer(t, h, get)
-	}()
-	<-c.arrived
-	showStep(t, h, 1)
-	close(c.goOn)
-	<-loaded
-	if tree := showStep(t, h, 1); tree["s"] == nil {
-		t.Errorf("the answer after the page load is %v, want the full page", tree)
-	}
-}
-
-type slowMountController struct {
-	stepController
-	arrived, goOn chan struct{}
-}
-
-func (c *slowMountController) Mount(s stepState, ctx *Context) (stepState, error) {
-	if ctx.IsInitialMount() {
-		close(c.arrived)
-		<-c.goOn
-	}
-	return s, nil
-}
-
-// TestSocketStartsANewPage: the first tree of a socket is a new page. When the socket
-// is gone again, the next post has the full page.
-func TestSocketStartsANewPage(t *testing.T) {
-	srv, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	openTab(t, srv, "/", "http")
-	if tree := showStep(t, h, 0); tree["s"] == nil {
-		t.Errorf("the answer after a socket is %v, want the full page", tree)
-	}
-}
-
-type redirectController struct{ stepController }
-
-func (redirectController) Done(_ stepState, ctx *Context) (stepState, error) {
-	return steps[1], ctx.Redirect("/done", http.StatusSeeOther)
-}
-
-// TestRedirectKeepsThePage: the browser throws the body of a redirect away. So the
-// change goes with the next answer.
-func TestRedirectKeepsThePage(t *testing.T) {
-	_, _, h := setupTopicServerH(t, redirectController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	r := stepRequest(0)
-	r.Body = io.NopCloser(strings.NewReader(`{"action":"done"}`))
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != http.StatusSeeOther || w.Body.Len() != 0 {
-		t.Errorf("status %d with the body %q, want a redirect without a body", w.Code, w.Body)
-	}
-	if tree := showStep(t, h, 1); tree["0"] != "b" {
-		t.Errorf("the next answer is %v, want the change of the title", tree)
-	}
-}
-
-// TestHTMLAnswerDropsThePage: a form sent without the client gets a full HTML page
-// with the errors. The browser then shows this page, so the next answer to the
-// client has the full page, also for a post that already waits.
-func TestHTMLAnswerDropsThePage(t *testing.T) {
-	_, _, h := setupTopicServerH(t, stepController{}, AsState(&stepState{}), stepPage, WithAuthenticator(headerGroupAuth{}))
-	showStep(t, h, 0)
-	entry, _ := h.(*liveHandler).httpPages.Load("http")
-	entry.(*httpPage).mu.Lock() // an earlier post holds the page
-	entry.(*httpPage).lastAccessed.Store(0)
-	waiting := make(chan map[string]any)
-	go func() { waiting <- answer(t, h, stepRequest(0)) }()
-	for entry.(*httpPage).lastAccessed.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("lvt-action=save"))
-	r.Header.Set("Accept", "text/html")
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("X-Group", "http")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "no name") {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-
-	entry.(*httpPage).mu.Unlock()
-	if tree, _ := (<-waiting)["tree"].(map[string]any); tree["s"] == nil {
-		t.Errorf("the waiting post got %v, want the full page", tree)
-	}
 }

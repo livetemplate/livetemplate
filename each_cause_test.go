@@ -1008,7 +1008,7 @@ const (
 	undeclared    = `nosuch: upload "nosuch" not configured`
 	mountFailed   = "Failed to initialize application state"
 
-	logAsyncInPost   = "WARN Async() calls are ignored on HTTP POST (Async requires a WebSocket connection) action="
+	logStreamInPost  = "WARN Stream() calls are ignored in an action over HTTP, because the page has no WebSocket action="
 	logAsyncInPush   = "WARN Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers) action="
 	logPublishInPush = "ERROR Publish calls inside a dispatched action are ignored (prevents broadcast storms) action="
 	logServesPanic   = "net/http: panic serving: boom"
@@ -1030,9 +1030,8 @@ const (
 	plainText      = " Content-Type=text/plain; charset=utf-8 X-Content-Type-Options=nosniff"
 )
 
-// eachCause is the table. The rules m and r are in the plan. Two faults of today show in many lines, and a later
-// phase repairs them. The page that hears a Publish saves its old "stored" again
-// (Phase C). An Async over HTTP never runs (Phase E).
+// eachCause is the table. The rules m and r are in the plan. One fault of today shows in many lines, and a later
+// phase repairs it: the page that hears a Publish saves its old "stored" again (Phase C).
 func eachCause() []cause {
 	generalError := func(text string) string { return firstValues + " general=" + text }
 	replyWithError := func(action, text string) string {
@@ -1053,12 +1052,12 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r6", name: "action", over: "HTTP", do: overHTTP(action("act")), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema"},
-			page:   "count=1 stored=1 synced=1 text=acted loading=false",
+			page:   "count=1 stored=1 synced=1 text=acted async loading=false",
 			answer: jsonReply,
 			this:   []string{`reply to "act": full page`},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		// The action runs on the page of the WebSocket.
 		{rule: "m7 r6", name: "action", over: onItsSocket, before: showErrors, do: besideSocket(action("act")), want: effects{
@@ -1106,14 +1105,14 @@ func eachCause() []cause {
 			this:   []string{`reply to "act": full page`, "push: synced=1", "push: text=heard"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		{rule: "m7 r6", name: "action", over: "form", do: asForm("act"), want: effects{
 			ran:    []string{mountOfPost, "guard act", "Act", "form schema"},
 			answer: backToPage,
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "act"},
+			log:    []string{logStreamInPost + "act"},
 		}},
 		{rule: "m7 r6", name: "action that calls TriggerAction", over: "socket", before: showErrors, do: onSocket(action("tell")), want: effects{
 			ran:   []string{"guard tell"},
@@ -1555,7 +1554,7 @@ func eachCause() []cause {
 			this:   []string{refusal("photo", "only for members")},
 		}},
 		{rule: "m7 r2", name: "form with a refused file", over: "HTTP", opts: onlyPDF, do: withFile("application/json"), want: effects{
-			ran:    []string{mountOfPost, "guard upload"},
+			ran:    []string{mountOfPost, "guard upload", mountOfPost},
 			page:   firstValues,
 			errors: wrongFormFile,
 			answer: jsonReply,
@@ -1563,7 +1562,7 @@ func eachCause() []cause {
 			other:  []string{"upload_progress"},
 		}},
 		{rule: "m7 r2", name: "form with a refused file", over: "form", opts: onlyPDF, do: withFile("text/html"), want: effects{
-			ran:    []string{mountOfPost, "guard upload"},
+			ran:    []string{mountOfPost, "guard upload", mountOfPost},
 			page:   firstValues,
 			answer: htmlPage,
 			this:   []string{"HTML"},
@@ -1583,7 +1582,7 @@ func eachCause() []cause {
 			other:  []string{"upload_progress"},
 		}},
 		{rule: "m7 r2", name: "file whose OnUpload asks for work", over: "HTTP", opts: streamed, do: withFile("application/json"), want: effects{
-			ran:    []string{mountOfPost, "guard upload", "OnUpload"},
+			ran:    []string{mountOfPost, "guard upload", "OnUpload", mountOfPost},
 			page:   firstValues,
 			answer: jsonReply,
 			this:   []string{`reply to "submit": full page`},
@@ -1606,12 +1605,12 @@ func eachCause() []cause {
 		}},
 		{rule: "m5 r6", name: "end of an upload", over: "HTTP", before: startHTTPUpload("photo"), do: endHTTPUpload, want: effects{
 			ran:    []string{mountOfPost, "guard upload_photo_complete", "UploadPhotoComplete"},
-			page:   "count=1 stored=1 synced=1 text=1 photo loading=false",
+			page:   "count=1 stored=1 synced=1 text=1 photo async loading=false",
 			answer: jsonReply,
 			this:   []string{`reply to "upload_photo_complete": full page`},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
-			log:    []string{logAsyncInPost + "upload_photo_complete"},
+			log:    []string{logStreamInPost + "upload_photo_complete"},
 		}},
 		{rule: "m5 r2", name: "end of an upload without a method", over: "socket", before: startSocketUpload("silent"), do: endSocketUpload, want: effects{
 			page:   firstValues + " name=too short",
@@ -1761,7 +1760,6 @@ func eachCause() []cause {
 			this:   []string{`reply to "__navigate__" (n=7): {photo: Mount failed} name= photo=Mount failed`},
 		}},
 		{rule: "m6", name: "link", over: "HTTP", do: overHTTP(action(actionNavigate)), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __navigate__ is only supported over WebSocket"},
 		}},
@@ -1802,7 +1800,6 @@ func eachCause() []cause {
 			this:   []string{`reply to "__full__": {` + errorList + "} full page"},
 		}},
 		{rule: "m4", name: "full page", over: "HTTP", do: overHTTP(action(actionFull)), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __full__ is only supported over WebSocket"},
 		}},
@@ -1823,7 +1820,6 @@ func eachCause() []cause {
 			this:   []string{"pong after 0s"},
 		}},
 		{rule: "m1", name: "ping", over: "HTTP", do: overHTTP(ping()), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{"action __ping__ is only supported over WebSocket"},
 		}},
@@ -1860,8 +1856,9 @@ func eachCause() []cause {
 		}},
 		{rule: "m7 r6", name: "rate limit", over: "HTTP", opts: oneMessage, before: overHTTP(action("showNameError")), do: overHTTP(action("sync")), want: effects{
 			ran:    []string{mountOfPost, "guard sync"},
+			page:   "count=0 stored=0 synced=1 loading=false",
 			answer: jsonReply,
-			this:   []string{`reply to "sync": synced=1 name=`},
+			this:   []string{`reply to "sync": full page`},
 			other:  []string{"push: synced=1"},
 			saved:  []string{"stored=0 synced=1"},
 		}},
@@ -1892,7 +1889,6 @@ func eachCause() []cause {
 			log:    []string{"WARN Failed to parse message error=" + unreadable},
 		}},
 		{rule: "m3", name: "message that cannot be read", over: "HTTP", do: overHTTP("nonsense"), want: effects{
-			ran:    []string{mountOfPost},
 			answer: "400" + noStore + plainText,
 			this:   []string{unreadable},
 		}},

@@ -15,11 +15,16 @@ const (
 	pageParam  = "lvt-page"   // in the address of a WebSocket and of a request for JSON
 	pageHeader = "X-Lvt-Page" // in a POST
 
-	// numberHeader has the number of an action in a POST. The client sends it only while
-	// its WebSocket is open. It says: answer on my WebSocket.
+	// numberHeader has the number of an action in a POST, see keptAnswer. Without showsHeader, it
+	// also says: my WebSocket is open, so answer there.
 	numberHeader = "X-Lvt-N"
 
-	// doneHeader is in the answer to such a POST if the action worked. The client needs it if
+	// showsHeader has the number of the last answer that the page shows, or 0. The client sends
+	// it with each POST while it has no WebSocket. If core has a copy of this page, the answer has
+	// only the changes from it. Else it has the full page.
+	showsHeader = "X-Lvt-Shows"
+
+	// doneHeader is in the answer to a POST with only numberHeader if the action worked. The client needs it if
 	// it loses the WebSocket with the update. Else the user believes that it failed.
 	doneHeader = "X-Lvt-Done"
 
@@ -134,20 +139,29 @@ func (t pageToken) opened() pageToken {
 	return t
 }
 
+// sentNumbers is what a POST says about the action and the page that sent it.
+type sentNumbers struct {
+	action   uint64 // see numberHeader, or 0
+	shows    uint64 // see showsHeader
+	hasShows bool   // so the page has no WebSocket, and its client knows the numbers of the answers
+}
+
 // takePageToken reads what a request says about its page, and returns the request without
-// it. So no code of the app sees it, also not in the address. number is 0 if the browser
-// wants the answer in the request itself.
-func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pageToken, number uint64) {
-	hasHeader := r.Header[pageHeader] != nil || r.Header[numberHeader] != nil
+// it. So no code of the app sees it, also not in the address.
+func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pageToken, sent sentNumbers) {
+	hasHeader := r.Header[pageHeader] != nil || r.Header[numberHeader] != nil || r.Header[showsHeader] != nil
 	hasParam := strings.Contains(r.URL.RawQuery, pageParam+"=") || strings.Contains(r.URL.RawQuery, waitParam+"=")
 	if !hasHeader && !hasParam {
-		return r, token, 0
+		return r, token, sent
 	}
 	text := ""
 	if r.Method == http.MethodPost || r.Method == http.MethodHead {
 		// Not in a GET, because fetch sends the header again when it follows a redirect.
 		text = r.Header.Get(pageHeader)
-		number, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
+		sent.action, _ = strconv.ParseUint(r.Header.Get(numberHeader), 10, 64)
+		var err error
+		sent.shows, err = strconv.ParseUint(r.Header.Get(showsHeader), 10, 64)
+		sent.hasShows = err == nil
 	}
 	ctx := r.Context()
 	if r.Header.Get(pageHeader) != "" {
@@ -167,6 +181,7 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		r.Header = maps.Clone(r.Header)
 		delete(r.Header, pageHeader)
 		delete(r.Header, numberHeader)
+		delete(r.Header, showsHeader)
 	}
 	if hasParam {
 		// A page load is a new page, also with an old address.
@@ -178,7 +193,7 @@ func (h *liveHandler) takePageToken(r *http.Request) (_ *http.Request, token pag
 		address.RawQuery = query
 		r.URL = &address
 	}
-	return r, parsePageToken(text, h.config.Template.name, mountPrefix(r)), number
+	return r, parsePageToken(text, h.config.Template.name, mountPrefix(r)), sent
 }
 
 type ofClientKey struct{}
