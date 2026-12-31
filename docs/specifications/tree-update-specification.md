@@ -262,6 +262,24 @@ If the template has an error in an update that is no reply, the server sends:
 3. If no action caused the error, a server MUST send the message only one time, until an update of this page works again.
 4. After such an error in the result of `Async`, an update with the last correct data follows, so that `.lvt.Pending` ends. If the template has an error with these data too, only the message comes.
 
+If the method redirects, the server sends the address of the new page. `"location"` is always the first field:
+
+```json
+{ "location": "/products", "done": true, "answers": 7, "flash": "success=Deleted&success=5", "replace": true }
+```
+
+| Field | When it is there | Meaning |
+|---|---|---|
+| `"location"` | always | The address. A receiver resolves it against the address of the page. It MUST open the result as it is, because a path can start with `//` |
+| `"done"` | always | The method worked. `false` does not say that the server stored nothing |
+| `"answers"` | on a WebSocket, for an action, a link, the end of an upload or a later result | The number of the action. A push, a remount and a tab sync have none |
+| `"flash"` | on a WebSocket, if the next page must show a flash | The value of the cookie `lvt-flash`. The receiver writes it when it opens the address, with `path=/`, `max-age=10` and `samesite=lax` |
+| `"replace"` | if `Mount` or `OnConnect` redirects | Back MUST NOT open this page again |
+
+A redirect has no `"place"`, and the receiver does not count it. If it is the first message of a connection, no tree follows. The server then closes with code 1000, and the receiver MUST NOT connect again.
+
+Over HTTP, the client gets the same body with status 200. The headers `X-Lvt-Location` and `X-Lvt-Done` have the address and `"done"`. The answer sets the cookie itself.
+
 If the server refuses the start of an upload, the answer has one entry for all files of the choice:
 
 ```json
@@ -279,11 +297,11 @@ If the server refuses the start of an upload, the answer has one entry for all f
 Each message with a full tree has `"wire"`, the number of the message format:
 
 ```json
-{ "tree": { "s": ["<p>", "</p>"], "0": "Hello" }, "meta": { "success": true, "errors": {} }, "wire": 4 }
+{ "tree": { "s": ["<p>", "</p>"], "0": "Hello" }, "meta": { "success": true, "errors": {} }, "wire": 5 }
 ```
 
 Rules:
-1. The client sends its own number with each `__ping__`: `{"action":"__ping__","data":{"wire":4}}`.
+1. The client sends its own number with each `__ping__`: `{"action":"__ping__","data":{"wire":5}}`.
 2. When the numbers differ, or a side sends none, the other side writes one warning: the server for each connection, the client for each page. The connection stays open.
 3. The number goes up only when an older client or an older server cannot read a changed message. A release does not change it. An older client ignores a field that it does not know, such as `"reset"`, so such a field does not change the number.
 

@@ -3,18 +3,14 @@ package livetemplate
 import (
 	"context"
 	"fmt"
-	"html"
 	"log/slog"
 	"net/http"
 	neturl "net/url"
-	"path"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/livetemplate/livetemplate/internal/jsonutil"
 	"github.com/livetemplate/livetemplate/internal/uploadtypes"
 )
 
@@ -128,13 +124,10 @@ type Context struct {
 // Context share it. It has one pointer in Context for all its fields, because a
 // larger Context makes each copy larger, and each action makes about nine copies.
 type contextShared struct {
-	inGuard      bool    // WithActionGuard runs, or Mount refused the action
-	inRequest    bool    // of HTTP, see calledInRequest
-	beforeAction bool    // Mount runs for an action over HTTP
-	sendsTo      *string // that Mount called Redirect with this address
-	redirected   uint16  // the status that Redirect wrote, or 0
-	canRenew     bool    // the WebSocket of the page can show a redirect to its own path
-	renew        *renewal
+	inRequest    bool // of HTTP, see calledInRequest
+	beforeAction bool // Mount runs for an action over HTTP
+	hasHandler   bool // the handler writes the answer, so Redirect only notes the address
+	to           *redirect
 	resets       fieldResets
 
 	// ended says that the method returned and core took its work. What a result of Async
@@ -171,11 +164,11 @@ func (s *contextShared) isLate(call lateCall) bool {
 }
 
 // takeLate takes what the result of an Async or a Stream asked for with the Context of the
-// method. Core does only ResetField. The log has the other calls if the result worked: after
+// method. Core does only ResetField and Redirect. The log has the other calls if the result worked: after
 // an error, nothing that it asked for happens.
-func (s *contextShared) takeLate(worked bool) (resets []string) {
+func (s *contextShared) takeLate(worked bool) (resets []string, to *redirect) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
 	for call, name := range lateCalls {
 		if n := s.late[call].Swap(0); n > 0 && worked {
@@ -184,7 +177,8 @@ func (s *contextShared) takeLate(worked bool) (resets []string) {
 				slog.Int("dropped", int(n)))
 		}
 	}
-	return s.resets.take()
+	to, s.to = s.to, nil
+	return s.resets.take(), to
 }
 
 // Value gives Reads and Changed the page of the method. For each other key, it is the Value
@@ -429,11 +423,6 @@ func withoutBody(r *http.Request) *http.Request {
 	return c
 }
 
-// didRedirect reports whether Redirect wrote the response.
-func (c *Context) didRedirect() bool {
-	return c.shared != nil && c.shared.redirected != 0
-}
-
 // IsHTTP reports whether ctx can write the HTTP response: in an action that
 // arrived as an HTTP POST, and in Mount on a page load (IsInitialMount). If the
 // page has no WebSocket, also in the result of an Async of this action. Then
@@ -490,200 +479,6 @@ func (c *Context) GetCookie(name string) (*http.Cookie, error) {
 		return nil, ErrNoHTTPContext
 	}
 	return c.r.Cookie(name)
-}
-
-// Redirect sends an HTTP redirect response.
-//
-// The target may be an absolute-path reference ("/dashboard") or a relative
-// reference — including a bare segment ("dashboard"), dot forms (".", "./settings",
-// "../list"), and the empty string. Relative references are emitted
-// as-is in the Location header so the browser resolves them against its own
-// (un-stripped) request URL — this lets a recipe mounted behind
-// http.StripPrefix redirect back to its own mount without knowing the prefix.
-// The empty string means "reload self": Redirect("", http.StatusSeeOther) is
-// the canonical POST-Redirect-GET target for a recipe's own mount. This assumes
-// a trailing-slash mount — the canonical http.StripPrefix("/apps/login/", …)
-// pattern — because "" resolves to "./", the current directory. An exact-match
-// mount without a trailing slash (http.StripPrefix("/apps/login", …) serving
-// /apps/login) would resolve "./" to the parent path; mount with a trailing
-// slash to use the reload-self form.
-//
-// A flash set before the call shows on the page the redirect lands on.
-//
-// Returns ErrNoHTTPContext where IsHTTP is false, as on the WebSocket. In the Mount before an
-// action over HTTP, return this error too: core then refuses the action, and the browser loads url.
-// Returns ErrInvalidRedirectCode if code is not 3xx.
-// Returns ErrInvalidRedirectURL if the target carries a scheme or host, or is a
-// protocol-relative URL (open-redirect guards — see isValidRedirectURL).
-func (c *Context) Redirect(url string, code int) error {
-	if !c.IsHTTP() {
-		if c.shared != nil && c.shared.beforeAction {
-			to := url
-			c.shared.sendsTo = &to
-		}
-		return ErrNoHTTPContext
-	}
-	if code < 300 || code >= 400 {
-		return ErrInvalidRedirectCode
-	}
-	if !isValidRedirectURL(url) {
-		return ErrInvalidRedirectURL
-	}
-
-	if c.shared != nil {
-		c.shared.redirected = uint16(code)
-		if done := c.redirectClient(url, code); done {
-			return nil
-		}
-	}
-	c.writeRedirect(url, code)
-	return nil
-}
-
-// renewal is a redirect of a page with a WebSocket to its own path. The event loop shows the
-// page as after a new load, in the order of all other updates. If it cannot, write gives the
-// browser the redirect.
-type renewal struct {
-	to    *neturl.URL
-	write func()
-}
-
-// redirectClient does a redirect for the client in a way that keeps the flash and what the
-// user typed. A fetch follows a redirect with status 303 by itself, and so uses up the flash
-// before the browser shows the new page. The statuses 307 and 308 say that the browser sends
-// the form again, so they stay a real redirect.
-func (c *Context) redirectClient(url string, code int) bool {
-	if code < http.StatusMovedPermanently || code > http.StatusSeeOther || !isOfClient(c.r) {
-		return false
-	}
-	if url == "" {
-		url = relativeSelfReference(c.r)
-	}
-	at := addressOf(c.r)
-	to, err := at.Parse(url)
-	switch {
-	case err != nil:
-		return false
-	case to.Path == at.Path && c.shared.canRenew:
-		c.shared.renew = &renewal{to: to, write: func() { c.writeRedirect(url, code) }}
-	case to.Path == at.Path:
-		return false // the answer is the page that the user has, so the text in other forms stays
-	default:
-		c.setFlashCookie()
-		c.writeLocation(hexEscapeNonASCII(url))
-	}
-	return true
-}
-
-// writeLocation tells the client which page to load. The body has it too, because a proxy can
-// remove a header that it does not know.
-func (c *Context) writeLocation(to string) {
-	c.shared.redirected = http.StatusOK
-	sendAddress(c.w, to, !c.shared.inGuard)
-}
-
-func sendAddress(w http.ResponseWriter, to string, worked bool) {
-	w.Header().Set(locationHeader, to)
-	if worked {
-		w.Header().Set(doneHeader, "1")
-	}
-	startJSON(w)
-	body, _ := jsonutil.API.Marshal(redirectBody{to, worked})
-	if _, err := w.Write(body); err != nil {
-		slog.Warn("Failed to write redirect body", slog.String("component", "context"), slog.Any("error", err))
-	}
-}
-
-type redirectBody struct {
-	Location string `json:"location"` // the client looks for it at the start
-	Done     bool   `json:"done"`
-}
-
-func (c *Context) setFlashCookie() {
-	if c.flashSetter != nil {
-		setFlashCookie(c.w, c.flashSetter.getFlashValues())
-	}
-}
-
-func (c *Context) writeRedirect(url string, code int) {
-	c.setFlashCookie() // first, because the redirect writes the header
-	if strings.HasPrefix(url, "/") {
-		// Absolute-path target: unchanged behaviour. http.Redirect does not
-		// resolve absolute paths, so the stripped request path is irrelevant.
-		http.Redirect(c.w, c.r, url, code)
-	} else {
-		// Relative target: emit the reference RAW so the client resolves it
-		// against its effective (un-stripped) request URI. http.Redirect would
-		// resolve it server-side against the http.StripPrefix-stripped path —
-		// the bug we're avoiding. "" means "reload self": translate to
-		// "./<last-segment>" so the Location is non-empty (an empty Location
-		// breaks clients) and resolves back to the current URL.
-		target := url
-		if target == "" {
-			target = relativeSelfReference(c.r)
-		}
-		writeRelativeRedirect(c.w, c.r, target, code)
-	}
-}
-
-// relativeSelfReference returns "./<last-segment>", a relative reference a
-// browser resolves back to the request's own URL under a trailing-slash mount —
-// the StripPrefix-safe "reload self" target for a handler that cannot see the
-// prefix http.StripPrefix removed from r.URL.Path. Under an exact-match mount
-// without a trailing slash a browser resolves "./" to the parent path; see
-// Context.Redirect's doc for that caveat.
-func relativeSelfReference(r *http.Request) string {
-	_, last := path.Split(r.URL.EscapedPath())
-	return "./" + last
-}
-
-// writeRelativeRedirect emits target RAW in the Location header so the client
-// resolves it against its effective (un-stripped) request URI — http.Redirect
-// would instead resolve it server-side against the http.StripPrefix-stripped
-// path, the bug this avoids. It mirrors http.Redirect's method-aware tail.
-func writeRelativeRedirect(w http.ResponseWriter, r *http.Request, target string, code int) {
-	h := w.Header()
-	_, hadCT := h["Content-Type"]
-	h.Set("Location", hexEscapeNonASCII(target))
-	if !hadCT && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		h.Set("Content-Type", "text/html; charset=utf-8")
-	}
-	w.WriteHeader(code)
-	if !hadCT && r.Method == http.MethodGet {
-		if _, err := fmt.Fprintf(w, "<a href=\"%s\">%s</a>.\n", html.EscapeString(target), http.StatusText(code)); err != nil {
-			slog.Warn("Failed to write redirect body",
-				slog.String("component", "context"),
-				slog.Any("error", err))
-		}
-	}
-}
-
-// hexEscapeNonASCII percent-encodes bytes >= 0x80 so a relative Location value
-// stays within HTTP's ASCII header constraint. It mirrors the unexported
-// net/http helper http.Redirect applies to the absolute-path branch, and only
-// touches non-ASCII bytes — ASCII path delimiters ("/", ".", "?") are preserved,
-// unlike url.PathEscape which would mangle them.
-func hexEscapeNonASCII(s string) string {
-	const upperhex = "0123456789ABCDEF"
-	hasNonASCII := false
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			hasNonASCII = true
-			break
-		}
-	}
-	if !hasNonASCII {
-		return s
-	}
-	var b []byte
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c >= 0x80 {
-			b = append(b, '%', upperhex[c>>4], upperhex[c&0x0f])
-		} else {
-			b = append(b, c)
-		}
-	}
-	return string(b)
 }
 
 // WithHTTP returns a new Context with HTTP request/response.
@@ -909,9 +704,8 @@ type flashConfig struct {
 // A duration of 0 or less disables auto-expiry — the message behaves as if
 // FlashExpiry were not provided and persists until ClearFlash is called.
 //
-// Note: FlashExpiry has no observable effect on HTTP connections — HTTP
-// flash is inherently one-shot (per-request connSt is GC'd after the
-// handler returns) regardless of the expiry duration set here.
+// Without a WebSocket, the page shows a flash only one time, so the duration has an effect
+// only after a redirect: the page that opens keeps the time that is left.
 //
 // Example:
 //
@@ -950,9 +744,8 @@ func FlashExpiry(d time.Duration) FlashOption {
 // store is per-request, so flash is inherently one-shot regardless of
 // whether ClearFlash is called.
 //
-// Redirect note: a flash set before ctx.Redirect() shows on the page the
-// redirect lands on. A flash set after it is lost, because the response is
-// already written.
+// Redirect note: a flash that is set before or after ctx.Redirect() shows on the
+// page that opens. From a WebSocket, only a flash of the same method goes along.
 //
 // Common keys: "success", "error", "info", "warning"
 //

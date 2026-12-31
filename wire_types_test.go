@@ -62,7 +62,7 @@ var (
 		{send.Result{}, []string{"postedAction.Deliver"}},
 		{topicErrorEnvelope{Type: "error"}, []string{"liveHandler.sendTopicForbiddenEnvelope"}},
 		{pageError{Type: "error"}, []string{"writePageError"}},
-		{redirectBody{}, []string{"sendAddress"}},
+		{redirectBody{}, []string{"redirect.sendAddress", "livePage.sendRedirect"}},
 		{send.Pong{Pong: true}, []string{"socket.ping", "socket.pong", "socket.message"}},
 		{upload.UploadStartResponse{}, []string{"replyUploadStart", "pageRequest.startUpload"}},
 		{upload.UploadProgressMessage{Type: "upload_progress"}, []string{"liveHandler.handleUploadChunk", "liveHandler.reportProgress"}},

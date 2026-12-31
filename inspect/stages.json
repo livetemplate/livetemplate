@@ -141,7 +141,7 @@
      {"ID": "r1", "When": "No method has this name, and the name is not optional", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.noAction"}},
      {"ID": "r2", "When": "No method has this name, and the name is optional", "Then": "keep the old data. Save and publish nothing", "Code": {"File": "run.go", "Func": "livePage.noAction"}},
      {"ID": "r3", "When": "The app does not permit the action", "Then": "keep the old data and show an error", "Code": {"File": "run.go", "Func": "livePage.fail"}},
-     {"ID": "r4", "When": "The method opens a different page (only over HTTP)", "Then": "send the address and no tree. Save and publish the new data, but not if the method failed", "Code": {"File": "run.go", "Func": "livePage.runMethod"}},
+     {"ID": "r4", "When": "The method opens a different page", "Then": "send the address and no tree. Save and publish the new data, but not if the method failed", "Code": {"File": "run.go", "Func": "livePage.runMethod"}},
      {"ID": "r5", "When": "The method failed", "Then": "keep the old data, and give the error to the page or to the log", "Code": {"File": "run.go", "Func": "livePage.fail"}},
      {"ID": "r6", "When": "None of these", "Then": "use the new data. Save and publish it", "Code": {"File": "run.go", "Func": "livePage.runMethod"}}
     ]

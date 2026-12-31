@@ -2,6 +2,7 @@ package livetemplate
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/livetemplate/livetemplate/internal/send"
 )
 
 type fullState struct {
@@ -82,7 +85,7 @@ func TestFullPage(t *testing.T) {
 	sendWSAction(t, ws, actionFull, nil)
 	const html = `"s":["\u003cb\u003e","\u003c/b\u003e\u003ci\u003e","\u003c/i\u003e",""]`
 	full := read()
-	for _, part := range []string{html, `"0":"1","1":"1","2":{"0":"too short"`, `"wire":4`} {
+	for _, part := range []string{html, `"0":"1","1":"1","2":{"0":"too short"`, fmt.Sprintf(`"wire":%d`, send.Wire)} {
 		if !strings.Contains(full, part) {
 			t.Errorf("the full page has no %s: %s", part, full)
 		}

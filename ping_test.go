@@ -131,9 +131,9 @@ func TestWireNumber(t *testing.T) {
 		data          map[string]any
 	}{
 		{"the same number", "", map[string]any{"wire": send.Wire}},
-		{"another number", "client_format=5 server_format=4", map[string]any{"wire": send.Wire + 1}},
-		{"no number", `client_format="3 or older" server_format=4`, nil},
-		{"a text", `client_format="3 or older" server_format=4`, map[string]any{"wire": "4"}},
+		{"another number", fmt.Sprintf("client_format=%d server_format=%d", send.Wire+1, send.Wire), map[string]any{"wire": send.Wire + 1}},
+		{"no number", fmt.Sprintf(`client_format="3 or older" server_format=%d`, send.Wire), nil},
+		{"a text", fmt.Sprintf(`client_format="3 or older" server_format=%d`, send.Wire), map[string]any{"wire": "4"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var log syncBuffer

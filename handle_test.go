@@ -3192,10 +3192,6 @@ func TestRedirect_RelativeBranch(t *testing.T) {
 		if rec.Code != http.StatusSeeOther {
 			t.Errorf("code = %d, want %d", rec.Code, http.StatusSeeOther)
 		}
-		// The redirected flag must be set so http_page.go skips the PRG re-render.
-		if !ctx.didRedirect() {
-			t.Error("redirected flag not set after relative redirect")
-		}
 		// POST mirrors http.Redirect: no courtesy body, no Content-Type.
 		if rec.Body.Len() != 0 {
 			t.Errorf("POST redirect body = %q, want empty", rec.Body.String())

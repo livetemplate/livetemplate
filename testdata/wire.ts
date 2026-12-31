@@ -1,7 +1,7 @@
 // Made from the Go types of livetemplate, do not edit. In livetemplate:
 //   go test -run TestWireTypes . -update
 
-export const WIRE = 4;
+export const WIRE = 5;
 
 /** A node of the page, or one row of a list. */
 export interface TreeNode {
@@ -73,6 +73,9 @@ export interface PageError {
 export interface RedirectBody {
   location: string;
   done: boolean;
+  answers?: number;
+  flash?: string;
+  replace?: boolean;
 }
 
 export interface Pong {

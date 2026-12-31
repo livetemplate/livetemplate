@@ -507,6 +507,25 @@ func (tr *updateTrace) saysError(msg []byte, rule string, err error) {
 	tr.r.Note = "The template has an error. Core told the browser, and the page did not change."
 }
 
+// opens records the address that the browser gets in place of an update.
+func (tr *updateTrace) opens(msg []byte, transport string, err error) {
+	if tr == nil {
+		return
+	}
+	tr.result("r4", "")
+	tr.noMessage = true
+	tr.noChecks()
+	tr.r.Sizes, tr.r.Unchanged = noPart[[]inspect.Size](), noPart[int]()
+	tr.r.Number, tr.r.Verdict = noPart[int](), noPart[string]()
+	tr.data("encode", inspect.MessageData{Bytes: len(msg), Message: string(msg)})
+	if err != nil {
+		tr.r.Note = notSentNote
+		return
+	}
+	tr.data("down", inspect.WireData{Transport: transport, Bytes: len(msg), Message: string(msg)})
+	tr.r.Note = "The method opens a different page, so core sent an address and no update."
+}
+
 const notSentNote = "Core could not send the message."
 
 // send keeps the record, and then sends the message. In this sequence, an answer

@@ -855,7 +855,7 @@ The client holds the `disabled` and `aria-busy` attributes, so an update that la
 1. When no method fits and the page chose the name: keep the state, store the error `This action does not exist.` under `_general`, and write a line in the log. (`run.go :: livePage.noAction`)
 2. When no method fits and the name is optional: keep the state and store no error. The optional names are `submit`, `upload_<field>_complete` and the action of a push. A push then sends nothing. The name of a button in a `<form method="dialog">` is optional too. The client says it with `dialog`, and the server then also keeps the old errors, sends no change of the page, and makes no record.
 3. When the action guard returns an error: do not call the method, keep the state, and store the error under `_general`. (`run.go :: livePage.fail`)
-4. When the method called `ctx.Redirect`, only over HTTP: send the address and no tree. The returned state is saved, but not if the method also failed.
+4. When the method called `ctx.Redirect`: send the address and no tree. The returned state is saved, but not if the method also failed. After an error of a push, a `Stream`, a remount or a tab sync, nothing goes out. (`redirect.go`)
 5. When the method returns an error or panics: keep the state and store the error. A `FieldError`, a `MultiError`, or an error that wraps a map from field name to error gives one error for each field (`findFieldErrorMap`). Any other error goes under `_general`, also a `FieldError` that is wrapped in another error.
 6. Otherwise: the returned state becomes the session's state. The server saves it, and does the Publish, the Async and the streams that the method asked for.
 
@@ -1000,7 +1000,7 @@ Two senders do not use these rules. A form with a chosen file in a file input wi
 4. When no socket exists: do nothing.
 5. When the socket is not open: reconnect, with the reason `socket not open`.
 6. When the last ping still waits for its pong: do nothing.
-7. Otherwise: write `{"action":"__ping__","data":{"wire":4}}` to the socket and wait for `{"pong":true}`. The wait is half the interval, and at least 2 seconds. A write that throws reconnects with the reason `ping send threw`. A late pong reconnects with the reason `pong timeout`.
+7. Otherwise: write `{"action":"__ping__","data":{"wire":5}}` to the socket and wait for `{"pong":true}`. The wait is half the interval, and at least 2 seconds. A write that throws reconnects with the reason `ping send threw`. A late pong reconnects with the reason `pong timeout`.
 
 *Return rules: when a return starts a reconnect* (`setupVisibilityReconnect`).
 

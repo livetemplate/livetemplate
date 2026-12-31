@@ -8,7 +8,7 @@
         "O": [],
         "X": true
       },
-      "message": "{\"tree\":{\"0\":{\"s\":[\" multiple\"]},\"1\":{\"d\":[],\"s\":[\"\"]},\"s\":[\"\\u003cselect\",\"\\u003e\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "message": "{\"tree\":{\"0\":{\"s\":[\" multiple\"]},\"1\":{\"d\":[],\"s\":[\"\"]},\"s\":[\"\\u003cselect\",\"\\u003e\",\"\\u003c/select\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
       "html": "<select multiple></select>"
     },
     {

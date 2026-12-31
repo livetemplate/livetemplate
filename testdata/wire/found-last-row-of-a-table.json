@@ -11,7 +11,7 @@
           }
         ]
       },
-      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"]},\"s\":[\"\\u003ctable\\u003e\",\"\\u003c/table\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":4}",
+      "message": "{\"tree\":{\"0\":{\"d\":[{\"0\":\"a\",\"1\":\"text a\"}],\"m\":{\"idKey\":\"0\"},\"s\":[\"\\u003ctr data-key=\\\"\",\"\\\"\\u003e\\u003ctd\\u003e\",\"\\u003c/td\\u003e\\u003c/tr\\u003e\"]},\"s\":[\"\\u003ctable\\u003e\",\"\\u003c/table\\u003e\"]},\"meta\":{\"success\":true,\"errors\":{},\"capabilities\":[\"progressive_enhancement\"]},\"wire\":5}",
       "html": "<table><tr data-key=\"a\"><td>text a</td></tr></table>"
     },
     {

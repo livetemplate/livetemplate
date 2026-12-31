@@ -335,29 +335,36 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		} else {
 			s.keepFiles(p)
 		}
-		if p.outcome.renew != nil {
+		to := p.outcome.to
+		var address *url.URL
+		isOwn := false
+		if to != nil {
+			address, isOwn = to.isOwn(page.request)
+		}
+		if isOwn && !to.replaces && to.isForClient(page.request) {
 			posted := s.page.uploads
 			s.page.uploads = shown
 			var ok bool
-			if goOn, ok = s.renew(p, &page, cookies); ok {
+			if goOn, ok = s.renew(p, &page, address, cookies); ok {
 				return nil
 			}
 			s.page.uploads = posted
-			p.outcome.renew.write()
 		}
 		switch {
+		case to != nil: // this is the answer
+			p.answered = true
+			page.answerRedirect(p.turn, &p.outcome)
+			if p.isOver() { // the browser can have no answer, so its form ends here
+				p.onPage, p.turn.tr = true, nil
+				goOn = page.show(p.turn, &p.outcome)
+				break
+			}
+			// The old page stays open if the address is a download. The flash is in the cookie.
+			s.connSt.clearAllFlash()
+			page.start(p.turn, &p.outcome)
 		case p.outcome.isNotFound():
 			p.refused = true
 			s.page.behind = true
-		case p.outcome.redirected != 0: // this is the answer
-			p.answered = true
-			// The old page stays open if the address is a download. The flash is in the cookie.
-			s.connSt.clearAllFlash()
-			if p.isOver() { // the browser can have no answer, so its form ends here
-				goOn = page.show(p.turn, &p.outcome)
-			} else {
-				page.start(p.turn, &p.outcome)
-			}
 		default:
 			if s.connection.HasLeft() {
 				s.page.forget()                               // the browser can have lost messages, so it needs the full page
@@ -367,7 +374,7 @@ func (s *socket) posted(p *postedAction) (goOn bool) {
 		}
 		return nil
 	})
-	if p.fault == nil && !p.turn.noMethod && p.outcome.redirected == 0 && !p.outcome.reply.NoMethod {
+	if p.fault == nil && !p.turn.noMethod && p.outcome.to == nil && !p.outcome.reply.NoMethod {
 		s.h.leaveForm(s.token, &leftForm{
 			from: s.connection, owner: browserKey{s.groupID, s.userID}, login: loginOf(p.request), page: s.connSt.pageName, connSt: s.connSt, uploads: p.uploads, request: p.request.Context(),
 		}, before)
@@ -384,13 +391,13 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 	if s.survives(func() {
 		page, res := s.live, &p.outcome
 		s.keepFiles(p)
-		if res.redirected != 0 || p.refused { // this was the answer
+		if res.to != nil || p.refused { // this was the answer
 			page.start(p.turn, res)
 			return
 		}
 		if !res.reply.NoMethod {
 			s.connSt.clearAllFlash()
-			s.takeBeside(p.left, p.turn.msg.N)
+			res.to = s.takeBeside(p.left, p.turn.msg.N)
 			s.h.saveFields(context.Background(), s.connSt, nil) // the click saved all its fields later
 		}
 		goOn = page.show(p.turn, res)
@@ -404,8 +411,8 @@ func (s *socket) finish(p *postedAction) (goOn bool) {
 // is a turn of the loop, so no other update can come between the old page and the new one.
 // It returns false if the browser must load the page itself: the method signed the user in, or
 // the app counts its connections in OnConnect and OnDisconnect.
-func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok bool) {
-	to, st := p.outcome.renew.to, s.connSt
+func (s *socket) renew(p *postedAction, page *livePage, to *url.URL, cookies int) (goOn, ok bool) {
+	st := s.connSt
 	if s.connection.HasLeft() || len(p.w.Header()["Set-Cookie"]) != cookies || hasOnConnect(s.h.config.Controller) || !s.isStillUser(page.request) {
 		return true, false
 	}
@@ -428,8 +435,10 @@ func (s *socket) renew(p *postedAction, page *livePage, cookies int) (goOn, ok b
 			page.keep(fresh)
 			res = page.run(next)
 		}
-		if ok && res.redirected != 0 { // Mount wrote the answer
+		if ok && res.to != nil { // Mount redirects
+			res.to.answer(p.w, page.request, st, p.success) // before start, which takes the values of the request away
 			page.start(p.turn, &p.outcome)
+			page.dropWork(next, &res)
 			p.answered, p.outcome = true, res
 			st.connectKind = oldKind
 			return true, true
@@ -488,28 +497,31 @@ func (p *postedAction) runBeside(page *livePage, start any, token pageToken) {
 	limitTime(p.w, p.request, true)
 	res := &p.outcome
 	p.success = res.reply != nil && res.reply.Success
+	if res.to != nil {
+		page.answerRedirect(t, res)
+	}
 	p.left = &leftForm{
 		owner: browserKey{page.groupID, page.userID}, login: loginOf(p.request), page: page.pageName, connSt: page.connState, uploads: p.uploads, request: page.browser, asked: asked,
 	}
 	ended := t.end != nil && t.end.mark != 0 // the session, so the page of conn closes
 	switch {
-	case res.isNotFound():
+	case res.to == nil && res.isNotFound():
 		p.refused = true
 	case ended || page.over || conn.HasLeft():
 		p.endContext()
-		if res.redirected == 0 {
+		if res.to == nil {
 			h.leaveForm(token, p.left, fieldsOf(before))
 			h.answerUpdate(page, t, res)
 		}
 		return
-	case res.redirected == 0:
+	case res.to == nil:
 		p.left.changedBy(h, fieldsOf(before))
 		p.left.view, p.left.change, p.left.touched = view, view.changeTo(page.state), view.changeTo(before)
 		h.keepLeft(token, p.left, conn)
 	}
-	goesOn = res.redirected == 0 && !p.refused
+	goesOn = res.to == nil && !p.refused
 	p.folder.kept.Store(hasOwnFiles(p.uploads))
-	if p.refused || res.redirected == 0 {
+	if p.refused || res.to == nil {
 		p.answer(h)
 	}
 	t.endValues() // before the loop starts an Async

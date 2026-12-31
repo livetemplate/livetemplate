@@ -556,6 +556,7 @@ func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	lifecycleCtx = lifecycleCtx.WithFlashSetter(s.connSt)
 	lifecycleCtx = lifecycleCtx.WithSession(newLocalSession(s.h, s.groupID).of(s.connSt))
 	lifecycleCtx = lifecycleCtx.WithConnectKind(s.connSt.connectKind)
+	lifecycleCtx.shared.hasHandler = true
 	where := s.connSt.mountEnds()
 	if s.token.name == "" {
 		where = endsFields
@@ -575,6 +576,16 @@ func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 	s.h.endMount(&s.connSt.topics, true) // also after a refused topic, because the page stays open
 	s.h.startOver(s.connSt, before, end, false)
 	s.connSt.dropLate(lifecycleCtx)
+	if lifecycleCtx.shared.to != nil { // no page shows, so OnConnect does not run
+		logFailed(slog.LevelError, "Mount failed", err)
+		if err == nil {
+			s.connSt.state = newState
+			s.h.saveFields(ctx, s.connSt, nil)
+			s.h.processTopicPublishes(s.connection, lifecycleCtx.pendingTopicPublishes())
+		}
+		s.redirect(lifecycleCtx.shared.to, err == nil)
+		return nil, false
+	}
 	if err != nil {
 		// Non-TopicForbidden Mount error: genuine server fault → log and close
 		// (close unregisters the connection, which closes the WS).
@@ -634,6 +645,10 @@ func (s *socket) mount(ends **sessionEnd) (*Context, bool) {
 
 	// Schedule OnDisconnect call when WebSocket closes
 	s.atClose(func() { callOnDisconnect(s.h.config.Controller) })
+	if lifecycleCtx.shared.to != nil {
+		s.redirect(lifecycleCtx.shared.to, err == nil)
+		return nil, false
+	}
 	return lifecycleCtx, true
 }
 

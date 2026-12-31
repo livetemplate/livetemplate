@@ -121,12 +121,19 @@ func (a *causeApp) runs(ctx *Context, what string) {
 // errGuardPanics makes the guard panic.
 var errGuardPanics = errors.New("the guard panics")
 
+// errGuardAway makes the guard redirect.
+var errGuardAway = errors.New("the guard redirects")
+
 func (a *causeApp) Guard(ctx *Context) error {
 	a.runs(ctx, "guard "+ctx.Action())
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.refuse == errGuardPanics {
 		panic("boom")
+	}
+	if a.refuse == errGuardAway {
+		_, err := a.away(causeState{}, ctx, "away and fail")
+		return err
 	}
 	return a.refuse
 }
@@ -236,6 +243,8 @@ func (a *causeApp) Mount(s causeState, ctx *Context) (causeState, error) {
 	does := a.mount
 	a.mu.Unlock()
 	switch does {
+	case "away", "away and fail":
+		return a.away(s, ctx, does)
 	case "everything":
 		return a.everything(s, ctx, "mounted")
 	case "error":
@@ -386,6 +395,8 @@ func (a *causeApp) Load(s causeState, ctx *Context) (causeState, error) {
 	then := ctx.GetString("then")
 	result := func(s causeState, _ string) (causeState, error) {
 		switch then {
+		case "away", "away and fail":
+			return a.away(s, ctx, then)
 		case "error":
 			return s, errors.New("no result")
 		case "panic":
@@ -546,6 +557,11 @@ func (b *causeBrowser) head(w *httptest.ResponseRecorder) string {
 		return noAnswer
 	}
 	header := w.Result().Header
+	flash := ""
+	if cookies := header["Set-Cookie"]; len(cookies) == 2 && strings.HasPrefix(cookies[1], flashCookieName) {
+		flash, _, _ = strings.Cut(cookies[1], ";")
+		flash, header["Set-Cookie"] = " "+flash, cookies[:1]
+	}
 	for name, value := range map[string]string{"Vary": "Accept", "X-Livetemplate-Websocket": "enabled", "Set-Cookie": "livetemplate-id=browser"} {
 		if len(header[name]) != 1 || !strings.HasPrefix(header[name][0], value) {
 			b.Errorf("the header %s of an answer is %q", name, header[name])
@@ -560,7 +576,7 @@ func (b *causeBrowser) head(w *httptest.ResponseRecorder) string {
 		}
 		line += fmt.Sprintf(" %s=%s", name, value)
 	}
-	return line
+	return line + flash
 }
 
 // postForm sends a form as a browser without JavaScript does.
@@ -662,9 +678,9 @@ func readPage(message string) string {
 }
 
 type causeMessage struct {
-	Tree    map[string]any
-	Answers int
-	Meta    *struct {
+	redirectBody
+	Tree map[string]any
+	Meta *struct {
 		Success  bool
 		NoMethod bool
 		Action   string
@@ -705,6 +721,18 @@ func describe(message string) string {
 		return message
 	}
 	switch {
+	case m.Location != "":
+		line := "opens " + m.Location + number(m.Answers)
+		if m.Done {
+			line += " done"
+		}
+		if m.Replace {
+			line += " replace"
+		}
+		if m.Flash != "" {
+			line += " " + flashCookieName + "=" + m.Flash
+		}
+		return line
 	case m.UploadName != "" && len(m.Entries) == 1:
 		if m.Entries[0].Error != "" {
 			return fmt.Sprintf("upload %s: %s is refused: %s", m.UploadName, m.Entries[0].ClientName, m.Entries[0].Error)
@@ -732,7 +760,7 @@ func describe(message string) string {
 	return strings.TrimSpace(line + " " + strings.Join(m.values(), " "))
 }
 
-func number(n int) string {
+func number(n uint64) string {
 	if n == 0 {
 		return ""
 	}
@@ -1071,6 +1099,7 @@ func eachCause() []cause {
 			ran:    []string{mountOfPost, "guard leave"},
 			page:   "count=1 stored=1 synced=1 text=left loading=false",
 			answer: toNextPage,
+			this:   []string{"opens /next done"},
 			other:  []string{"push: synced=1", "push: text=heard"},
 			saved:  []string{"stored=1 synced=1"},
 		}},
@@ -1434,11 +1463,12 @@ func eachCause() []cause {
 		}},
 
 		// The method opens a different page.
-		{rule: "m7 r5", name: "redirect", over: "socket", before: showErrors, do: onSocket(action("leave")), want: effects{
-			ran:    []string{"guard leave"},
-			page:   generalError(noContext),
-			errors: "_general: " + noContext,
-			this:   []string{replyWithError("leave", noContext)},
+		{rule: "m7 r4", name: "redirect", over: "socket", before: showErrors, do: onSocket(action("leave")), want: effects{
+			ran:   []string{"guard leave"},
+			page:  "count=1 stored=1 synced=1 text=left loading=false",
+			this:  []string{"opens /next (n=7) done"},
+			other: []string{"push: synced=1", "push: text=heard"},
+			saved: []string{"stored=1 synced=1"},
 		}},
 		{rule: "m7 r4", name: "redirect", over: "HTTP", do: overHTTP(action("leave")), want: effects{
 			ran:    []string{mountOfPost, "guard leave"},

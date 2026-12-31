@@ -11,12 +11,15 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -279,6 +282,7 @@ type connState struct {
 	state        interface{}            // Typed state (cloned per session)
 	messages     map[string]string      // keys: field errors (plain) + flash (prefixed with "_flash:"); note: flashExpiry below uses bare keys (typed as flashKey)
 	uploadErrors map[string]string      // the part of messages that the last upload action set
+	fresh        []flashKey             // the flash that this turn set, for the message of a redirect
 	flashExpiry  map[flashKey]time.Time // keys: bare flash key WITHOUT "_flash:" prefix (typed flashKey, see comment above)
 	messagesMu   sync.RWMutex           // Mutex for thread-safe message access
 	groupID      string                 // Session/group ID for this connection
@@ -406,6 +410,7 @@ func (c *connState) setFlash(key, message string, expiry time.Duration) {
 	c.messagesMu.Lock()
 	defer c.messagesMu.Unlock()
 	c.messages[lvtcontext.FlashPrefix+key] = message
+	c.fresh = append(c.fresh, flashKey(key))
 	if expiry > 0 {
 		if c.flashExpiry == nil {
 			c.flashExpiry = make(map[flashKey]time.Time)
@@ -440,7 +445,7 @@ func (c *connState) clearAllFlash() {
 		}
 	}
 	// Drop the expiry map outright — matches the lazy-init pattern in setFlash.
-	c.flashExpiry = nil
+	c.flashExpiry, c.fresh = nil, c.fresh[:0]
 }
 
 // pruneExpiredFlash removes only flash messages whose expiry has
@@ -479,8 +484,10 @@ func (c *connState) pruneExpiredFlash() {
 	}
 }
 
-// getFlashValues returns all flash messages as url.Values for cookie encoding.
+// getFlashValues returns all flash messages as url.Values for cookie encoding. A key has a second
+// value if its message has a FlashExpiry: the seconds that are left.
 func (c *connState) getFlashValues() url.Values {
+	c.pruneExpiredFlash()
 	c.messagesMu.RLock()
 	defer c.messagesMu.RUnlock()
 	vals := url.Values{}
@@ -489,10 +496,50 @@ func (c *connState) getFlashValues() url.Values {
 	}
 	for k, v := range c.messages {
 		if strings.HasPrefix(k, lvtcontext.FlashPrefix) {
-			vals.Set(strings.TrimPrefix(k, lvtcontext.FlashPrefix), v)
+			key := strings.TrimPrefix(k, lvtcontext.FlashPrefix)
+			vals.Set(key, v)
+			if end, ok := c.flashExpiry[flashKey(key)]; ok {
+				vals.Add(key, strconv.Itoa(max(1, int(math.Ceil(time.Until(end).Seconds())))))
+			}
 		}
 	}
 	return vals
+}
+
+// flashOf reads one key of getFlashValues. left is 0 for a message that stays.
+func flashOf(values []string) (message string, left time.Duration) {
+	if len(values) > 1 {
+		seconds, _ := strconv.ParseUint(values[1], 10, 32) // the browser can send any text
+		left = time.Duration(seconds) * time.Second
+	}
+	return values[0], left
+}
+
+// newFlash starts a turn, see fresh.
+func (c *connState) newFlash() {
+	c.messagesMu.Lock()
+	defer c.messagesMu.Unlock()
+	c.fresh = c.fresh[:0]
+}
+
+// takeFlash takes the flash for the next page. It is what this turn set, or all.
+func (c *connState) takeFlash(all bool) url.Values {
+	vals := c.getFlashValues()
+	for key := range vals {
+		if all || slices.Contains(c.fresh, flashKey(key)) {
+			c.clearFlashKey(key)
+		} else {
+			delete(vals, key)
+		}
+	}
+	return vals
+}
+
+// flashEnds gives the end of each message with a FlashExpiry.
+func (c *connState) flashEnds() map[flashKey]time.Time {
+	c.messagesMu.RLock()
+	defer c.messagesMu.RUnlock()
+	return maps.Clone(c.flashExpiry)
 }
 
 // SetFlashCookie makes the next page that the browser loads show messages,
@@ -512,13 +559,27 @@ func SetFlashCookie(w http.ResponseWriter, messages map[string]string) {
 // shows and clears them. It does nothing when there are none.
 const flashCookieName = "lvt-flash"
 
+// maxCookie is how many bytes a browser takes for the name and the value of a cookie. It drops a
+// longer one.
+const maxCookie = 4096
+
+// flashText is the flash as the value of its cookie.
+func flashText(vals url.Values) string {
+	text := vals.Encode()
+	if size := len(flashCookieName) + len(text); size > maxCookie {
+		slog.Warn("The flash of a redirect is too long for a cookie, so the browser drops it",
+			slog.String("component", "live_handler"), slog.Int("bytes", size), slog.Int("max", maxCookie))
+	}
+	return text
+}
+
 func setFlashCookie(w http.ResponseWriter, vals url.Values) {
 	if len(vals) == 0 {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     flashCookieName,
-		Value:    vals.Encode(),
+		Value:    flashText(vals),
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -772,6 +833,7 @@ type pendingMessages struct {
 	// Field errors under their field, flash under FlashPrefix+key. setFlash
 	// rejects keys with ":", so no field name collides with the prefix.
 	messages map[string]string
+	expiry   map[flashKey]time.Time // see connState.flashExpiry
 }
 
 // browserKey is as near as core gets to one browser. An Authenticator can put several users
@@ -781,17 +843,15 @@ type browserKey struct{ groupID, userID string }
 // withHTTP gives ctx the HTTP request and response of an action, and the
 // template's TrustForwardedHeaders setting that SignIn reads.
 func (h *liveHandler) withHTTP(ctx *Context, w http.ResponseWriter, r *http.Request) *Context {
-	ctx.shared.inRequest = true
+	ctx.shared.inRequest, ctx.shared.hasHandler = true, true
 	return ctx.WithHTTP(w, r).withTrustForwardedHeaders(h.config.Template.config.TrustForwardedHeaders)
 }
 
-// parkPendingMessages keeps messages, which the caller must not change
-// afterwards (getMessages returns a fresh copy).
-func (h *liveHandler) parkPendingMessages(browser browserKey, messages map[string]string) {
-	if len(messages) == 0 {
+// parkPendingMessages keeps messages, which the caller must not change afterwards.
+func (h *liveHandler) parkPendingMessages(browser browserKey, entry *pendingMessages) {
+	if len(entry.messages) == 0 {
 		return
 	}
-	entry := &pendingMessages{messages: messages}
 	h.pendingMessages.Store(browser, entry)
 	time.AfterFunc(pendingMessagesTTL, func() {
 		h.pendingMessages.CompareAndDelete(browser, entry)
@@ -800,13 +860,12 @@ func (h *liveHandler) parkPendingMessages(browser browserKey, messages map[strin
 
 // parkPendingFlash parks the flash of a PRG GET.
 func (h *liveHandler) parkPendingFlash(browser browserKey, values url.Values) {
-	messages := make(map[string]string, len(values))
+	flash := &connState{messages: make(map[string]string, len(values))}
 	for key, vs := range values {
-		if len(vs) > 0 {
-			messages[lvtcontext.FlashPrefix+key] = vs[0]
-		}
+		message, left := flashOf(vs)
+		flash.setFlash(key, message, left)
 	}
-	h.parkPendingMessages(browser, messages)
+	h.parkPendingMessages(browser, &pendingMessages{messages: flash.messages, expiry: flash.flashExpiry})
 }
 
 func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState) {
@@ -814,9 +873,15 @@ func (h *liveHandler) takePendingMessages(browser browserKey, connSt *connState)
 	if !ok {
 		return
 	}
-	for key, message := range v.(*pendingMessages).messages {
-		if flashKey, isFlash := strings.CutPrefix(key, lvtcontext.FlashPrefix); isFlash {
-			connSt.setFlash(flashKey, message, 0)
+	parked := v.(*pendingMessages)
+	for key, message := range parked.messages {
+		if name, isFlash := strings.CutPrefix(key, lvtcontext.FlashPrefix); isFlash {
+			end, ends := parked.expiry[flashKey(name)]
+			if left := time.Until(end); !ends {
+				connSt.setFlash(name, message, 0)
+			} else if left > 0 {
+				connSt.setFlash(name, message, left)
+			}
 		} else {
 			connSt.setError(key, message)
 		}
@@ -989,9 +1054,8 @@ func (q *pageRequest) open() bool {
 	if flashCookie, err := r.Cookie(flashCookieName); err == nil && flashCookie.Value != "" {
 		if flashValues, err := url.ParseQuery(flashCookie.Value); err == nil {
 			for key, values := range flashValues {
-				if len(values) > 0 {
-					connSt.setFlash(key, values[0], 0)
-				}
+				message, left := flashOf(values)
+				connSt.setFlash(key, message, left)
 			}
 			h.parkPendingFlash(browserKey{groupID, q.userID}, flashValues)
 			connSt.carried = flashValues
@@ -1002,7 +1066,7 @@ func (q *pageRequest) open() bool {
 	if isNewSession || !isAssetRequest {
 		q.end = lifecycleCtx.shared.canEnd(h, connSt.mountEnds())
 		newState, err := connSt.reads.mount(h, typedState, lifecycleCtx, false)
-		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && !lifecycleCtx.didRedirect() {
+		if err == nil && len(lifecycleCtx.pendingAsync) > 0 && lifecycleCtx.shared.to == nil {
 			if q.isLoading = isPageLoad && connectsLater(r); !q.isLoading {
 				newState, err = lifecycleCtx.finishWork(connSt.reads.workContext(lifecycleCtx.Context, 0), newState)
 				connSt.isFull = true
@@ -1032,8 +1096,7 @@ func (q *pageRequest) open() bool {
 		connSt.dropLate(lifecycleCtx)
 		h.processTopicPublishes(nil, lifecycleCtx.pendingTopicPublishes())
 
-		// Mount redirected: the response is written, so nothing renders.
-		if lifecycleCtx.didRedirect() {
+		if q.answerRedirect(lifecycleCtx, nil) {
 			return false
 		}
 	}
@@ -1042,7 +1105,7 @@ func (q *pageRequest) open() bool {
 
 func (q *pageRequest) mountContext(connSt *connState, kind ConnectKind) *Context {
 	ctx := NewContext(q.r.Context(), "", q.query).withConnectRequest(q.connectReq)
-	ctx.shared.inRequest, ctx.shared.beforeAction = true, q.r.Method == http.MethodPost
+	ctx.shared.inRequest, ctx.shared.hasHandler, ctx.shared.beforeAction = true, true, q.r.Method == http.MethodPost
 	ctx.userID, ctx.groupID, ctx.connectKind = q.userID, q.groupID, kind
 	ctx.topicSub, ctx.flashSetter = q.h.topicSubscriberFor(nil, q.r, false), connSt
 	ctx.session = newLocalSession(q.h, q.groupID).of(connSt)
@@ -1087,13 +1150,8 @@ func (q *pageRequest) mountRefuses(hasSocket bool) bool {
 // refuse answers a request whose Mount failed. An action gets the answer of a page load.
 func (q *pageRequest) refuse(ctx *Context, err error) {
 	h, isAnswer := q.h, ctx.IsHTTP() || ctx.shared.beforeAction // the browser itself asks for an asset
-	if to := ctx.shared.sendsTo; to != nil {
-		ctx = h.withHTTP(ctx, q.w, q.r)
-		ctx.shared.inGuard = true
-		// With a different status, the browser could send the action to this page.
-		if ctx.Redirect(*to, http.StatusSeeOther) == nil && errors.Is(err, ErrNoHTTPContext) {
-			return
-		}
+	if ctx.shared.beforeAction && q.answerRedirect(ctx, err) {
+		return
 	}
 	notFound := isAnswer && errors.Is(err, ErrNotFound)
 	refused, isRefused := refusalOf(err)
@@ -1107,7 +1165,7 @@ func (q *pageRequest) refuse(ctx *Context, err error) {
 		logFailed(slog.LevelError, "Mount failed", err)
 	}
 	switch {
-	case ctx.didRedirect(): // the redirect is the response
+	case q.answerRedirect(ctx, err):
 	case notFound:
 		h.notFound(q.w, q.r)
 	case isRefused:
@@ -1275,7 +1333,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 	// action itself passes the guard again, by its own name, before it runs.
 	folder := &uploadFolder{files: h.tempFileManager} // for the files of this request, if UploadConfig.Dir is empty
 	if strings.HasPrefix(ct, "multipart/form-data") && len(h.config.UploadConfigs) > 0 {
-		if err, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); redirected {
+		if err, answered := h.guardUpload(w, r, connectReq, userID, groupID, "upload", nil); answered {
 			return
 		} else if errors.Is(err, ErrNotFound) {
 			h.notFound(w, r)
@@ -1321,6 +1379,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 
 	var msg message
 	var refusedFile error
+	var fileCtx *contextShared
 	if streamingRequest {
 		defer folder.endOfRequest()
 		streamCtx := NewContext(r.Context(), "", nil).withConnectRequest(connectReq)
@@ -1328,7 +1387,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		streamCtx = streamCtx.WithUserID(userID)
 		streamCtx = streamCtx.WithGroupID(groupID)
 		streamCtx = streamCtx.WithTopicSubscriber(h.topicSubscriberFor(nil, r, false))
-		streamCtx = h.withHTTP(streamCtx, w, r)
+		streamCtx, fileCtx = h.withHTTP(streamCtx, w, r), streamCtx.shared
 		streamCtx = streamCtx.WithUploads(uploadRegistry)
 		own := newLocalSession(h, groupID)
 		own.life.Store(h.life(groupID))
@@ -1467,7 +1526,7 @@ func (h *liveHandler) handleHTTP(w http.ResponseWriter, r *http.Request, token p
 		}
 		tr = tr.asks(msg, body, max(int(r.ContentLength), len(body)))
 		t := &turn{cause: causeAction, ctx: r.Context(), msg: msg, errs: fileErrors(refusedFile, httpUploadCompleteErrs), tr: tr}
-		t.msg.N = n
+		t.msg.N, t.ofFile = n, fileCtx
 		if httpUploadCompleteAction != "" {
 			t.cause = causeUpload
 			tr.kind("m5")
@@ -2203,8 +2262,6 @@ func (h *liveHandler) guardAction(ctx *Context) error {
 	if h.actionGuard == nil {
 		return nil
 	}
-	ctx.shared.inGuard = true
-	defer func() { ctx.shared.inGuard = false }()
 	if err := ctx.called("WithActionGuard", func() error { return h.actionGuard(ctx) }); err != nil {
 		return &actionRefusedError{err: err}
 	}

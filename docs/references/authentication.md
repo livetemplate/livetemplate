@@ -233,16 +233,16 @@ Default: 365 days (1 year)
 
 ## Context HTTP Methods
 
-The `*livetemplate.Context` provides HTTP-aware methods for authentication flows that need to set cookies or redirect users. These methods are available for HTTP POST actions but return `ErrNoHTTPContext` for WebSocket actions.
+The `*livetemplate.Context` has methods to set cookies and to open a different page. The cookie methods need an HTTP response, so they work in an action over HTTP and return `ErrNoHTTPContext` in an action over the WebSocket. `Redirect` works in both.
 
 ### Context Checking
 
 ```go
 func (c *AuthController) Login(state AuthState, ctx *livetemplate.Context) (AuthState, error) {
     if ctx.IsHTTP() {
-        // Can use SetCookie, Redirect, etc.
+        // Can use SetCookie, DeleteCookie and SignIn
     } else {
-        // WebSocket action - HTTP methods not available
+        // WebSocket action: only Redirect is available
     }
     return state, nil
 }
@@ -287,9 +287,8 @@ ctx.Redirect("/dashboard", http.StatusSeeOther) // 303
 ```
 
 The target may be an **absolute-path reference** (`/dashboard`) or a **relative
-reference** (`""`, `.`, `./settings`, `../list`). Relative references are
-emitted as-is in the `Location` header, so the browser resolves them against
-its own request URL.
+reference** (`""`, `.`, `./settings`, `../list`). Core sends a relative
+reference as it is, so the browser resolves it against its own address.
 
 **Redirecting to your own mount (recipes behind `http.StripPrefix`):** When a
 handler is mounted at a subpath via `http.StripPrefix("/apps/login/", handler)`,
@@ -325,13 +324,14 @@ ctx.Redirect("./settings", http.StatusSeeOther)     // OK (relative)
 ctx.Redirect("https://evil.com", http.StatusFound)  // Rejected (has scheme/host)
 ctx.Redirect("//evil.com", http.StatusFound)        // Rejected (protocol-relative)
 ctx.Redirect("/\\evil.com", http.StatusFound)       // Rejected (backslash bypass)
+ctx.Redirect(" //evil.com", http.StatusFound)       // Rejected (browsers remove the space)
 ```
 
 ### Error Types
 
 ```go
 var (
-    // Returned when HTTP methods are called from WebSocket actions
+    // Returned when a cookie method or a sign-in has no HTTP response, as on the WebSocket
     ErrNoHTTPContext = errors.New("HTTP methods require HTTP context")
 
     // Returned when Redirect is called with non-3xx status

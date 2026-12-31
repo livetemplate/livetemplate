@@ -24,15 +24,10 @@ var errNobodyWaits = errors.New("nobody waits for the result")
 // effect as over a WebSocket. The request still waits, so apply can also redirect and set a cookie.
 func (p *livePage) workInRequest(t *turn, res *outcome) {
 	ops := res.async
-	if len(ops) == 0 {
+	if len(ops) == 0 || res.to != nil {
 		return
 	}
 	res.async = nil
-	if res.redirected != 0 {
-		slog.Warn("Async() calls before a redirect are ignored over HTTP, because no page shows the result",
-			t.attrs(slog.Int("dropped", len(ops)))...)
-		return
-	}
 	p.h.warnOfWriteLimit(p.w, p.request)
 	page := &ops[0].from.page
 	page.wrote.Store(false)
@@ -47,16 +42,13 @@ func (p *livePage) workInRequest(t *turn, res *outcome) {
 		result := p.run(&turn{cause: causeAsync, ctx: t.ctx, msg: message{Action: t.msg.Action}, done: done})
 		from.applies.Store(false)
 		res.resets = append(res.resets, result.resets...)
-		if from.redirected != 0 {
-			res.redirected = from.redirected
+		if res.to = result.to; res.to != nil {
+			res.err, res.errs = result.err, result.errs
 			return
 		}
 	}
 	if page.wrote.Load() {
-		if err := p.refresh(t); isGone(err) {
-			res.redirected = http.StatusOK
-			sendAddress(p.w, hexEscapeNonASCII(p.ownAddress()), true)
-		}
+		res.to, _ = p.refresh(t)
 	}
 }
 

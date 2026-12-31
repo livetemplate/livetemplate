@@ -86,7 +86,7 @@ Inside Mount, `ctx.GetString("filter")` and friends return whatever was in `msg.
 
 ### Don't touch the URL yourself
 
-The client owns `pushState`. Mount must not redirect or rewrite paths in response to a `__navigate__` — doing so will desynchronize the browser URL from the server-side state. If you need to deny a navigation, return an error from Mount; the client surfaces it without committing the URL change.
+The client writes the address of the browser. To send the user to a different page, call `ctx.Redirect` in Mount. The browser then opens that page, and Back does not return to the link. To refuse a link, return an error from Mount. The client shows the error and does not change the address.
 
 ---
 

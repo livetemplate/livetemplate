@@ -295,8 +295,8 @@ func (s *socket) takeLeft() {
 
 // takeBeside changes the page as a form did whose method ran beside a click. If this is not the
 // change that the form made of its own page, both changed the same data, or core does not see
-// each change. Then Mount runs again and decides.
-func (s *socket) takeBeside(form *leftForm, n uint64) {
+// each change. Then Mount runs again and decides. It returns the address if Mount redirects.
+func (s *socket) takeBeside(form *leftForm, n uint64) (to *redirect) {
 	view, isOther := s.h.config.Template.viewOf(s.connSt.state), form.view.changeTo(s.connSt.state).overlaps(form.change)
 	fields, _ := s.fitting(form, true)
 	s.takeForm(form, fields)
@@ -313,10 +313,12 @@ func (s *socket) takeBeside(form *leftForm, n uint64) {
 	if isOther || !bytes.Equal(view.changeTo(s.connSt.state).message, form.change.message) {
 		again := &turn{msg: message{N: n}}
 		defer s.h.closeTabs(&again.end, s.groupID, s.connection)
-		if s.live.refresh(again) != nil {
+		var err error
+		if to, err = s.live.refresh(again); err != nil {
 			s.live.reads.failed(1) // so Mount runs again later
 		}
 	}
+	return to
 }
 
 // takeEnded takes over a form whose method ended after this WebSocket opened. If Mount loaded

@@ -3,7 +3,7 @@ package send
 // Wire is the number of the message format. The client gets it with testdata/wire.ts, and each
 // side writes a warning when the other has another one. Raise it by hand when a message changes
 // so that an older client or an older server cannot read it.
-const Wire = 4
+const Wire = 5
 
 // Outside is what an update changes outside the live part of the page.
 type Outside struct {

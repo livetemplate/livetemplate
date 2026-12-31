@@ -205,7 +205,7 @@ func (w *rightWorld) wantRefused(t *testing.T, how string) {
 		if wantStatus(t, how, got, res.StatusCode); got.body != text || got.status < 400 {
 			t.Errorf("%s: the form gets %d %q, a page load %d %q", how, got.status, got.body, res.StatusCode, text)
 		}
-	case got.status != http.StatusOK || got.header.Get(locationHeader) != location || got.header.Get(doneHeader) != "" || got.body != `{"location":"/login","done":false}`:
+	case got.status != http.StatusOK || got.header.Get(locationHeader) != location || got.header.Get(doneHeader) != "" || got.body != `{"location":"/login","done":false,"replace":true}`:
 		t.Errorf("%s: the client gets %d %s %v", how, got.status, got.body, got.header)
 	}
 	if saves, parts := w.c.saves.Load(), w.c.parts.Load(); saves != 0 || parts != 0 {

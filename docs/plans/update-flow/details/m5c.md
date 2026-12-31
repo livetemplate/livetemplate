@@ -20,7 +20,7 @@ These words have one meaning in this plan:
 
 ## State
 
-The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Next: Phase C.
+The owner answered the six questions and approved the short page on 2026-12-26. Done: the audit of the code (2026-12-25), with small trials in a copy of the branch of M5b. An older trial of the full step ran in Chrome on `m4b` and `m4a`. Its patches are outside the repository. A second agent tried to refute the plan (2026-12-25), with two more trials in Chrome. It changed decisions 3 to 7, 9, 10, 14 and 18, and what can start now. The answers changed decisions 8 to 14 and added 20 to 22, and no agent attacked these yet. Phases A and B are built, with the open points in the table. Of Phase C, core has the redirect for each cause (decisions 1, 2, 4 to 6, 8 and 15). Next: decision 3, then `ctx.Push`, then the client.
 
 | Phase | What | Repos | Waits for | Status |
 |---|---|---|---|---|
@@ -83,6 +83,9 @@ An audit on 2026-12-30 compared this plan with the code of that day, core `e1756
    - If the client is inside a page that it does not own, it does not follow a redirect in place of a first tree. It fires `lvt:error` with the code `redirect`
      - because: a person who only opens the page around the app would lose this page
      - alternative: compare the address with the page itself | because: two pages that send the user to each other then load for ever
+   - `Mount` before a POST stops the action only if it returns the error of `Redirect`. Otherwise the action runs, as in v0.39.12
+     - because: the `Mount` of a sign-in page redirects each person who is signed in, and the form "Sign out" can post to this page
+   - The server ends the connection with the code 1000, and not with 4001. The client must open the new address, and not its own page
    - `BeforeMount` has the same rule as `Mount`, and so has a run that a signal of [M5i](m5i.md) starts
    - because: today such a `Mount` returns an error, and the connection closes without a reason (ran before). The client then tries again and again (read)
 5. The flash goes with the redirect in the cookie `lvt-flash`, for 10 seconds as today. Over HTTP the server sets it, and scripts cannot read it. On a WebSocket the message has the text, and the client writes the cookie. Over HTTP, the result of an `Async` is in the same answer ([M5b](m5b.md), decision 15), so its redirect sets the cookie in the usual way.
@@ -261,10 +264,11 @@ Each phase starts with its audit, and changes this plan before the code. It ends
 - [ ] `TestEncodeRandom` passes with the new field, and `TestEncodeAllocs` with its old limit. `go test -run '^$' -bench 'CompositeUpdate$' -benchmem .` has the same number of allocations.
 - [ ] `TestEachCause` has the columns Redirect and Events of the [contract](#contract). Only these older lines change: the redirect over the WebSocket, and over HTTP the redirect and an error or a panic after it.
 - [ ] Only these older tests change: `TestRedirectKeepsThePage`, `TestRedirect_RelativeBranch`, "a page that redirects" of `TestBackGetsNoJSONFromTheCache`, and `TestUpdateResponse_JSONStructure` for the field `push`. In `Mount` before a POST, `IsHTTP` stays false, so `TestPageLoadMount_PostUnchanged` passes. In a trial with only the redirect, no other test failed (ran, without the fuzz tests and the tests that need the client).
-- [ ] `TestM5RedirectFlash` of the audit of M5b passes. `TestRedirectFlashFirstTree` (new): the page and its first JSON tree have the flash, and a reload does not.
-- [ ] `TestRedirectFlashOnlyNew` (new): on a WebSocket, an old flash does not go to the next page. After two redirects, one from an action and one from `Mount`, the flash of the action shows. A flash with `FlashExpiry` is gone at the first update after its time.
+- [x] `TestM5RedirectFlash` (new): a form without JavaScript opens the next page with the flash, one time. `TestRedirectFlashFirstTree` (new): the page and its first JSON tree have the flash, and a reload does not.
+- [x] `TestRedirectFlashOnlyNew` (new): on a WebSocket, an old flash does not go to the next page. `TestRedirectFlashTwoPages` (new): after two redirects, one from an action and one from `Mount`, the flash of the action shows. A flash with `FlashExpiry` is gone at the first update after its time.
 - [ ] `TestPushOnce` (new, from the older trial): two more updates have no event. An event of a tab goes to no other tab. An `Async` and a stream can send events.
-- [ ] `TestRedirectInMount` (new): on a page load, a POST, a new connection, a link, `Remount` and a tab sync. After a POST, the method did not run.
+- [x] `TestEachCauseRedirect` (new): each cause of the [contract](#contract) with a method that redirects, and with one that then fails. `TestRedirectOfNewConnection` (new): the message, the code 1000 and no tree.
+- [x] `TestRedirectStaysOnTheSite` (new): 54 addresses from a form, over each transport. Node gave the page that a browser opens for each.
 - [ ] In Chrome, with and without a WebSocket: a redirect loads the next page one time, and it shows its flash. On a WebSocket the flash stays until `ClearFlash`, as today. Without one, it goes with the next answer. `/notes#note-7` from `/notes` scrolls to the new note, also if the page came from a form POST. With a WebSocket, no page loads. Without one, the server gets one GET and no POST. After `Mount` redirects, Back goes to the page before, also after a link.
 - [ ] `TestRedirectExternal` (new): it refuses `javascript:`, `//host` and an address without a host. It carries no flash. `Redirect` still refuses a different site.
 - [ ] `TestRedirectWithFiles` (new): an action with files, beside an open WebSocket. HTTP brings the redirect, and the WebSocket sends no update for it.
@@ -352,6 +356,7 @@ New in the messages, beside the fields of today:
 - `{"location":"/products","done":true,"answers":7}`. On a WebSocket also `"flash":"success=Deleted&success=5"`, in the form of the cookie. The second value is there only with `FlashExpiry`. A message from `Mount` or `OnConnect` also has `"replace":true`, and one for a different site has `"external":true`.
 - In an update, `"address":"/notes?sort=name#note-7"` after a redirect to the own path.
 - In an update, after `reset` and before `number`: `"push":[{"to":"sales","event":"points","data":{"n":2}}]`.
+- `location` is the first field of its message. A redirect has no `place`, and the client does not count it. Over HTTP the body also has `replace`.
 - `redirect_loop` and `redirect` are only codes of `lvt:error` in the browser. No message has them.
 
 The table adds two columns to the causes of M5b:
@@ -361,15 +366,17 @@ The table adds two columns to the causes of M5b:
 | Page load | yes, with its status code | no | the redirect |
 | First tree over HTTP | yes | no | the redirect |
 | New connection: `Mount`, `OnConnect` | yes. The connection ends | no | the redirect |
-| `Mount` before a POST | yes, and the action does not run | no | the redirect |
+| `Mount` before a POST | yes, if `Mount` returns the error of `Redirect`. Then the action does not run | no | the redirect |
 | Action, and its guard | yes | yes | both |
 | Link | yes | no | the redirect |
 | End of an upload | yes | yes | both |
 | Push | yes, after unsent text | yes | none, because no update goes out |
 | Remount, tab sync | yes, after unsent text | no | none |
-| Async result, event of a stream | yes | yes | both |
+| Async result | yes | yes | both |
+| Event of a stream | yes | yes | none, because no update goes out |
 | Full page over a WebSocket | no method runs | no method runs | none |
-| `OnUpload`, and the guard of an upload | an error | a warning in the log | none |
+| Guard of an upload | yes, over HTTP | a warning in the log | the redirect |
+| `OnUpload` | yes, if the method opens no other page | a warning in the log | none |
 
 With JavaScript, Back skips the page after each redirect from `Mount` or `OnConnect` (decision 4). "No" for events writes a warning in the log. If an action has files and its page has a WebSocket, HTTP brings the redirect, and the WebSocket sends no update for it.
 

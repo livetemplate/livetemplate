@@ -136,11 +136,12 @@ type turn struct {
 	noMethod bool                     // only the errors of the page can change
 	errs     map[string]string        // what is already wrong before the method, by field
 	tr       *updateTrace
-	reads    *readFields // of the method, if msg.Reads
-	end      *sessionEnd // of the method, or nil
-	ofMount  bool        // for causeAsync: Mount asked for the work
-	full     bool        // Mount does its work itself, because the work that ran is too old
-	signal   bool        // for causeRemount: a Changed woke the page
+	reads    *readFields    // of the method, if msg.Reads
+	end      *sessionEnd    // of the method, or nil
+	ofMount  bool           // for causeAsync: Mount asked for the work
+	full     bool           // Mount does its work itself, because the work that ran is too old
+	signal   bool           // for causeRemount: a Changed woke the page
+	ofFile   *contextShared // of OnUpload, which ran before the method, or nil
 }
 
 func (t *turn) rules() *causeRules { return &causes[t.cause] }
@@ -160,17 +161,19 @@ func (t *turn) attrs(more ...any) []any {
 
 // outcome is what a turn leaves for the update.
 type outcome struct {
-	err        error             // of the method
-	errs       map[string]string // what the page shows, by field
-	silent     bool              // the browser gets nothing
-	redirected uint16            // over HTTP, the method wrote the answer with this status
-	renew      *renewal          // the method redirects to its own page, and nobody wrote an answer yet
-	reply      *ResponseMetadata
-	order      uint64   // over HTTP, see send.UpdateResponse.Order
-	resets     []string // see Context.ResetField
-	async      []asyncContinuation
-	streams    []streamStart
+	err     error             // of the method
+	errs    map[string]string // what the page shows, by field
+	silent  bool              // the browser gets nothing
+	to      *redirect         // the browser opens this address
+	reply   *ResponseMetadata
+	order   uint64   // over HTTP, see send.UpdateResponse.Order
+	resets  []string // see Context.ResetField
+	async   []asyncContinuation
+	streams []streamStart
 }
+
+// worked says that the method did its work, and that the browser sent nothing wrong.
+func (o *outcome) worked() bool { return o.err == nil && len(o.errs) == 0 }
 
 // isNotFound says that the action guard refused with ErrNotFound. Over HTTP, this is status 404.
 func (o *outcome) isNotFound() bool {
@@ -207,6 +210,9 @@ func (p *livePage) run(t *turn) (res outcome) {
 	if !t.noMethod {
 		t.tr.before(p.state)
 		p.runMethod(t, &res)
+		if res.to == nil && t.ofFile != nil {
+			res.to = t.ofFile.to
+		}
 		t.tr.after(p.state)
 	}
 	if does.clears == clearsOwn {
@@ -258,11 +264,8 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 		p.keep(next)
 	}
 	// The answer has the own change of an action. Not after a redirect, which loads a page.
-	if ctx != nil && ctx.shared.page.wrote.Load() && over == 0 && ctx.shared.redirected == 0 && ctx.shared.renew == nil {
-		// Over HTTP, no loop can load the page again, so the answer does it.
-		if gone := p.refresh(t); isGone(gone) && p.socket() == nil && ctx.IsHTTP() {
-			p.loadAddressAgain(ctx)
-		}
+	if ctx != nil && ctx.shared.page.wrote.Load() && over == 0 && ctx.shared.to == nil {
+		ctx.shared.to, _ = p.refresh(t)
 	}
 	if err == nil {
 		if over != 0 { // a tab sync would close the other tabs before the answer
@@ -273,19 +276,33 @@ func (p *livePage) runMethod(t *turn, res *outcome) {
 	}
 	if t.done != nil {
 		from, _ := t.done.From.(*contextShared)
-		res.resets = from.takeLate(err == nil)
+		res.resets, res.to = from.takeLate(err == nil)
+		if res.to != nil && t.ofMount {
+			res.to.replaces = true
+		}
+		if res.silent {
+			res.to = nil // as after a push that failed
+		}
 		return
 	}
-	res.resets, res.redirected, res.renew = ctx.fieldResets().take(), ctx.shared.redirected, ctx.shared.renew
-	if err == nil { // after an error, nothing that the method asked for happens
+	res.resets, res.to = ctx.fieldResets().take(), ctx.shared.to
+	if res.silent {
+		res.to = nil // the user did nothing, and the page stays as it is
+	}
+	if res.to != nil && t.rules().mounts {
+		res.to.replaces = true
+	}
+	if err == nil { // after an error, nothing else that the method asked for happens
 		p.takeWork(t, ctx, res)
 	}
 	ctx.shared.ended.Store(true)
 }
 
 // refresh runs Mount again in the turn of a method that changed what its page reads.
-// Over HTTP, the request does the work of Mount. If Mount fails, the page keeps its data.
-func (p *livePage) refresh(t *turn) error {
+// Over HTTP, the request does the work of Mount. If Mount fails, the page keeps its data. It
+// returns the address to open, if there is one: Mount redirects, or the user must not see the page
+// any more. For a page with a WebSocket, the loop does the second.
+func (p *livePage) refresh(t *turn) (to *redirect, err error) {
 	again := &turn{cause: causeRemount, ctx: p.request.Context(), msg: message{Action: actionRemount, N: t.msg.N, Data: p.mountData}, signal: true}
 	before := p.state
 	ctx, next, err := p.call(again)
@@ -300,35 +317,21 @@ func (p *livePage) refresh(t *turn) error {
 	if p.startOver(before, again.end, true) != 0 {
 		t.end = again.end // the other tabs close after the answer
 	}
+	to = ctx.shared.to
 	if err == nil {
 		p.keep(next)
-		if p.conn != nil {
+		if p.conn != nil && to == nil {
 			p.page.mount.mounted(ctx.pendingAsyncOps(), t.msg.N, ctx.shared.page.depth, false)
 			startStreams(p.connState, p.conn, ctx.pendingStreamOps(), 0, true)
 		}
 	}
 	ctx.shared.ended.Store(true)
-	return err
-}
-
-// ownAddress is the address of the page as a browser finds it from there.
-func (p *livePage) ownAddress() string {
-	address := relativeSelfReference(p.request)
-	if query := p.request.URL.RawQuery; query != "" {
-		address += "?" + query
+	if to != nil {
+		to.replaces = true
+	} else if isGone(err) && p.socket() == nil {
+		to = p.ownAddress()
 	}
-	return address
-}
-
-// loadAddressAgain answers an HTTP request so that the browser loads the page of the
-// request.
-func (p *livePage) loadAddressAgain(ctx *Context) {
-	address := p.ownAddress()
-	if isOfClient(p.request) { // a fetch would follow a redirect by itself
-		ctx.writeLocation(hexEscapeNonASCII(address))
-	} else if err := ctx.Redirect(address, http.StatusSeeOther); err != nil {
-		slog.Warn("Failed to redirect to the page", slog.Any("error", err))
-	}
+	return to, err
 }
 
 // changedData reports whether a turn can have changed the data from which the work of Mount
@@ -387,6 +390,7 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	c.userID, c.groupID = p.userID, p.groupID
 	c.connectReq = p.opened
 	c.flashSetter = p.connState
+	c.shared.hasHandler = true
 	c.shared.page.of = &p.reads
 	if does.mounts {
 		// As at connect time, so IsNewConnect and IsReconnect answer as they did then.
@@ -406,7 +410,6 @@ func (p *livePage) context(t *turn) (*Context, *localSession) {
 	}
 	if p.w != nil && !t.signal { // as the Mount before an action, which has no response
 		c = p.h.withHTTP(c, p.w, p.request)
-		c.shared.canRenew = p.conn != nil && !does.mounts // Mount could redirect to its page forever
 	}
 	if t.msg.Reads {
 		t.reads = c.data.noteReads()
@@ -544,9 +547,9 @@ func (p *livePage) takeWork(t *turn, ctx *Context, res *outcome) {
 		}
 		return
 	}
-	if does.mounts {
+	if does.mounts && res.to == nil {
 		p.page.mount.mounted(ops, t.msg.N, ctx.shared.page.depth, t.cause == causeLink)
-	} else if does.async {
+	} else if does.async || res.to != nil { // see dropWork
 		res.async = ops
 	} else if len(ops) > 0 {
 		slog.Warn("Async() calls inside a dispatched action are ignored (Async is only supported inside action handlers)",
@@ -609,6 +612,7 @@ func (p *livePage) start(t *turn, res *outcome) {
 // connection must end, because the reply cannot go out. If the browser is gone, it returns
 // true: the clicks that core already has still run, and the reader then ends the loop.
 func (p *livePage) turn(t *turn) bool {
+	p.newFlash()
 	defer p.h.closeTabs(&t.end, p.groupID, p.conn)
 	if !t.rules().reply {
 		t.tr = newTrace(p.h.config.Template, "websocket", "Push")
@@ -627,7 +631,7 @@ func (p *livePage) settle(t *turn) outcome {
 	first := t.cause == causeAsync && p.page.mount.first
 	res := p.run(t)
 	ofWork := t.ofMount || t.full
-	gone := isGone(res.err)
+	gone := isGone(res.err) && res.to == nil
 	switch {
 	case gone && ofWork && first:
 		p.reads.part = true
@@ -676,6 +680,10 @@ func (p *livePage) send(t *turn, res *outcome) error {
 		t.tr.finish()
 	}()
 	t.tr.on(p.conn.Serial)
+	if res.to != nil {
+		p.dropWork(t, res)
+		return p.sendRedirect(t, res, false)
+	}
 	msg, cause, err := p.message(t, res)
 	sent := deliver(p.conn, p.out, res.reply != nil, msg, err, cause, t.tr)
 	if err != nil && (t.cause == causeAsync || t.full) {

@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -24,13 +25,13 @@ import (
 
 // HTTP context errors for Context methods
 var (
-	// ErrNoHTTPContext is returned when HTTP methods (SetCookie, Redirect, etc.)
-	// are called from a WebSocket action. These methods require an HTTP response
-	// writer which is not available in WebSocket contexts.
+	// ErrNoHTTPContext is returned when a method that needs an HTTP response, such as
+	// SetCookie or SignIn, is called without one, as in a WebSocket action. To set a
+	// cookie, send the form over HTTP (lvt-form:no-intercept). A login cookie should be
+	// HttpOnly, and only an HTTP response can set such a cookie.
 	//
-	// To set cookies or redirect, use HTTP POST forms instead of WebSocket actions.
-	// This is consistent with security best practices - session cookies should be
-	// HttpOnly and can only be set via HTTP responses, not JavaScript/WebSocket.
+	// Redirect needs no HTTP response. It returns this error only in the Mount before an
+	// action over HTTP, see Context.Redirect.
 	ErrNoHTTPContext = errors.New("HTTP methods require HTTP context (not available in WebSocket actions)")
 
 	// ErrNotFound, returned from Mount on a page load (wrapped or not),
@@ -668,8 +669,10 @@ func isValidRedirectURL(rawURL string) bool {
 	// Guard "//host" and the backslash variants ("/\host", "\\host", "\/host")
 	// before parsing — url.Parse alone treats them as host-less relative paths,
 	// but browsers fold the backslashes to "//" and follow them cross-origin.
-	if len(rawURL) >= 2 {
-		if c0, c1 := rawURL[0], rawURL[1]; (c0 == '/' || c0 == '\\') && (c1 == '/' || c1 == '\\') {
+	// http.Redirect cleans the path, so "/../\host" has the same effect.
+	target, _, _ := strings.Cut(rawURL, "?")
+	for _, u := range []string{target, path.Clean(target)} {
+		if len(u) >= 2 && (u[0] == '/' || u[0] == '\\') && (u[1] == '/' || u[1] == '\\') {
 			return false
 		}
 	}

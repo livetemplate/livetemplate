@@ -179,7 +179,7 @@ func TestResultOverHTTP(t *testing.T) {
 			}
 		})
 	}
-	wantIn(t, "the log", logs.String(), "Async() calls before a redirect are ignored")
+	wantIn(t, "the log", logs.String(), "calls beside a redirect are ignored")
 }
 
 // startSlow sends an action whose work waits. ctx is the Context of the work.

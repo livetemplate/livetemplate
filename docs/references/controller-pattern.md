@@ -177,7 +177,7 @@ func (c *ChatController) OnConnect(state ChatState, ctx *livetemplate.Context) (
 }
 ```
 
-**Cookies, redirects and 404 on a page load:** in Mount on a page load, the context can write the HTTP response, as in an HTTP post action. `ctx.SetCookie`, `ctx.Redirect` and an authenticator's `SignIn` work there. When Mount redirects, the page does not render. A Mount that returns an error wrapping `livetemplate.ErrNotFound` makes the page answer 404 instead of 500:
+**Cookies, redirects and 404 on a page load:** in Mount on a page load, the context can write the HTTP response, as in an HTTP post action. `ctx.SetCookie` and an authenticator's `SignIn` work there. `ctx.Redirect` works in each Mount, and then the page does not render. A Mount that returns an error wrapping `livetemplate.ErrNotFound` makes the page answer 404 instead of 500:
 
 ```go
 func (c *ThingController) Mount(state ThingState, ctx *livetemplate.Context) (ThingState, error) {
@@ -207,7 +207,9 @@ h := tmpl.Handle(ctrl, livetemplate.AsState(&ThingState{}),
     })))
 ```
 
-Redirect from Mount only when something changed. For example, check with `ctx.GetCookie` that the cookie is missing, set it, and redirect. The next load carries the cookie and renders. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket these methods still return `ErrNoHTTPContext`. If the `Mount` before an action over HTTP returns this error of `ctx.Redirect`, the action does not run, and the browser loads the page of the redirect.
+Redirect from Mount only when something changed. For example, check with `ctx.GetCookie` that the cookie is missing, set it, and redirect. The next load carries the cookie and renders. A Mount that redirects on every load sends the browser in a loop. On a POST and on the WebSocket, the cookie methods return `ErrNoHTTPContext`.
+
+If Mount redirects on the WebSocket, for example because the user lost the right to see the page, the browser opens the new page. The Mount before an action over HTTP must also return the error of `ctx.Redirect`. Then the action does not run. See [Open a Different Page](api-reference.md#open-a-different-page).
 
 Any site can make a browser load a page, with a link or an image. So never sign a visitor into an existing account from Mount on a page load: another site could sign them into the wrong one (login CSRF). Signing in a new anonymous visitor, or one named by a secret in the address, is safe. Changes to a signed-in user's data belong in an action, which checks the request's origin.
 

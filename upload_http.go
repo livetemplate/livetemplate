@@ -31,8 +31,8 @@ const (
 func (q *pageRequest) startUpload(uploadRegistry uploadRegistry) {
 	h, w, r, connectReq := q.h, q.w, q.r, q.connectReq
 	userID, groupID, queryData, started := q.userID, q.groupID, q.query, time.Now()
-	refusal, redirected := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
-	if redirected {
+	refusal, answered := h.guardUpload(w, r, connectReq, userID, groupID, "upload_start", queryData)
+	if answered {
 		return
 	}
 	body, readErr := io.ReadAll(io.LimitReader(r.Body, maxUploadHandshakeBytes))
@@ -160,14 +160,19 @@ func (h *liveHandler) uploadConfig(name string) (uploadtypes.UploadConfig, bool)
 
 // guardUpload runs the action guard for an upload over HTTP. If the guard sends the
 // browser to a different page, this is the answer to the request.
-func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, connectReq *openRequest, userID, groupID, action string, data map[string]interface{}) (refusal error, redirected bool) {
+func (h *liveHandler) guardUpload(w http.ResponseWriter, r *http.Request, connectReq *openRequest, userID, groupID, action string, data map[string]interface{}) (refusal error, answered bool) {
 	if h.actionGuard == nil {
 		return nil, false
 	}
 	ctx := NewContext(r.Context(), action, data).withConnectRequest(connectReq)
 	ctx.shared.canEnd(h, endsNowhere)
 	ctx = h.withHTTP(ctx.WithUserID(userID).WithGroupID(groupID), w, r)
-	return h.guardAction(ctx), ctx.didRedirect()
+	refusal = h.guardAction(ctx)
+	if to := ctx.shared.to; to != nil {
+		to.answer(w, r, nil, false)
+		return refusal, true
+	}
+	return refusal, false
 }
 
 // streamProxiedPart streams one Proxied file part straight to Controller.OnUpload

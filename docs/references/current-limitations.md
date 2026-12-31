@@ -59,7 +59,7 @@ Some features are only available in one transport mode. This is by design — ea
 | HTTP-Only | WebSocket-Only |
 |-----------|---------------|
 | `ctx.SetCookie()` / `ctx.GetCookie()` / `ctx.DeleteCookie()` | `ctx.Publish()` peer fan-out (HTTP POSTs queue+drain locally; cross-tab dispatch requires a live WS receiver) |
-| `ctx.Redirect()` | Server push via `Session.TriggerAction()` |
+| `Authenticator` sign-in (`SignIn`) | Server push via `Session.TriggerAction()` |
 | Query params merged with form data | Real-time bidirectional communication |
 | | `livetemplate.Stream()` |
 

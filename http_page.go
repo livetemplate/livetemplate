@@ -39,7 +39,7 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 	before := p.state
 	res := p.run(t)
 	p.workInRequest(t, &res)
-	if p.ownTab != "" && res.redirected == 0 { // the page can have a new WebSocket now
+	if p.ownTab != "" && res.to == nil { // the page can have a new WebSocket now
 		h.leaveForm(token, &leftForm{
 			owner: browserKey{p.groupID, p.userID}, login: loginOf(p.request), page: p.pageName, connSt: p.connState, uploads: p.uploads, request: p.browser,
 		}, fieldsOf(before))
@@ -51,11 +51,10 @@ func (h *liveHandler) answerAction(p *livePage, t *turn, token pageToken) {
 		removeKeptUploads(p.uploads, false)
 	}
 	switch {
+	case res.to != nil:
+		p.answerRedirect(t, &res)
 	case isRefused && errors.Is(res.err, ErrNotFound):
 		h.notFound(p.w, p.request)
-	case res.redirected != 0:
-		// The redirect is the answer. A browser throws its body away, so it must not get an
-		// update.
 	case h.config.ProgressiveEnhancement && !wantsJSON(p.request):
 		h.answerForm(p, isPanic(res.err) && !isRefused)
 	default:
@@ -79,7 +78,7 @@ func (h *liveHandler) answerForm(p *livePage, panicked bool) {
 		// Flash messages are preserved so they show in the re-rendered page,
 		// and every message is kept for the page's WebSocket connect.
 		if !isOver(&p.life) {
-			h.parkPendingMessages(browserKey{p.groupID, p.userID}, messages)
+			h.parkPendingMessages(browserKey{p.groupID, p.userID}, &pendingMessages{messages: messages, expiry: p.flashEnds()})
 		}
 		return
 	}
@@ -117,10 +116,10 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 			break
 		}
 		limitTime(p.w, p.request, false)
-		isGone := p.catchUp(t)
+		res.to = p.catchUp(t)
 		limitTime(p.w, p.request, true)
-		if isGone {
-			sendAddress(p.w, hexEscapeNonASCII(p.ownAddress()), true)
+		if res.to != nil {
+			p.answerRedirect(t, res)
 			return
 		}
 	}
@@ -142,8 +141,8 @@ func (h *liveHandler) answerUpdate(p *livePage, t *turn, res *outcome) {
 
 // catchUp runs Mount again, because a different answer of the tab went out after this request
 // loaded its data. Without it, a slow action shows an old value over the one of a fast action.
-// It returns true if the user must not see the page any more.
-func (p *livePage) catchUp(t *turn) bool {
+// It returns the address to open if the user must not see the page any more, see refresh.
+func (p *livePage) catchUp(t *turn) *redirect {
 	p.since = tabsOfProcess.now()
 	ts := p.h.beginTabSync(p)
 	if _, err := p.h.takeFromStore(p.connState, func(i int, _ persistFieldInfo, stored uint64) bool {
@@ -151,11 +150,11 @@ func (p *livePage) catchUp(t *turn) bool {
 	}); err != nil {
 		p.over = p.over || err == errSessionOver
 	}
-	if err := p.refresh(t); isGone(err) {
-		return true
+	to, _ := p.refresh(t)
+	if to == nil {
+		ts.persist(t.ctx)
 	}
-	ts.persist(t.ctx)
-	return false
+	return to
 }
 
 // writePage answers a request with the full page, or with an error if the page has

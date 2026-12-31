@@ -310,15 +310,42 @@ A checkbox can also have the id of a row as its value. If the Go type of the id 
 
 ### HTTP Operations
 
-These methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`. If the `Mount` before an action over HTTP returns this error of `Redirect`, the browser loads that page, and the action does not run.
+`Redirect` works in every method, with and without a WebSocket. The other methods work in an action that arrived as an HTTP post and in `Mount` on a page load (`ctx.IsInitialMount()`). Elsewhere, as on the WebSocket, they return `ErrNoHTTPContext`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `SetCookie` | `(cookie *http.Cookie) error` | Set an HTTP cookie |
 | `DeleteCookie` | `(name string) error` | Delete an HTTP cookie |
 | `GetCookie` | `(name string) (*http.Cookie, error)` | Get an HTTP cookie |
-| `Redirect` | `(url string, code int) error` | Send an HTTP redirect (3xx only, relative paths only). A flash set before it shows on the next page |
+| `Redirect` | `(url string, code int) error` | Open a different page of the app. `code` is a 3xx status. See [Open a Different Page](#open-a-different-page) |
 | `Request` | `() *http.Request` | The request of an HTTP POST action, with its body consumed, or of a page load in `Mount`; nil on a WebSocket action and in any other `Mount` |
+
+### Open a Different Page
+
+```go
+func (c *ProductController) Delete(state ProductState, ctx *livetemplate.Context) (ProductState, error) {
+    if err := c.DB.Delete(ctx.GetString("id")); err != nil {
+        return state, err
+    }
+    ctx.SetFlash("success", "Deleted")
+    return state, ctx.Redirect("/products", http.StatusSeeOther)
+}
+```
+
+The browser opens the page after the method ends, and the page shows the flash. The method can set the flash and a cookie before or after the call. If it calls `Redirect` two times, the last call wins.
+
+| Where the method calls it | What happens |
+|---|---|
+| An action, a link, the end of an upload, the result of an `Async` | The page opens, also if the method returns an error |
+| A push, an event of a `Stream`, `Mount` after a `Remount` or a tab sync | The page opens. If the method returns an error, no page opens |
+| `Mount` on a page load, `Mount` or `OnConnect` on a new connection | The page of this `Mount` never shows. With JavaScript, Back does not open it again |
+| `Mount` before an action over HTTP | `Redirect` returns `ErrNoHTTPContext`. If `Mount` returns this error, the action does not run, and the page opens. If not, the action runs |
+| `WithActionGuard` | The page opens. To stop the action, the guard must also return an error |
+| `OnUpload` | The page opens after the action, if the action opens no other page |
+
+`code` counts only for a page load and for a form without JavaScript. The state that the method returns is saved, but not after an error. An `Async` or a `Stream` of the method does not start, because no page is there to show the result.
+
+The address must be on the same site. `Redirect` returns `ErrInvalidRedirectURL` for any other address, so an app can take it from a form. See [Redirect Operations](authentication.md#redirect-operations).
 
 ### Upload Access
 
@@ -959,7 +986,7 @@ Package `pubsub` provides cross-instance messaging for horizontally scaled deplo
 
 | Error | Description |
 |-------|-------------|
-| `ErrNoHTTPContext` | HTTP method called from WebSocket action |
+| `ErrNoHTTPContext` | A cookie method or a sign-in without an HTTP response, as on the WebSocket |
 | `ErrEmptyAuthToken` | `SignIn` called with an empty token |
 | `ErrInvalidRedirectCode` | Redirect status code is not 3xx |
 | `ErrInvalidRedirectURL` | Redirect URL is not a valid relative path |
