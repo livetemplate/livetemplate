@@ -15,7 +15,7 @@ Each statement has a mark. (ran): a test shows it. (ran, larger form): it ran wi
 
 ## State
 
-The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Done too: the steps 1 to 4 of [Phase C](#phase-c-pocketbase), and the repairs after two attacks on them. The second one ended with two causes, in decisions 26 and 27. Next: its step 5.
+The owner approved the corrected plan on 2026-12-27. Done: two trials, one attack on each of them, and Phase B with its repairs. An audit of Phase C is done, and the owner answered its questions on 2026-12-29. The first attack refuted a record of each page in a store. The second one refuted `Mount` on the old page after a break. Done too: the steps 1 to 4 of [Phase C](#phase-c-pocketbase), and the repairs after two attacks on them. The second one ended with two causes, in decisions 26 and 27. Decision 28 is done too, the safe change of a number. Next: its step 5.
 
 The suite of lvtpb passes on both trials (ran). In the suite of core, 3 tests fail on the second trial, and none of them shows a fault of this plan (ran). The tests with tags ran there on the old code, so they show nothing about Phase F.
 
@@ -182,7 +182,7 @@ Two kinds of faults came back in each attack. In both, lvtpb guessed something t
     - In a transaction of the app, lvtpb uses this one (ran, also for one in one)
     - The result travels in the event of PocketBase. So nothing stays in memory after a rollback or a panic (ran)
     - If a second process holds the right to write for a long time, PocketBase tries again as before. This write then counts for each field
-    - The extra work is only for a collection that a rule or a filter of an open list reads. Such a write takes 0.18 to 0.38 ms of the processor, and 0.16 ms with the old read. For each other collection it takes 0.06 ms, as before (ran)
+    - The extra work is only for a collection that a rule or a filter of an open list reads. Such a write takes 0.18 to 0.38 ms of the processor, and 0.16 to 0.18 ms with the old read. For each other collection it takes 0.06 ms, as before (ran)
     - alternative: note which writes run at the same time, as after the first attack | because: a write in an open transaction was not in the note, and a panic left a note for ever (ran, second attack)
     - alternative: the hook of SQLite that gives the old row | because: it depends on the driver, and an app can use a different one (read)
 27. SQLite names the tables that a list reads. lvtpb runs `EXPLAIN` on the query that PocketBase made, and SQLite answers with each table and index that it opens.
@@ -192,6 +192,17 @@ Two kinds of faults came back in each attack. In both, lvtpb guessed something t
     - `EXPLAIN` alone does not see that a different connection changed the tables. So lvtpb first reads one row in the same transaction (ran, with a `VACUUM` between)
     - `EXPLAIN` runs when a list opens, and after a change of a collection or of the user. It takes 0.2 to 0.7 ms (ran). A rule without a second table needs none
     - alternative: also take the columns from `EXPLAIN` | because: it does not say which of two names of one table a column has (ran)
+
+28. An update can change a number by an amount, and refuse a result that is too small (owner, 2026-12-30): `store.Products.Update(ctx, id, store.Products.Stock.Add(-1), store.Products.Stock.AtLeast(0))`.
+    - because: an action that reads the stock and then writes it sold 6 to 20 orders for 5 cups, with 20 buyers (ran, attack). The key `stock-` of PocketBase had the same result outside a transaction (ran)
+    - The update runs in a transaction that has the right to write from its first step. PocketBase reads the number there and adds to it, so its rules, limits and hooks see the new number. If the app has a transaction, the update runs in this one
+    - `AtLeast` looks at the number in the last step before the write, after the hooks of the app. If it is too small, nothing changes, and the error is `lvtpb.ErrTooSmall`. Its text for a user is "There is not enough left."
+    - An action in a transaction can ignore the error and go on. The refused number is not in its commit (ran)
+    - Two `Add` of one field count together. `To` and `Add` for one field in one update give an error
+    - `Add` and `AtLeast` exist only on `Number`, the type of a field with a number. So `store.Products.Name.Add` does not compile
+    - LiveView with Ecto does the same in one statement: `Repo.update_all(from(p in Product, where: p.id == ^id and p.stock > 0), inc: [stock: -1])`. It gives the number of changed rows, and it runs no changeset, so no check of the app (known from the docs of Ecto, not run)
+      - alternative: one SQL statement in lvtpb too | because: PocketBase then runs no rule, no limit and no hook, and no page gets a signal
+    - alternative: each update of a page runs in such a transaction | because: a hook of an app that writes without `e.App` then waits without end, and it works today
 
 **SQL (goes out of M5)**
 
@@ -261,7 +272,7 @@ An existing app takes these steps:
 | client | `livetemplate-client.ts`, `transport/websocket.ts` | 11 |
 | lvt | `commands/new.go`, `commands/new_pocketbase.go`, `commands/gen_store.go` (new) | 15 |
 | lvt | `lvtpb/ownstate.go` (new), `lvtpb/store.go` (new), `lvtpb/mountlist.go` (new), `lvtpb/hooks.go`, `lvtpb/livelist.go`, `lvtpb/liveclients.go`, `lvtpb/live.go`, `lvtpb/query.go`, `lvtpb/records.go`, `lvtpb/register.go` | 12, 13, 25 |
-| lvt | `lvtpb/savedfields.go` (new), `lvtpb/rulereads.go` (new) | 26, 27 |
+| lvt | `lvtpb/savedfields.go` (new), `lvtpb/rulereads.go` (new) | 26 to 28 |
 | lvt | `lvtpb/gen_store.go` (new), `lvtpb/pagecmd.go`, `internal/starters/pocketbase/files/` | 14, 15, 20 |
 | docs | `docs/references/session.md`, `controller-pattern.md`, `CHANGELOG.md` of core, the guides and 13 examples of docs, `examples/form-steps/` (new) | 1, 7, 18, 19, 21 |
 
@@ -366,6 +377,9 @@ Repair after the second attack on steps 2 to 4, with the causes in decisions 26 
 - [x] `TestReadsSaysIfItCounts` in core.
 - [x] The speed is not worse than on the commit before, in turns with it and with v0.18.1. The tests are a page load with 500 rows, one change for 100 pages and for 100 boards, a busy room, and the sign-up of a person.
   - 1,000 pages of 200 lists got 50 writes each second, and each tenth write was of a record that their rule reads. A write takes 10 to 13 ms of the processor, on the commit before 13 ms, and on v0.18.1 3 to 4 ms. v0.18.1 does not follow such a rule, so its pages stay old (ran)
+- [x] `TestNumber_Buyers` (new): 20 buyers and 5 cups at the same time, with one update, with an order in the same transaction, and with orders that fail and give the cup back. 5 sold in each of 108 runs, with `-race`. Without the transaction of decision 28, it sells 7 to 16.
+- [x] `TestNumber_Update`, `TestNumber_Refused`, `TestNumber_Hooks` and `TestNumber_BesideAProgram` (new). They have two `Add`, a number without a value, and a rule that hides the record. They also have a limit of the collection, a hook that changes the same number, and a second connection that writes for some time.
+- [x] `TestStore_LastCup` (new) in Chrome: two visitors click for the last cup at the same time. One gets it, the other one reads "Sold out.", and both see the stock of 0.
 - Learn:
   - A list that reads its new user can also find a change whose signal comes later. It then had no page to name as the cause, and told no page. This was so before the repair too, and only a test with a renamed collection found it (`TestOpenPage_ReadForTheUser`).
   - PocketBase gives a new object for each collection after a change of any collection. So a compare of the object finds each change.
@@ -408,7 +422,9 @@ Repair after the second attack on steps 2 to 4, with the causes in decisions 26 
 - A write of a second process on the same data, or with SQL, sends no signal. The page shows it at the next load.
 - A rule that uses the time changes rows without a signal. The page shows it after the next change of the list, or at the next load.
 - An app can call `IgnoreUnchangedFields(true)` on a record. Two such saves at the same time can hide a new row from a list with a path value until its next read (read).
-- Two customers can buy the last cup, if an action reads the stock and then writes it outside a transaction. The design for a safe change of a number waits for the owner.
+- Two customers can still buy the last cup, if an action reads the stock and writes it back with `To`, or uses the key `stock-` of `Records.Update`, outside a transaction. The docs show `Add` and `AtLeast`.
+- During an update with `Add` or `AtLeast`, a hook of the app that writes without `e.App` waits without end. This is so for each transaction of PocketBase.
+- A database keeps a number such as 0.1 only nearly. Three times `Add(-0.1)` from 0.3 gives a number just below 0, and `AtLeast(0)` refuses it. The docs say: count money in cents.
 - lvtpb does not see a transaction in a goroutine that the transaction started, or in `Transactional` of dbx. A write there waits without end if it has no `InTransaction`.
 - If a `Stream` of `Mount` calls `Find`, it gets an error, because core gives the stream no `ctx` of the page.
 - PocketBase drops the message for a `.Live` list if its own check of the row fails at that moment. The row then shows at the next load or full read, as in v0.18.1 (ran).
@@ -441,10 +457,12 @@ type Page = PageOf[State]
 type Table[T any] struct{ Collection string }
 func (t Table[T]) Find(ctx context.Context, how ...) ([]T, error)
 func (t Table[T]) Create(ctx context.Context, v T) (T, error)
-func (t Table[T]) Update(ctx context.Context, id string, set ...) (T, error)
+func (t Table[T]) Update(ctx context.Context, id string, set ...) (T, error) // To, Add, AtLeast
 func (t Table[T]) Delete(ctx context.Context, id string) error
 
 type Field[V any] string // Is(v) filters, To(v) is a new value, Up() and Down() sort
+type Number[V int | float64] struct{ Field[V] } // also Add(by) and AtLeast(least) for Update
+var ErrTooSmall error    // of AtLeast
 type With string         // a relation that Find also reads
 func Filter(text string, params ...dbx.Params) // for Find
 func Limit(n int)                              // for Find
