@@ -142,8 +142,10 @@ The plan `m5b-store.md` is on the branch `m5b-page`. Its code is there too. Phas
 19. An app with a tag `lvt:"persist"` does not start. The compiler does not check tags, so the start is the first moment. The error names each field and the four new places: `Mount`, the address, the database, or a plain field. It says that a plain field goes away at a reload and at each break, and that the address keeps a field after both. For `sync` it also names `Publish`, because the tab sync goes with the tags.
     - because: a tag that does nothing loses data, and nobody sees it
     - alternative: a line in the log | because: nobody reads it
-20. lvtpb moves the number of rows shown (`.Shown`) into the address, and its tag goes away. A new page shows more rows with a link that has the number in its address. The button `show-more` stays, and also puts the number into the address. It works without JavaScript (ran in a trial, on the branch `m5i-store`). This is Phase C. It is built on lvtpb of today, and not on that branch.
+20. lvtpb moves the number of rows shown (`.Shown`) into the address, and its tag goes away. A new page shows more rows with a link that has the number in its address. The button `show-more` stays. Over HTTP it opens the same address. Over a WebSocket it shows the rows at once, but the address stays, because an action cannot change it before Phase C of [M5c](m5c.md). The link and the button work without JavaScript (ran in a trial, on the branch `m5i-store`). This is Phase C. It is built on lvtpb of today, and not on that branch.
     - because: with the tag, an app does not start (decision 19)
+    - The parameter is `shown.<list>`, for example `?shown.recent=40`. `.MoreURL.<list>` gives the link
+    - A number that is wrong gives the first page. `Config.MaxRows` is the limit
     - A second tab does not follow any more (owner, 2026-12-29)
     - alternative: a plain field in M5, and the address in the release after it | because: "Show more" works today in each app with PocketBase and a paged list. With a plain field, a reload or a break shows only the first rows. Without a WebSocket, each click starts from the first rows again (read, `lvtpb/live.go :: window`)
 21. The docs have an example of a form with three steps and hidden fields, which works without JavaScript. The tool marks an action over HTTP that changed a plain field, because the next click starts without it (open).
@@ -234,8 +236,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - Audit: read `window` and `Mount` in `lvtpb/live.go`. Decide what a number does that is no number, is negative or is too large, so that nobody can ask for all rows of a database.
 - Implementation: decision 20, on lvtpb of today.
 - [ ] `/simplify` on the diff.
-- [ ] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload and after a break.
-- [ ] `TestPaging_ShowMoreWithJavaScriptOff` (today) passes without the tag of `.Shown`. `TestPaging_ShowMoreInTwoTabs` (today) has its new result, and the changelog names it.
+- [x] `TestMoreInTheAddress` (new): "Show more" works with and without JavaScript, and stays after a reload and after a break.
+- [x] `TestPaging_ShowMoreWithJavaScriptOff` (today) passes without the tag of `.Shown`. `TestPaging_ShowMoreInTwoTabs` (today) has its new result, and the changelog names it.
 - [ ] All tests of `lvtpb` and `lvtpb/e2e` pass with core and client of M5.
 - Learn:
 
@@ -273,6 +275,8 @@ Each phase starts with an Audit, which reads the code again and changes this pla
 - A list that `Mount` loads only if it is empty, or only for some users, stays as it was after a refresh (ran). The docs say: `Mount` sets each field that it owns at each run.
 - Code behind `IsNewConnect` in `Mount` runs at each signal (ran). `IsInitialMount` or `OnConnect` is the place for a counter of visits.
 - With lvtpb, a person who leaves a team can still see its rows on a page that is already open, until this page loads again. The owner accepted it for M5 on 2026-12-30. [The release of lvt after M5](#pocketbase-with-go-types-after-m5) repairs it.
+- With lvtpb, the button `show-more` over a WebSocket leaves the address as it is. A reload or a break then shows the first rows again. Today the extra rows stay. Phase C of [M5c](m5c.md) closes this gap, and the link of decision 20 does not have it.
+- With lvtpb and without a WebSocket, a record that an action saves with `app.Save` shows only at the next load. The same is true for a write in the work of an `Async`.
 - An app with PocketBase cannot have its data on several servers.
 - If an `Authenticator` cannot answer, for example because the database is away, a new page gets the status 401. The step M5k gives it 503, also in M5.
 - The sign-out of lvtpb does not close the other open tabs yet. The step M5k does it, also in M5.
@@ -438,7 +442,11 @@ func (c *Tasks) Add(s State, ctx *livetemplate.Context) (State, error) {
 ### What exists
 
 - The steps 1 to 4 [below](#the-steps-of-the-go-types) are built. Steps 2 to 4 are on the branch `m5i-store` of lvt, and they are not ready. A second attack found cases in which an open page still keeps rows after a lost right. Their repair is in work, and a new attack must follow.
-- That branch also has repairs for lvtpb of today, for example for a write in a transaction. Its changelog lists them.
+- That branch also has repairs for lvtpb of today, and its changelog lists them. Four are in M5 in a small form that does not need the Go types:
+  - A write of a page in `app.RunInTransaction` gives an error at once (`TestPageWriteInTransaction`).
+  - A page shows a hidden email only to a person who may manage its user, also after a lost right (`TestHiddenEmail_LostRight`).
+  - A database that does not answer signs nobody out (`TestNoAnswer`, `TestLiveList_UserThatCannotBeRead`).
+  - Without a WebSocket, a page shows its own writes (`TestWrite_ShowsWithoutWebSocket`).
 - Core of M5 has `Changed`, `BeforeMount` (decision 24) and `Reads`, which says if core follows the data (decision 8). So this release needs no new core.
 
 ### Decisions 12 to 15, 25 and 26
