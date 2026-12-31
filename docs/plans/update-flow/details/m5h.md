@@ -16,7 +16,7 @@ Each statement has a mark. (ran): a test shows it. (ran, first version): the tri
 
 ## State
 
-Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Phase E is done in core and lvt, but its test with 1,000 browsers is open (lvt `8948784`). Then comes Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
+Done: Phases A, C, D and G, with `/simplify` and the docs repo (core `dd6ddd4b`, docs `b7661d1` and `3fff7c0`). Phase E is done in core and lvt (lvt `8948784`), but its test with 1,000 browsers is open. Then comes Phase F. Two docs wait for Phase F of [M5i](m5i.md): what a restart keeps, and the four places for a field.
 
 The owner approved the corrected plan on 2026-12-27. Four attacks found faults, and the rule of decision 9 came from the third one. The fourth attack found only three faults that were put into its copy. A test now finds each of them.
 
