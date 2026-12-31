@@ -87,9 +87,10 @@ func TestEarlyFetch(t *testing.T) {
 func TestEarlyFetchKeepsStoredFields(t *testing.T) {
 	withEachStore(t, func(t *testing.T, store SessionStore) {
 		srv := storedServer(t, store)
-		fetchEarly := func(path string) int {
-			req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		fetchEarly := func(address string) int {
+			req, _ := http.NewRequest(http.MethodGet, address, nil)
 			req.Header = http.Header{"X-Group": {"g1"}, "Accept": {"text/html"}, "Sec-Purpose": {"prefetch"}}
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "g1"})
 			res, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -99,8 +100,14 @@ func TestEarlyFetchKeepsStoredFields(t *testing.T) {
 		}
 		openPage(t, srv.URL+"/a")
 		sendForm(t, srv.URL+"/a", "setNote", "note", "draft")
-		if status := fetchEarly("/b"); status != http.StatusServiceUnavailable {
+		if status := fetchEarly(srv.URL + "/b"); status != http.StatusServiceUnavailable {
 			t.Errorf("the early fetch got the status %d", status)
+		}
+		other, _ := setupTopicServer(t, earlyCtrl{new(int), func(*Context) error { return nil }}, AsState(&earlyState{}), `<p>b</p>`,
+			WithAuthenticator(headerGroupAuth{}), WithSessionStore(store)) // no stored fields, so its page takes none away
+		t.Cleanup(other.Close)
+		if status := fetchEarly(other.URL + "/b"); status != http.StatusOK {
+			t.Errorf("the early fetch of a page without stored fields got the status %d", status)
 		}
 		if got := openPage(t, srv.URL+"/a"); !strings.Contains(got, "note-draft") {
 			t.Errorf("after an early fetch of a different page, the page has %q", got)

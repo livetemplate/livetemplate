@@ -85,12 +85,11 @@ const linkPage = `<!DOCTYPE html><html><head><title>L</title></head><body style=
 <div><a id="part" href="#items">part</a></div><div><a id="button" href="#">button</a></div>
 <div><a id="logout" href="/auth/logout">out</a></div><div><a id="SignOut" href="/SignOut">out</a></div><div><a id="nofollow" rel="nofollow" href="/c">c</a></div>
 <div><a id="download" download href="/c">c</a></div><div><a id="asks" data-confirm="Sure?" href="/c">c</a></div><div><a id="script" onclick="return confirm('Sure?')" href="/c">c</a></div>
-<div><a id="late" href="/late">l</a></div><div><a id="private" href="/private">p</a></div>
-<div><a id="stopped" href="/d">c</a></div><div><a id="stops" href="/b">b</a></div><div><a id="slow" lvt-on:click="slowAdd" data-ms="400" href="/b">slow</a></div>
+<div><a id="stopped" href="/d">c</a> <a id="stops" href="/b">b</a> <a id="late" href="/late">l</a> <a id="private" href="/private">p</a></div><div><a id="slow" lvt-on:click="slowAdd" data-ms="400" href="/b">slow</a></div>
 <button name="add">Add</button><button id="slowAdd" name="slowAdd" data-ms="400">Slow</button><button id="longAdd" name="slowAdd" data-ms="1500">Long</button><button id="leave" name="leave">Leave</button>
 <form id="out" method="post" lvt-form:no-intercept><button name="leave">Leave</button></form><form id="own-out" method="post" action="/auth/logout" lvt-form:no-intercept><button>Leave</button></form>
-<form id="login" method="post" action="/login" lvt-form:no-intercept><button>Log in</button></form>
 <form><input id="typed"></form><form><input id="note" name="note" value="{{.Note}}"></form>
+<form id="login" method="post" action="/login" lvt-form:no-intercept><button>Log in</button></form>
 <div style="height:3000px"></div><script nonce="n1">window.first=who.textContent+" "+items.textContent</script><script nonce="n1" src="/client.js"></script></body></html>`
 
 // linkApp is the app of a test, and a tab that shows it.
